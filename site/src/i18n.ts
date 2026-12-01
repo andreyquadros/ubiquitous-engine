@@ -51,6 +51,7 @@ export interface Copy {
     screens: string;
     pricing: string;
     download: string;
+    nofap: string;
     faq: string;
     cta: string;
     menu: string;
@@ -105,6 +106,22 @@ export interface Copy {
     /** Link to docs/WINDOWS-LINUX.md, under the Windows and Linux panels. */
     otherGuide: string;
   };
+  /** The standalone NoFap app: what it is, its own downloads, and a note for people who already have ubiqX. */
+  nofap: {
+    eyebrow: string;
+    title: string;
+    intro: string;
+    points: Feature[];
+    os: OsCard[];
+    already: string;
+    macos: string;
+    windows: string;
+    linux: string;
+    copy: string;
+    copied: string;
+    releases: string;
+    care: string;
+  };
   faq: { eyebrow: string; title: string; items: Faq[] };
   footer: { tagline: string; repo: string; releases: string; docs: string; contact: string; rights: string; source: string };
   fallback: { webgl: string };
@@ -125,6 +142,7 @@ const ptBR: Copy = {
     screens: 'Telas',
     pricing: 'Planos',
     download: 'Baixar',
+    nofap: 'NoFap',
     faq: 'Perguntas',
     cta: 'Baixar para macOS',
     menu: 'Abrir menu',
@@ -327,6 +345,31 @@ const ptBR: Copy = {
     },
     otherGuide: 'O que funciona no Windows e no Linux, limitações e como compilar',
   },
+  nofap: {
+    eyebrow: 'NoFap, um app à parte',
+    title: 'Só quer largar a pornografia? Tem um app só pra isso.',
+    intro:
+      'O NoFap barra sites adultos neste computador e te acompanha quando a vontade aperta. É o mesmo módulo que vem dentro do ubiqX, num app separado, sem rastreador de tempo, sem categorias e sem relatório.',
+    points: [
+      { title: 'Barra no app e no sistema', text: 'Uma lista com centenas de milhares de sites adultos, o arquivo hosts do sistema e, se você quiser, um DNS com filtro familiar. Vale para todos os navegadores.' },
+      { title: 'A IA só olha o que é desconhecido', text: 'Quando um site não está em lista nenhuma, uma imagem reduzida da janela da frente vai para a IA que você configurou. Bancos, saúde, e-mail e mensageiros nunca são fotografados.' },
+      { title: 'Apoio na hora em que aperta', text: 'Respiração de 3 minutos, a sua frase, os seus planos “se… então…” e, se for mais do que vontade, o CVV no 188.' },
+      { title: 'Você no controle', text: 'Cada camada pede o seu consentimento. Desligar espera o tempo que você escolheu. Sem conta, sem telemetria e sem relatório para ninguém.' },
+    ],
+    os: [
+      { id: 'macos', name: 'macOS', requires: 'macOS 13 ou mais recente, Apple Silicon', cta: 'Baixar NoFap (.dmg)' },
+      { id: 'windows', name: 'Windows', requires: 'Windows 10 e 11, 64 bits', cta: 'Baixar NoFap (.exe)' },
+      { id: 'linux', name: 'Linux', requires: '64 bits', cta: 'Baixar NoFap (AppImage)', alt: 'ou o pacote .deb' },
+    ],
+    already: 'Já usa o ubiqX? O NoFap já está nele, no menu lateral. Não precisa instalar os dois.',
+    macos: 'No macOS, se o sistema disser que o app está danificado, rode no Terminal e abra de novo:',
+    windows: 'No Windows, se o SmartScreen aparecer, clique em “Mais informações” e em “Executar assim mesmo”.',
+    linux: 'No Linux, torne o AppImage executável e abra, ou instale o .deb.',
+    copy: 'Copiar comando',
+    copied: 'Copiado',
+    releases: 'Versões do NoFap no GitHub',
+    care: 'O NoFap é uma ferramenta de autocontrole, não um tratamento. Se o que você sente é maior do que vontade, ligue 188 (CVV, grátis, 24 horas).',
+  },
   faq: {
     eyebrow: 'Perguntas frequentes',
     title: 'O que as pessoas perguntam antes de instalar.',
@@ -404,6 +447,7 @@ const en: Copy = {
     screens: 'Screens',
     pricing: 'Plans',
     download: 'Download',
+    nofap: 'NoFap',
     faq: 'FAQ',
     cta: 'Download for macOS',
     menu: 'Open menu',
@@ -605,6 +649,31 @@ const en: Copy = {
       copied: 'Copied',
     },
     otherGuide: 'What works on Windows and Linux, limitations and how to build',
+  },
+  nofap: {
+    eyebrow: 'NoFap, a separate app',
+    title: 'Just want to quit porn? There is an app for only that.',
+    intro:
+      'NoFap blocks adult sites on this computer and stays with you when the urge hits. It is the same module that ships inside ubiqX, as a separate app, with no time tracker, no categories and no reports.',
+    points: [
+      { title: 'Blocks in the app and in the system', text: 'A list of hundreds of thousands of adult sites, the system hosts file and, if you want, a family-filtered DNS. It applies to every browser.' },
+      { title: 'The AI only looks at the unknown', text: 'When a site is on no list, a reduced image of the front window goes to the AI you set up. Banks, health, email and messengers are never captured.' },
+      { title: 'Support when it hits', text: 'A 3-minute breathing exercise, your own sentence, your “if… then…” plans and, when it is more than an urge, a helpline.' },
+      { title: 'You stay in control', text: 'Every layer asks for your consent. Turning it off waits for the delay you chose. No account, no telemetry and no report to anyone.' },
+    ],
+    os: [
+      { id: 'macos', name: 'macOS', requires: 'macOS 13 or later, Apple Silicon', cta: 'Download NoFap (.dmg)' },
+      { id: 'windows', name: 'Windows', requires: 'Windows 10 and 11, 64-bit', cta: 'Download NoFap (.exe)' },
+      { id: 'linux', name: 'Linux', requires: '64-bit', cta: 'Download NoFap (AppImage)', alt: 'or the .deb package' },
+    ],
+    already: 'Already use ubiqX? NoFap is already in it, in the sidebar. No need to install both.',
+    macos: 'On macOS, if the system says the app is damaged, run this in Terminal and open it again:',
+    windows: 'On Windows, if SmartScreen appears, click “More info” and then “Run anyway”.',
+    linux: 'On Linux, make the AppImage executable and open it, or install the .deb.',
+    copy: 'Copy command',
+    copied: 'Copied',
+    releases: 'NoFap releases on GitHub',
+    care: 'NoFap is a self-control tool, not a treatment. If what you feel is more than an urge, reach out to a local helpline (findahelpline.com) or emergency services.',
   },
   faq: {
     eyebrow: 'Frequently asked questions',
