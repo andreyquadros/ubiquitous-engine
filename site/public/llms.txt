@@ -81,6 +81,18 @@ correções. Quando a rede volta, a fila segue de onde parou.
 Sim. Configurações, aba Sobre, "Exportar meus dados". Os relatórios também saem em Markdown e o banco
 SQLite pode ser apagado a qualquer momento.
 
+## NoFap
+
+O NoFap é um módulo do ubiqX e também um app separado, para quem só quer largar a pornografia, sem
+medir produtividade. Ele barra sites adultos no computador (lista embutida, arquivo hosts do sistema e,
+se a pessoa quiser, DNS com filtro familiar), usa a IA configurada só quando um site é desconhecido e
+oferece apoio quando a vontade aperta (respiração, a frase e os planos da pessoa, CVV 188). Cada camada
+pede consentimento, desligar espera um tempo escolhido pela pessoa e nada é enviado a terceiros. Quem já
+usa o ubiqX encontra o NoFap no menu lateral.
+
+- Página: https://ubiqx.com.br/#nofap
+- Instaladores do app separado: https://github.com/andreyquadros/ubiquitous-engine/releases/tag/shield-continuous
+
 ## Links
 
 - Página inicial: https://ubiqx.com.br

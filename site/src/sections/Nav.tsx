@@ -8,12 +8,13 @@ import { detectOs, DEFAULT_OS, type Os } from '../components/os';
 import { DOWNLOAD_URLS } from '../config';
 import { useCopy } from '../i18n';
 
-const LINKS: Array<['how' | 'features' | 'screens' | 'pricing' | 'download' | 'faq', string]> = [
+const LINKS: Array<['how' | 'features' | 'screens' | 'pricing' | 'download' | 'nofap' | 'faq', string]> = [
   ['how', '#como-funciona'],
   ['features', '#recursos'],
   ['screens', '#telas'],
   ['pricing', '#planos'],
   ['download', '#baixar'],
+  ['nofap', '#nofap'],
   ['faq', '#perguntas'],
 ];
 

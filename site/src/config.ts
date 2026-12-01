@@ -20,6 +20,25 @@ export const ALT_DOWNLOAD_URLS = {
   linux: `${CONTINUOUS}/ubiqX-linux-x86_64.deb`,
 } as const;
 
+/** The standalone NoFap app's own rolling release (tag shield-continuous), published by the CI's publish-shield job. */
+const SHIELD = 'https://github.com/andreyquadros/ubiquitous-engine/releases/download/shield-continuous';
+
+export const NOFAP_DOWNLOAD_URLS = {
+  macos: `${SHIELD}/ubiqx-shield-macos-aarch64.dmg`,
+  windows: `${SHIELD}/ubiqx-shield-windows-x86_64-setup.exe`,
+  linux: `${SHIELD}/ubiqx-shield-linux-x86_64.AppImage`,
+} as const;
+
+/** The standalone app ships NSIS only on Windows (no .msi), so Linux is the only secondary installer. */
+export const NOFAP_ALT_DOWNLOAD_URLS = {
+  linux: `${SHIELD}/ubiqx-shield-linux-x86_64.deb`,
+} as const;
+
+export const NOFAP_RELEASE_URL = 'https://github.com/andreyquadros/ubiquitous-engine/releases/tag/shield-continuous';
+
+/** Gatekeeper quarantine on the standalone app (installed as NoFap.app). */
+export const NOFAP_MACOS_FIX_COMMAND = 'xattr -dr com.apple.quarantine /Applications/NoFap.app';
+
 export const REPO_URL = 'https://github.com/andreyquadros/ubiquitous-engine';
 export const RELEASES_URL = 'https://github.com/andreyquadros/ubiquitous-engine/releases';
 export const DOCS_URL = 'https://github.com/andreyquadros/ubiquitous-engine/tree/main/docs';
