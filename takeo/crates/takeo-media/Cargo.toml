@@ -9,5 +9,14 @@ authors.workspace = true
 
 [dependencies]
 takeo-core.workspace = true
+crossbeam-channel.workspace = true
+ebur128.workspace = true
+gif.workspace = true
+nnnoiseless.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+symphonia.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
