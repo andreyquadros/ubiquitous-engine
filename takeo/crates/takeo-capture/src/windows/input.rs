@@ -3,7 +3,7 @@
 //! invisible to it.
 
 use super::rules::{covered_area, pressed, Modifiers, Pressed};
-use super::sources::{hwnd, minimised, rect, window_bounds, Physical};
+use super::sources::{hwnd, minimised, presenting, rect, window_bounds, Physical};
 use crate::common::{InputEvent, TelemetryBuilder};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering::*};
@@ -133,11 +133,26 @@ pub struct Follow {
 pub struct Tracker {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    front: Option<JoinHandle<()>>,
 }
 impl Tracker {
-    pub fn start(telemetry: Arc<TelemetryBuilder>, follow: Option<Follow>) -> sys::Result<Self> {
+    /// `display` is the one being recorded whole, to notice when a presentation fills it.
+    pub fn start(
+        telemetry: Arc<TelemetryBuilder>,
+        follow: Option<Follow>,
+        display: Option<u64>,
+    ) -> sys::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
+        // Apart from the hooks: while their thread is busy, the pointer of the whole system waits.
+        let front = display.and_then(|id| {
+            let (stop, telemetry) = (stop.clone(), telemetry.clone());
+            std::thread::Builder::new()
+                .name("takeo-front".into())
+                .spawn(move || run_front(&telemetry, id, &stop))
+                .inspect_err(|e| tracing::warn!("full screen will not be noticed: {e}"))
+                .ok()
+        });
         let stopping = stop.clone();
         let thread = std::thread::Builder::new()
             .name("takeo-input".into())
@@ -168,6 +183,7 @@ impl Tracker {
         let me = Self {
             stop,
             thread: Some(thread),
+            front,
         };
         match rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Err(e)) => tracing::warn!("clicks and keys will not be recorded: {e}"),
@@ -183,6 +199,22 @@ impl Drop for Tracker {
         if let Some(t) = self.thread.take() {
             super::join_for(t, Duration::from_secs(3), "input");
         }
+        if let Some(t) = self.front.take() {
+            super::join_for(t, Duration::from_secs(3), "front");
+        }
+    }
+}
+
+fn run_front(telemetry: &TelemetryBuilder, display: u64, stop: &AtomicBool) {
+    let _px = Physical::enter();
+    let mut tick = 0u32;
+    while !stop.load(Acquire) {
+        if tick.is_multiple_of(8) {
+            let t = qpc_hns() * 100;
+            telemetry.push(t, InputEvent::Fullscreen(presenting(display)));
+        }
+        tick = tick.wrapping_add(1);
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -312,7 +344,8 @@ mod tests {
         clock.anchor(qpc_hns() * 100);
         let area = Rect::new(0.0, 0.0, 1000.0, 1000.0);
         let telemetry = Arc::new(TelemetryBuilder::new(clock, area, 1.0));
-        let tracker = Tracker::start(telemetry.clone(), None).unwrap();
+        let display = super::super::sources::displays().unwrap().first().map(|d| d.id);
+        let tracker = Tracker::start(telemetry.clone(), None, display).unwrap();
         let send = |i: &[INPUT]| {
             for i in i {
                 // SAFETY: the array outlives the call and the size is that of its elements.

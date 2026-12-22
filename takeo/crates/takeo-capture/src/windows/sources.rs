@@ -1,6 +1,6 @@
 //! Monitors and windows in physical pixels, their thumbnails, our own windows, and the privacy settings.
 
-use super::rules::{region_px, stable_id};
+use super::rules::{region_px, stable_id, Front};
 use crate::*;
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -241,6 +241,52 @@ pub fn windows() -> Result<Vec<WindowInfo>> {
         .filter(|h| process_of(*h) != me)
         .filter_map(describe)
         .collect())
+}
+/// Whether a window of another program fills the monitor right now.
+pub fn presenting(display: u64) -> bool {
+    let Ok(monitor) = monitor(display) else {
+        return false;
+    };
+    // SAFETY: no arguments.
+    let me = unsafe { GetCurrentProcessId() };
+    let windows: Vec<_> = top_level()
+        .into_iter()
+        // Our drawing overlay covers the monitor too.
+        .filter(|h| process_of(*h) != me)
+        .filter_map(|h| {
+            // SAFETY: queries that take any window handle, and buffers with their real sizes.
+            let (style, ex, class) = unsafe {
+                if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+                    return None;
+                }
+                let mut cloaked = 0u32;
+                let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &raw mut cloaked as *mut _, 4);
+                if cloaked != 0 {
+                    return None;
+                }
+                let mut c = [0u16; 256];
+                GetClassNameW(h, &mut c);
+                (
+                    WINDOW_STYLE(GetWindowLongPtrW(h, GWL_STYLE) as u32),
+                    WINDOW_EX_STYLE(GetWindowLongPtrW(h, GWL_EXSTYLE) as u32),
+                    from_wide(&c),
+                )
+            };
+            // The desktop covers the monitor by nature, and so do the sheets of drawing and performance tools,
+            // which let clicks through.
+            let sheet = ex.contains(WS_EX_TRANSPARENT) || ex.contains(WS_EX_NOACTIVATE);
+            if sheet || ["Progman", "WorkerW"].contains(&class.as_str()) {
+                return None;
+            }
+            Some(Front {
+                rect: rect(window_bounds(h)?),
+                topmost: ex.contains(WS_EX_TOPMOST),
+                // SAFETY: takes any value.
+                maximised: style.contains(WS_CAPTION) && unsafe { IsZoomed(h) }.as_bool(),
+            })
+        })
+        .collect();
+    super::rules::presenting(rect(monitor.bounds), &windows)
 }
 /// `None` for what nobody would call a window.
 fn describe(h: HWND) -> Option<WindowInfo> {

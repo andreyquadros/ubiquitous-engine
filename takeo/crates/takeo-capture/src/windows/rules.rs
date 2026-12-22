@@ -46,6 +46,38 @@ pub fn stable_id(name: &str) -> u64 {
     })
 }
 
+/// A window of another program that can be seen, as the system lists them (front to back).
+#[derive(Debug, Clone, Copy)]
+pub struct Front {
+    pub rect: Rect,
+    /// Stays above ordinary windows.
+    pub topmost: bool,
+    /// Maximised, with its title bar: it covers the monitor when the taskbar hides itself.
+    pub maximised: bool,
+}
+/// Whether what is in front fills the monitor: slides, a video or a program in full screen.
+pub fn presenting(monitor: Rect, windows: &[Front]) -> bool {
+    let end = |r: &Rect| (r.x + r.w, r.y + r.h);
+    let (right, bottom) = end(&monitor);
+    let covers = |r: &Rect| {
+        r.x <= monitor.x + 1.0
+            && r.y <= monitor.y + 1.0
+            && end(r).0 >= right - 1.0
+            && end(r).1 >= bottom - 1.0
+    };
+    let on_monitor = |r: &Rect| {
+        let w = end(r).0.min(right) - r.x.max(monitor.x);
+        let h = end(r).1.min(bottom) - r.y.max(monitor.y);
+        w > 0.0 && h > 0.0 && w * h > 0.5 * r.w * r.h
+    };
+    windows
+        .iter()
+        .filter(|w| w.rect.w >= 64.0 && w.rect.h >= 64.0 && on_monitor(&w.rect))
+        // The taskbar, volume panels and floating cameras say nothing about what is under them.
+        .find(|w| !w.topmost || covers(&w.rect))
+        .is_some_and(|w| covers(&w.rect) && !w.maximised)
+}
+
 // ---------------------------------------------------------------------------------------------- pacing
 
 /// Limits the pictures to `fps` without accumulating delay, whatever the refresh rate of the monitor.
@@ -247,6 +279,36 @@ mod tests {
         // Untouched: exactly the window.
         let r = Rect::new(-5.0, 7.0, 800.0, 600.0);
         assert_eq!(covered_area(r, Rect::new(0.0, 0.0, 800.0, 600.0), (800, 600)), r);
+    }
+
+    #[test]
+    fn a_presentation_is_told_from_ordinary_windows() {
+        let monitor = Rect::new(-1920.0, 0.0, 1920.0, 1080.0);
+        let w = |x: f32, y, w, h, topmost, maximised| Front {
+            rect: Rect::new(x - 1920.0, y, w, h),
+            topmost,
+            maximised,
+        };
+        let taskbar = w(0.0, 1040.0, 1920.0, 40.0, true, false);
+        let slides = w(0.0, 0.0, 1920.0, 1080.0, false, false);
+        let above = w(0.0, 0.0, 1920.0, 1080.0, true, false);
+        let normal = w(100.0, 100.0, 900.0, 700.0, false, false);
+        let maximised = w(0.0, 0.0, 1920.0, 1040.0, false, true);
+        // With a taskbar that hides itself.
+        let whole = w(0.0, 0.0, 1920.0, 1080.0, false, true);
+        let camera = w(1600.0, 800.0, 240.0, 240.0, true, false);
+        let elsewhere = w(1920.0, 0.0, 2560.0, 1440.0, false, false);
+        for (windows, expected) in [
+            (vec![], false),
+            (vec![taskbar, normal, slides], false),
+            (vec![slides, taskbar, normal], true),
+            (vec![camera, elsewhere, above, normal], true),
+            (vec![taskbar, maximised, slides], false),
+            (vec![taskbar, whole], false),
+            (vec![elsewhere, taskbar, normal], false),
+        ] {
+            assert_eq!(presenting(monitor, &windows), expected, "{windows:?}");
+        }
     }
 
     #[test]

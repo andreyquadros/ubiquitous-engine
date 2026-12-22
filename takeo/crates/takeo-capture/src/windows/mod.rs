@@ -345,7 +345,11 @@ impl Recorder {
             }),
             Subject::Display(..) => None,
         };
-        match input::Tracker::start(shared.telemetry.clone(), follow) {
+        let whole = match cfg.source {
+            Source::Display(id) => Some(id),
+            _ => None,
+        };
+        match input::Tracker::start(shared.telemetry.clone(), follow, whole) {
             Ok(t) => self.input = Some(t),
             Err(e) => {
                 tracing::warn!("input: {e}");
