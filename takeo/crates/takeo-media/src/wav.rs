@@ -248,7 +248,7 @@ fn parse_fmt(b: &[u8]) -> Option<(u32, usize, Sample)> {
     if tag == 0xFFFE {
         tag = u16le(24)?;
     }
-    if !(1..=64).contains(&channels) || !(1000..=768_000).contains(&rate) || block % channels != 0 {
+    if !(1..=64).contains(&channels) || !(1000..=768_000).contains(&rate) || !block.is_multiple_of(channels) {
         return None;
     }
     let sample = match (tag, block / channels) {

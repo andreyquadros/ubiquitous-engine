@@ -122,9 +122,17 @@ pub trait Encoder: Send {
 #[cfg(target_os = "macos")]
 #[path = "macos/mod.rs"]
 mod os;
+/// Shared with the recorder of `takeo-capture`; not part of the portable interface.
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use os::apple;
 #[cfg(target_os = "windows")]
 #[path = "windows/mod.rs"]
-mod os;
+#[doc(hidden)]
+pub mod os;
+#[cfg(any(target_os = "macos", test))]
+#[path = "macos/planes.rs"]
+mod planes;
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod os {
@@ -225,7 +233,7 @@ pub fn open_video(path: &Path, opts: DecodeOptions) -> Result<Box<dyn VideoDecod
     )
 }
 pub fn create_encoder(cfg: &EncoderConfig) -> Result<Box<dyn Encoder>> {
-    if cfg.width < 2 || cfg.height < 2 || cfg.width % 2 != 0 || cfg.height % 2 != 0 {
+    if cfg.width < 2 || cfg.height < 2 || !cfg.width.is_multiple_of(2) || !cfg.height.is_multiple_of(2) {
         return Err(MediaError::Unsupported(format!(
             "tamanho de vídeo {}x{} (precisa ser par)",
             cfg.width, cfg.height

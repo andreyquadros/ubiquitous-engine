@@ -2,7 +2,7 @@
 
 use super::draw::*;
 use super::ease;
-use super::overlays::{screen_overlays, Place};
+use super::overlays::{screen_boards, screen_overlays, Place};
 use super::view::{blur_length, View};
 use super::xform::*;
 use super::{ClipKind, SceneContext};
@@ -135,6 +135,7 @@ fn screen(
         ..Video::new(screen_ref(take, src), view.visible)
     }));
     redactions(ctx, t, view.full, view.visible, view.unit, cv, &mut layers);
+    screen_boards(ctx, t, view, &mut layers);
     let place = Place {
         area: view.full,
         unit: view.unit,

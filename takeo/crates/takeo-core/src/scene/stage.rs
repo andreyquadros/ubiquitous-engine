@@ -86,6 +86,19 @@ fn window(p: &Pane) -> Rect {
     Rect::new(p.rect.x, p.rect.y - p.bar, p.rect.w, p.rect.h + p.bar)
 }
 
+/// What is in force at one moment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    pub layout: CameraLayout,
+    /// A presentation: the recording fills the canvas. `Some(false)` leaves the camera out.
+    pub full: Option<bool>,
+}
+impl From<CameraLayout> for Look {
+    fn from(layout: CameraLayout) -> Self {
+        Self { layout, full: None }
+    }
+}
+
 /// Layouts that make no difference are the same one, so nothing animates between them.
 pub fn effective(l: CameraLayout, sub: &Subject) -> CameraLayout {
     match (sub.screen, sub.camera) {
@@ -96,12 +109,27 @@ pub fn effective(l: CameraLayout, sub: &Subject) -> CameraLayout {
     }
 }
 
-pub fn arrange(p: &Project, sub: &Subject, layout: CameraLayout, cv: &Canvas) -> Stage {
+pub fn arrange(p: &Project, sub: &Subject, look: impl Into<Look>, cv: &Canvas) -> Stage {
+    let look = look.into();
+    let layout = match (look.full, look.layout) {
+        (Some(false), _) => CameraLayout::Hidden,
+        // The page they shared belongs to the slides now.
+        (Some(true), CameraLayout::Split { .. }) => CameraLayout::Corner {
+            corner: Corner::BottomRight,
+        },
+        (_, l) => l,
+    };
     let style = &p.camera;
     let crop = p.canvas.fit == ScreenFit::SmartCrop;
     let inner = cv.rect().inset(p.canvas.padding * cv.s);
     let alone = if crop {
         bleed(cv.rect())
+    } else if look.full.is_some() {
+        // Whole, and not cropped to the shape of the canvas: slides have text up to their edges.
+        Pane {
+            overflow: 1.0,
+            ..bleed(cv.rect().fit(sub.aspect))
+        }
     } else {
         contain(p, inner, sub.aspect)
     };
@@ -291,19 +319,36 @@ pub fn blend(a: &Stage, b: &Stage, k: f32) -> Stage {
     }
 }
 
-/// Layout in force along the timeline.
-#[derive(Debug, Clone, Default)]
-pub struct Schedule {
+/// What is in force along the timeline.
+#[derive(Debug, Clone)]
+pub struct Schedule<T> {
     /// From when each one holds; the first holds since ever.
-    points: Vec<(Us, CameraLayout)>,
+    points: Vec<(Us, T)>,
 }
-impl Schedule {
+impl Schedule<Look> {
+    pub fn both(cameras: &Schedule<CameraLayout>, full: &Schedule<Option<bool>>) -> Self {
+        let look = |t: Us| Look {
+            layout: cameras.settled(t),
+            full: full.settled(t),
+        };
+        let mut times: Vec<Us> = cameras.points.iter().map(|p| p.0).collect();
+        times.extend(full.points.iter().map(|p| p.0));
+        times.sort_unstable();
+        times.dedup();
+        let mut s = Self {
+            points: vec![(Us::MIN, look(Us::MIN))],
+        };
+        times.into_iter().skip(1).for_each(|t| s.push(t, look(t)));
+        s
+    }
+}
+impl<T: Copy + PartialEq> Schedule<T> {
     const MOVE: Us = 700 * MS;
     /// A layout seen for less than this would only flicker.
     const FLICKER: Us = 250 * MS;
 
     /// `spans` in the order of the document: where they overlap the last one wins.
-    pub fn new(base: CameraLayout, spans: &[(TimeRange, CameraLayout)]) -> Self {
+    pub fn new(base: T, spans: &[(TimeRange, T)]) -> Self {
         let mut edges: Vec<(Us, bool, usize)> = vec![];
         for (i, (r, _)) in spans
             .iter()
@@ -315,7 +360,9 @@ impl Schedule {
         }
         edges.sort_unstable();
         let mut active = BTreeSet::new();
-        let mut points: Vec<(Us, CameraLayout)> = vec![(Us::MIN, base)];
+        let mut out = Self {
+            points: vec![(Us::MIN, base)],
+        };
         let mut i = 0;
         while i < edges.len() {
             let t = edges[i].0;
@@ -327,25 +374,33 @@ impl Schedule {
                 }
                 i += 1;
             }
-            let layout = active.last().map_or(base, |i| spans[*i].1);
-            while points.len() > 1 && t - points[points.len() - 1].0 < Self::FLICKER {
-                points.pop();
-            }
-            if points[points.len() - 1].1 != layout {
-                points.push((t, layout));
-            }
+            out.push(t, active.last().map_or(base, |i| spans[*i].1));
         }
-        Self { points }
+        out
+    }
+    fn push(&mut self, t: Us, v: T) {
+        let points = &mut self.points;
+        while points.len() > 1 && t - points[points.len() - 1].0 < Self::FLICKER {
+            points.pop();
+        }
+        if points[points.len() - 1].1 != v {
+            points.push((t, v));
+        }
+    }
+    fn index(&self, t: Us) -> usize {
+        // The first point is before every `t`.
+        self.points.partition_point(|p| p.0 <= t).saturating_sub(1)
+    }
+    fn settled(&self, t: Us) -> T {
+        self.points[self.index(t)].1
     }
     /// `(from, to, progress)` at `t`. Changes made before `since` (the start of the clip on screen) are over.
-    pub fn at(&self, t: Us, since: Us) -> (CameraLayout, CameraLayout, f32) {
+    pub fn at(&self, t: Us, since: Us) -> (T, T, f32) {
         // A change a couple of frames after the cut belongs to the cut.
         let settled = since.saturating_add(50 * MS);
         let t = t.max(settled);
-        let i = self.points.partition_point(|p| p.0 <= t).saturating_sub(1);
-        let Some(&(start, to)) = self.points.get(i) else {
-            return (CameraLayout::Hidden, CameraLayout::Hidden, 1.0);
-        };
+        let i = self.index(t);
+        let (start, to) = self.points[i];
         let Some(&(_, from)) = i.checked_sub(1).and_then(|i| self.points.get(i)) else {
             return (to, to, 1.0);
         };
@@ -359,10 +414,9 @@ impl Schedule {
         let k = crate::motion::progress(t, start, len);
         (from, to, ease::spring(k))
     }
-    /// Every layout in force at some moment of `r`.
-    pub fn during(&self, r: TimeRange) -> impl Iterator<Item = CameraLayout> + '_ {
-        let from = self.points.partition_point(|p| p.0 <= r.start).saturating_sub(1);
-        self.points[from..]
+    /// Everything in force at some moment of `r`.
+    pub fn during(&self, r: TimeRange) -> impl Iterator<Item = T> + '_ {
+        self.points[self.index(r.start)..]
             .iter()
             .take_while(move |p| p.0 < r.end)
             .map(|p| p.1)
