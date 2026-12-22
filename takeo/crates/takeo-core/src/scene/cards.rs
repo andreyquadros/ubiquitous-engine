@@ -222,7 +222,8 @@ fn rise(p: &Page) -> Vec<Draw> {
     // An orbit off the corner, with its planet: the movement that goes on.
     let c = Vec2::new(cv.w * 0.93, cv.h * 0.98);
     let open = p.k(0.0, 1.3);
-    for (n, r) in [0.42, 0.6, 0.8].into_iter().enumerate() {
+    // The planets start where they never pass over the title.
+    for (n, (r, turn)) in [(0.42, 1.1), (0.6, 1.42), (0.8, 1.5)].into_iter().enumerate() {
         let r = r * s * (0.75 + 0.25 * open) * (1.0 + 0.012 * p.age);
         v.push(Draw::Shape(ring(
             c,
@@ -230,7 +231,7 @@ fn rise(p: &Page) -> Vec<Draw> {
             s * 0.0022,
             p.text.alpha((0.24 - 0.06 * n as f32) * open),
         )));
-        let a = std::f32::consts::PI * (1.1 + 0.17 * n as f32) + p.age * (0.16 - 0.04 * n as f32);
+        let a = std::f32::consts::PI * turn + p.age * (0.16 - 0.04 * n as f32);
         let at = c + Vec2::new(a.cos(), a.sin()) * r;
         let color = if n == 1 { p.accent } else { p.text.alpha(0.7) };
         v.push(Draw::Shape(Shape {
@@ -628,6 +629,8 @@ fn burst(p: &Page) -> Vec<Draw> {
         let r = s * (0.3 + 0.115 * n as f32) * (0.25 + 0.75 * k) + s * 0.006 * p.age * (n + 1) as f32;
         let color = if n % 2 == 0 { p.accent } else { p.text };
         let width = s * width * (2.0 - k);
+        // Steps back once the title is there to be read.
+        let opacity = opacity * (1.0 - 0.6 * ease::ramp(0.5, 1.1, p.t) * f32::from(n == 0));
         v.push(Draw::Shape(ring(c, r, width, color.alpha(k * opacity))));
     }
     // Sparks fly once; small dots stay turning slowly on the second ring.
