@@ -2,6 +2,7 @@
 //! drawn again, which is what lets it be smoothed, resized and highlighted afterwards.
 
 use crate::geom::Vec2;
+use crate::ink::{BoardSpan, InkStroke};
 use crate::time::Us;
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +19,11 @@ pub struct Telemetry {
     pub marks: Vec<Us>,
     /// Text typed recently, without saying what: used to zoom on forms.
     pub typing: Vec<Us>,
+    /// Drawn over the screen while recording, not present in the picture.
+    pub ink: Vec<InkStroke>,
+    pub boards: Vec<BoardSpan>,
+    /// When the window in front started or stopped covering the whole display (a slide show, a player).
+    pub fullscreen: Vec<FullscreenChange>,
     /// Physical pixels per logical point of the recorded display.
     pub scale: f32,
 }
@@ -75,6 +81,12 @@ pub enum CursorShape {
     ResizeDiag,
     NotAllowed,
     Hidden,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FullscreenChange {
+    pub t: Us,
+    pub on: bool,
 }
 
 impl Telemetry {

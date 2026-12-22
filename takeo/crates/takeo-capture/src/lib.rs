@@ -5,7 +5,8 @@
 //! composited while the person works.
 
 use std::path::PathBuf;
-use takeo_core::geom::Rect;
+use takeo_core::geom::{Color, Rect, Vec2};
+use takeo_core::ink::{BoardStyle, InkTool};
 use takeo_core::model::Take;
 use takeo_core::time::Us;
 
@@ -107,12 +108,34 @@ pub struct RecordStatus {
     pub warnings: Vec<String>,
 }
 
+/// Positions are in global desktop coordinates, like `DisplayInfo::bounds`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InkEvent {
+    /// `width` is a fraction of the recorded height.
+    Begin {
+        tool: InkTool,
+        color: Color,
+        width: f32,
+        at: Vec2,
+    },
+    /// Shapes made of two points keep only the latest one.
+    Extend(Vec2),
+    End,
+    /// Erases the newest stroke still visible.
+    Undo,
+    Clear,
+    /// Opens, changes or closes the whiteboard. Closing it erases what was drawn on it.
+    Board(Option<BoardStyle>),
+}
+
 /// A running recording. Dropping it stops and keeps the files.
 pub trait Recording: Send {
     fn pause(&mut self) -> Result<()>;
     fn resume(&mut self) -> Result<()>;
     /// "Zoom here".
     fn mark(&mut self);
+    /// Drawing over the screen. The window that shows it must be excluded from the capture.
+    fn draw(&mut self, e: InkEvent);
     fn status(&self) -> RecordStatus;
     fn stop(self: Box<Self>) -> Result<Take>;
 }

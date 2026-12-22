@@ -4,7 +4,7 @@
 // The development backend uses only part of what the real ones need.
 #![cfg_attr(target_os = "linux", allow(dead_code))]
 
-use crate::{CaptureError, RecordConfig, RecordStatus, Recording, Result};
+use crate::{CaptureError, InkEvent, RecordConfig, RecordStatus, Recording, Result};
 use parking_lot::Mutex;
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
@@ -13,9 +13,10 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use takeo_core::geom::{Rect, Vec2};
+use takeo_core::ink::{BoardSpan, InkPoint, InkStroke, InkTool};
 use takeo_core::model::{new_id, MediaRef, Take};
 use takeo_core::telemetry::{
-    Button, Click, CursorSample, CursorShape, KeyPress, Scroll, ShapeChange, Telemetry,
+    Button, Click, CursorSample, CursorShape, FullscreenChange, KeyPress, Scroll, ShapeChange, Telemetry,
 };
 use takeo_core::time::{Us, MS};
 
@@ -284,6 +285,14 @@ pub enum InputEvent {
     /// Something was typed; what, is not recorded.
     Typing,
     Shape(CursorShape),
+    /// The window in front covers (or stopped covering) its whole display.
+    Fullscreen(bool),
+}
+
+fn erase_all(ink: &mut [InkStroke], t: Us) {
+    for s in ink.iter_mut().filter(|s| s.erased.is_none()) {
+        s.erased = Some(t);
+    }
 }
 
 /// Collects input and converts it to positions inside the recorded area.
@@ -293,6 +302,8 @@ pub struct TelemetryBuilder {
 }
 struct TelemetryState {
     area: Rect,
+    /// The last stroke is still under the pen.
+    drawing: bool,
     out: Telemetry,
 }
 impl TelemetryBuilder {
@@ -302,6 +313,7 @@ impl TelemetryBuilder {
             clock,
             state: Mutex::new(TelemetryState {
                 area,
+                drawing: false,
                 out: Telemetry {
                     scale,
                     ..Default::default()
@@ -318,7 +330,9 @@ impl TelemetryBuilder {
         // A button released, or a shape changed, during a pause still matters afterwards.
         let t = match (self.clock.map(host_ns), &e) {
             (Some(t), _) => t,
-            (None, InputEvent::Up(_) | InputEvent::Shape(_)) => self.clock.position(host_ns),
+            (None, InputEvent::Up(_) | InputEvent::Shape(_) | InputEvent::Fullscreen(_)) => {
+                self.clock.position(host_ns)
+            }
             _ => return,
         } / 1000;
         let area = s.area;
@@ -368,9 +382,96 @@ impl TelemetryBuilder {
                     o.typing.push(t);
                 }
             }
+            InputEvent::Fullscreen(on) => {
+                if o.fullscreen.last().map_or(on, |l| l.on != on) {
+                    o.fullscreen.push(FullscreenChange { t, on });
+                }
+            }
             InputEvent::Shape(shape) => {
                 if o.shapes.last().is_none_or(|l| l.shape != shape) {
                     o.shapes.push(ShapeChange { t, shape });
+                }
+            }
+        }
+    }
+    pub fn draw(&self, host_ns: i64, e: InkEvent) {
+        let mut s = self.state.lock();
+        let t = self.clock.position(host_ns) / 1000;
+        let area = s.area;
+        let norm = |p: Vec2| Vec2::new((p.x - area.x) / area.w.max(1.0), (p.y - area.y) / area.h.max(1.0));
+        let TelemetryState { out: o, drawing, .. } = &mut *s;
+        match e {
+            // During a pause people draw too, usually to prepare the picture: it shows up ready on resume.
+            InkEvent::Begin {
+                tool,
+                color,
+                width,
+                at,
+            } => {
+                let p = norm(at);
+                *drawing = true;
+                o.ink.push(InkStroke {
+                    tool,
+                    color,
+                    width: if width.is_finite() {
+                        width.clamp(0.0005, 0.2)
+                    } else {
+                        0.006
+                    },
+                    points: vec![InkPoint { t, x: p.x, y: p.y }],
+                    erased: None,
+                });
+            }
+            InkEvent::Extend(at) => {
+                let Some(stroke) = o.ink.last_mut().filter(|_| *drawing) else {
+                    return;
+                };
+                let p = norm(at);
+                let point = InkPoint { t, x: p.x, y: p.y };
+                let freehand = matches!(stroke.tool, InkTool::Pen | InkTool::Highlighter);
+                if !freehand {
+                    stroke.points.truncate(1);
+                    stroke.points.push(point);
+                } else if stroke
+                    .points
+                    .last()
+                    .is_none_or(|l| (l.x - p.x).abs() + (l.y - p.y).abs() > 5e-4)
+                {
+                    stroke.points.push(point);
+                }
+            }
+            InkEvent::End => *drawing = false,
+            InkEvent::Undo => {
+                *drawing = false;
+                if let Some(i) = o.ink.iter().rposition(|i| i.erased.is_none()) {
+                    o.ink[i].erased = Some(t);
+                }
+            }
+            InkEvent::Clear => {
+                *drawing = false;
+                erase_all(&mut o.ink, t);
+            }
+            InkEvent::Board(style) => {
+                *drawing = false;
+                if let Some(open) = o.boards.last_mut().filter(|b| b.end == Us::MAX) {
+                    if Some(open.style) == style {
+                        return;
+                    }
+                    open.end = t;
+                    // Another style is the same board: the drawing stays.
+                    if style.is_none() {
+                        erase_all(&mut o.ink, t);
+                    }
+                } else if style.is_some() {
+                    // Marks made for the screen make no sense on the board.
+                    erase_all(&mut o.ink, t);
+                }
+                if let Some(style) = style {
+                    o.boards.push(BoardSpan {
+                        start: t,
+                        end: Us::MAX,
+                        style,
+                    });
                 }
             }
         }
@@ -382,6 +483,13 @@ impl TelemetryBuilder {
     /// Sorted: events of different kinds come from different threads.
     pub fn finish(&self) -> Telemetry {
         let mut o = std::mem::take(&mut self.state.lock().out);
+        let end = self.clock.position(i64::MAX) / 1000;
+        for b in o.boards.iter_mut().filter(|b| b.end == Us::MAX) {
+            b.end = end;
+        }
+        o.boards.retain(|b| b.end > b.start);
+        o.ink.retain(|s| s.erased.is_none_or(|e| e > s.start()));
+        o.fullscreen.sort_by_key(|s| s.t);
         o.cursor.sort_by_key(|s| s.t);
         o.clicks.sort_by_key(|s| s.t);
         o.scrolls.sort_by_key(|s| s.t);
@@ -562,6 +670,9 @@ impl Recording for Session {
     fn mark(&mut self) {
         self.shared.telemetry.mark(self.backend.now_ns());
     }
+    fn draw(&mut self, e: InkEvent) {
+        self.shared.telemetry.draw(self.backend.now_ns(), e);
+    }
     fn status(&self) -> RecordStatus {
         let h = &self.shared.health;
         RecordStatus {
@@ -592,6 +703,8 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use takeo_core::geom::Color;
+    use takeo_core::ink::BoardStyle;
     const S: i64 = 1_000_000_000;
 
     #[test]
@@ -670,5 +783,56 @@ mod tests {
         );
         assert_eq!(t.clicks.len(), 1);
         assert_eq!((t.clicks[0].x, t.clicks[0].up), (0.25, 2_500_000));
+    }
+
+    #[test]
+    fn drawing_and_whiteboard_are_kept_as_data() {
+        let clock = Arc::new(SessionClock::default());
+        clock.anchor(0);
+        let b = TelemetryBuilder::new(clock.clone(), Rect::new(0.0, 0.0, 200.0, 100.0), 1.0);
+        let begin = |tool| InkEvent::Begin {
+            tool,
+            color: Color::WHITE,
+            width: 0.01,
+            at: Vec2::new(20.0, 10.0),
+        };
+        b.draw(S, InkEvent::Extend(Vec2::ZERO)); // no stroke under the pen
+        b.draw(S, begin(InkTool::Arrow));
+        for i in 1..5 {
+            b.draw(
+                S + i * 1_000_000,
+                InkEvent::Extend(Vec2::new(20.0 + i as f32, 50.0)),
+            );
+        }
+        b.draw(2 * S, InkEvent::End);
+        b.draw(2 * S, InkEvent::Extend(Vec2::new(200.0, 100.0)));
+        b.draw(3 * S, begin(InkTool::Pen));
+        b.draw(4 * S, InkEvent::Undo);
+        b.draw(5 * S, InkEvent::Board(Some(BoardStyle::White)));
+        b.draw(6 * S, begin(InkTool::Pen));
+        b.draw(7 * S, InkEvent::Board(Some(BoardStyle::Black)));
+        clock.pause(9 * S);
+        b.draw(10 * S, begin(InkTool::Pen));
+        b.draw(10 * S, InkEvent::Undo);
+        let t = b.finish();
+        let us = |s: i64| s * 1_000_000;
+        assert_eq!(t.ink.len(), 3, "drawn and undone during the pause: never existed");
+        assert_eq!(t.ink[0].points.len(), 2);
+        assert_eq!((t.ink[0].points[1].x, t.ink[0].points[1].y), (0.12, 0.5));
+        assert_eq!(
+            t.ink[0].erased,
+            Some(us(5)),
+            "the board wipes the marks of the screen"
+        );
+        assert_eq!(t.ink[1].erased, Some(us(4)));
+        assert_eq!(t.ink[2].erased, None, "changing the board keeps the drawing");
+        let boards: Vec<_> = t.boards.iter().map(|b| (b.start, b.end, b.style)).collect();
+        assert_eq!(
+            boards,
+            [
+                (us(5), us(7), BoardStyle::White),
+                (us(7), us(9), BoardStyle::Black)
+            ]
+        );
     }
 }

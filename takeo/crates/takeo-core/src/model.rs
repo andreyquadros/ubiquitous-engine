@@ -9,6 +9,7 @@
 //! before it moves it along; whatever belongs to the edit (a watermark, music) is anchored to the timeline.
 
 use crate::geom::{Color, Rect, Vec2};
+use crate::ink::{BoardStyle, InkStroke};
 use crate::motion::MotionScene;
 use crate::time::{TimeRange, Us, MS, SEC};
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,9 @@ pub struct Project {
     pub camera: CameraStyle,
     /// Where the camera changes layout (full screen while presenting, hidden during a demo...).
     pub camera_spans: Vec<CameraSpan>,
+    /// Moments in which the recording takes the whole canvas.
+    #[serde(default)]
+    pub full_spans: Vec<FullSpan>,
     pub cursor: CursorStyle,
     pub keys: KeyStyle,
     pub zooms: Vec<Zoom>,
@@ -64,6 +68,7 @@ impl Default for Project {
             canvas: Canvas::default(),
             camera: CameraStyle::default(),
             camera_spans: vec![],
+            full_spans: vec![],
             cursor: CursorStyle::default(),
             keys: KeyStyle::default(),
             zooms: vec![],
@@ -699,6 +704,21 @@ pub struct CameraSpan {
     pub origin: Origin,
 }
 
+/// Presentation moment: the screen grows until it fills the canvas, without margin, frame or rounded corners, and
+/// comes back at the end. With `camera` false the camera leaves too.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FullSpan {
+    pub id: Id,
+    pub span: Span,
+    #[serde(default = "yes")]
+    pub camera: bool,
+    #[serde(default)]
+    pub origin: Origin,
+}
+fn yes() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CursorStyle {
@@ -934,6 +954,13 @@ pub enum OverlayKind {
         top: bool,
         #[serde(default)]
         color: Option<Color>,
+    },
+    /// Freehand drawing and marks, redrawn with the rhythm of the hand.
+    Ink { strokes: Vec<InkStroke> },
+    /// Whiteboard covering the whole space.
+    Board {
+        #[serde(default)]
+        style: BoardStyle,
     },
     /// Free motion graphics: layers with keyframes.
     Motion { rect: Rect, scene: MotionScene },
