@@ -36,7 +36,7 @@ pub struct TimelineMap {
 
 /// A piece kept between two cuts that is shorter than this only flashes. It is dropped here, once, so that the
 /// preview, the export, the sound and the captions agree that it does not exist.
-const SLIVER: Us = 34 * MS;
+pub(crate) const SLIVER: Us = 34 * MS;
 
 impl TimelineMap {
     pub fn new(p: &Project) -> Self {
