@@ -90,33 +90,61 @@ impl FrameGate {
 pub struct Drift {
     /// Time of an origin and samples delivered since it.
     line: Option<(i64, i64)>,
+    /// Latest that packets were against the line, in the previous and in the current stretch, and the length of
+    /// this one. Drivers may give all the packets of a delivery the same time, so a single early one says nothing.
+    before: Option<i64>,
+    latest: Option<i64>,
+    seen: usize,
 }
 const RATE: i64 = 48_000;
 impl Drift {
-    /// Past this it is not drift: the device stopped, or the first packets came with a wrong time.
+    /// Past this it is not drift: nothing was playing, or the line began at a wrong time.
     const JUMP: i64 = 20_000_000;
     const SLACK: i64 = 5_000_000;
+    /// A quarter of a second.
+    const STRETCH: usize = RATE as usize / 4;
 
     /// When the next sample is expected (ns), after the first packet.
     pub fn next(&self) -> Option<i64> {
         self.line
             .map(|(t0, n)| t0 + (n as i128 * 1_000_000_000 / RATE as i128) as i64)
     }
+    /// Samples made up while the device said nothing.
+    pub fn fill(&mut self, frames: usize) {
+        if let Some((_, n)) = &mut self.line {
+            *n += frames as i64;
+        }
+    }
+    fn restart(&mut self, t: i64, frames: usize) -> (i64, i32) {
+        *self = Self {
+            line: Some((t, frames as i64)),
+            ..Default::default()
+        };
+        (t, 0)
+    }
     /// For a packet of `frames` captured at `t`: the time to give it, and one sample to repeat (1) or drop (-1).
     pub fn place(&mut self, t: i64, frames: usize) -> (i64, i32) {
-        let expected = self.next().unwrap_or(t);
+        let Some(expected) = self.next() else {
+            return self.restart(t, frames);
+        };
         let d = t - expected;
-        if self.line.is_none() || d.abs() > Self::JUMP {
-            self.line = Some((t, frames as i64));
-            return (t, 0);
+        if d > Self::JUMP {
+            return self.restart(t, frames);
         }
-        let nudge = match d {
-            d if d > Self::SLACK => 1,
-            d if d < -Self::SLACK && frames > 1 => -1,
+        self.latest = Some(self.latest.map_or(d, |l| l.max(d)));
+        self.seen += frames;
+        let nudge = match self.before.zip(self.latest).map(|(a, b)| a.max(b)) {
+            Some(late) if late < -Self::JUMP => return self.restart(expected + late, frames),
+            Some(late) if late > Self::SLACK => 1,
+            Some(late) if late < -Self::SLACK && frames > 1 => -1,
             _ => 0,
         };
+        if self.seen >= Self::STRETCH {
+            (self.before, self.latest, self.seen) = (self.latest, None, 0);
+        }
+        self.fill(frames);
         if let Some((_, n)) = &mut self.line {
-            *n += frames as i64 + nudge as i64;
+            *n += nudge as i64;
         }
         (expected, nudge)
     }
@@ -300,22 +328,53 @@ mod tests {
         assert_eq!(g.emit(HNS * 2, 3), HNS + 1);
     }
 
+    /// Some drivers hand over several packets at once, all with the time of the delivery.
     #[test]
-    fn drift_is_absorbed_and_jumps_are_not() {
-        // A card 200 parts in a million too slow, for ten minutes: 120 ms.
+    fn packets_in_bursts_lose_nothing() {
         let mut d = Drift::default();
-        let (mut worst, mut out, mut end) = (0, 0i64, 0);
-        for i in 0..60_000i64 {
-            let t = 7_000 + i * 10_002_000;
-            let (at, nudge) = d.place(t, 480);
-            worst = worst.max((at - t).abs());
-            assert!(i == 0 || at >= end, "time went back");
-            end = at;
-            out += 480 + nudge as i64;
+        let mut end = 0;
+        for burst in 0..500i64 {
+            for _ in 0..4 {
+                let (at, nudge) = d.place(burst * 40_000_000, 480);
+                assert_eq!(nudge, 0);
+                assert!((at - end).abs() < 1000, "{at} after {end}");
+                end = at + 10_000_000;
+            }
+        }
+        // A backlog from before the first look: the line starts too far ahead and has to come back.
+        let mut d = Drift::default();
+        for _ in 0..30 {
+            d.place(0, 480);
+        }
+        let mut worst = 0;
+        for i in 0..200i64 {
+            let t = 1_000_000 + i * 10_000_000;
+            let (at, _) = d.place(t, 480);
+            if i > 100 {
+                worst = worst.max((at - t).abs());
+            }
         }
         assert!(worst < 6_000_000, "{worst} ns away");
-        let want = 60_000i64 * 10_002 * 48 / 1000;
-        assert!((out - want).abs() < 480, "{out} for {want}");
+    }
+
+    #[test]
+    fn drift_is_absorbed_and_jumps_are_not() {
+        // A card 200 parts in a million too slow, or too fast, for ten minutes: 120 ms.
+        for step in [10_002_000, 9_998_000] {
+            let mut d = Drift::default();
+            let (mut worst, mut out, mut end) = (0, 0i64, 0);
+            for i in 0..60_000i64 {
+                let t = 7_000 + i * step;
+                let (at, nudge) = d.place(t, 480);
+                worst = worst.max((at - t).abs());
+                assert!(i == 0 || at >= end, "time went back");
+                end = at;
+                out += 480 + nudge as i64;
+            }
+            assert!(worst < 6_000_000, "{worst} ns away");
+            let want = 60_000i64 * (step / 1000) * 48 / 1000;
+            assert!((out - want).abs() < 480, "{out} for {want}");
+        }
 
         let mut d = Drift::default();
         assert_eq!(d.place(1_000, 480), (1_000, 0));
