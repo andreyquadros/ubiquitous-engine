@@ -286,11 +286,68 @@ fn run(input: Input, first: Client, track: &AudioTrack, health: &Health, stop: &
             let missing = (qpc_hns() * 100 - LATE - from).max(0) as i128 * RATE as i128 / 1_000_000_000;
             for _ in 0..(missing as usize * CHANNELS / zeros.len()).min(1000) {
                 if let Some(at) = drift.next() {
-                    drift.place(at, zeros.len() / CHANNELS);
+                    drift.fill(zeros.len() / CHANNELS);
                     track.push(at, &zeros);
                 }
             }
         }
         std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::SessionClock;
+
+    /// With whatever devices the machine has; without any it says so.
+    #[test]
+    fn a_track_lasts_as_long_as_the_clock() {
+        let dir = tempfile::tempdir().unwrap();
+        println!("{:?}", microphones());
+        for (input, name) in [(Input::Microphone(None), "mic"), (Input::System, "system")] {
+            let clock = Arc::new(SessionClock::default());
+            let path = dir.path().join(format!("{name}.wav"));
+            let track = Arc::new(AudioTrack::create(&path, clock.clone()).unwrap());
+            let capture = match Capture::start(input, track.clone(), Arc::default()) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("SKIPPED {name}: {e}");
+                    continue;
+                }
+            };
+            std::thread::sleep(Duration::from_millis(300));
+            let from = qpc_hns() * 100;
+            clock.anchor(from);
+            std::thread::sleep(Duration::from_millis(2000));
+            let level = track.level();
+            let end = qpc_hns() * 100;
+            clock.pause(end);
+            drop(capture);
+            let track = Arc::try_unwrap(track)
+                .ok()
+                .expect("the thread still holds the track");
+            if track.finish().unwrap().is_none() {
+                println!("{name}: nothing was heard, and no file was left");
+                assert!(!path.exists());
+                continue;
+            }
+            let wav = std::fs::read(&path).unwrap();
+            let pcm: Vec<i16> = wav[44..]
+                .chunks_exact(4)
+                .map(|c| i16::from_le_bytes([c[0], c[1]]))
+                .collect();
+            let took = (end - from) as f64 / 1e9;
+            let seconds = pcm.len() as f64 / 48_000.0;
+            let peak = pcm.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
+            let ups = pcm.windows(2).filter(|w| w[0] <= 0 && w[1] > 0).count();
+            println!("{name}: {seconds:.3} s of {took:.3} s, peak {peak}, meter {level:.3}, {ups} waves");
+            assert!(seconds > took - 0.35 && seconds < took + 0.05);
+            // Set where a 440 Hz tone is known to play.
+            if std::env::var_os("TAKEO_TEST_TONE").is_some() {
+                let hz = ups as f64 / seconds;
+                assert!((hz - 440.0).abs() < 5.0, "{hz} Hz");
+            }
+        }
     }
 }
