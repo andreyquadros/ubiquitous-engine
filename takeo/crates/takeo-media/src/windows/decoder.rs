@@ -111,7 +111,7 @@ fn halves(v: u64) -> (u32, u32) {
 }
 
 fn open_reader(path: &Path, attrs: Option<&IMFAttributes>) -> Result<IMFSourceReader> {
-    let p = wide(path);
+    let p = wide_path(path);
     // SAFETY: `p` ends in zero and outlives the call.
     unsafe { MFCreateSourceReaderFromURL(PCWSTR(p.as_ptr()), attrs) }.ctx("não foi possível abrir o arquivo")
 }

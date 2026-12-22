@@ -75,6 +75,24 @@ pub fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     s.as_ref().encode_wide().chain([0]).collect()
 }
+/// A path for Media Foundation, which takes names for addresses: it knows neither the `\\?\` form that
+/// `Path::canonicalize` gives nor forward slashes.
+pub fn wide_path(p: &std::path::Path) -> Vec<u16> {
+    let mut v = wide(p);
+    for c in &mut v {
+        if *c == b'/' as u16 {
+            *c = b'\\' as u16;
+        }
+    }
+    let starts = |v: &[u16], s: &str| v.len() > s.len() && s.bytes().zip(v).all(|(a, b)| a as u16 == *b);
+    if starts(&v, r"\\?\UNC\") {
+        // `\\?\UNC\server` is `\\server`.
+        v.drain(2..8);
+    } else if starts(&v, r"\\?\") && v.get(5) == Some(&(b':' as u16)) {
+        v.drain(..4);
+    }
+    v
+}
 pub fn from_wide(s: &[u16]) -> String {
     let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
     String::from_utf16_lossy(&s[..end])
@@ -251,5 +269,22 @@ pub fn memory_sample(len: usize, fill: impl FnOnce(&mut [u8])) -> Result<IMFSamp
         let s = MFCreateSample()?;
         s.AddBuffer(&b)?;
         Ok(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_that_media_foundation_understands() {
+        let f = |p: &str| from_wide(&wide_path(std::path::Path::new(p)));
+        assert_eq!(f(r"\\?\C:\Vídeos\a b.mp4"), r"C:\Vídeos\a b.mp4");
+        assert_eq!(f(r"\\?\UNC\casa\pasta\a.mp4"), r"\\casa\pasta\a.mp4");
+        assert_eq!(f("C:/Users/x/a.mp4"), r"C:\Users\x\a.mp4");
+        assert_eq!(f(r"\\casa\pasta\a.mp4"), r"\\casa\pasta\a.mp4");
+        assert_eq!(f(r"\\?\Volume{1}\a.mp4"), r"\\?\Volume{1}\a.mp4");
+        assert_eq!(f(""), "");
+        assert_eq!(f(r"\\?\"), r"\\?\");
     }
 }
