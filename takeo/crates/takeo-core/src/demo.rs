@@ -104,6 +104,7 @@ pub fn telemetry() -> TelemetryMap {
         marks: vec![secs(30.0)],
         typing: (0..12).map(|i| secs(24.4) + i * 160 * MS).collect(),
         scale: 2.0,
+        ..Default::default()
     };
     HashMap::from([(RECORDED.to_string(), Arc::new(tele))])
 }
