@@ -36,17 +36,18 @@ enum Way {
 
 /// Properties of the pictures; they may change in the middle of a file.
 #[derive(Debug, Clone, Copy)]
-struct Format {
+pub struct Format {
     /// Size of the surface according to the type, and its visible part.
     height: u32,
     crop: PxRect,
     stride: u32,
-    color: ColorSpace,
+    pub color: ColorSpace,
     /// Clockwise.
     rotation: u32,
 }
 impl Format {
-    fn size(&self) -> (u32, u32) {
+    /// As it must be shown.
+    pub fn size(&self) -> (u32, u32) {
         if self.rotation % 180 == 90 {
             (self.crop.h, self.crop.w)
         } else {
@@ -96,7 +97,7 @@ unsafe impl Send for Decoder {}
 
 /// What the file says about its video before anything is decoded.
 #[derive(Debug, Clone, Copy, Default)]
-struct Native {
+pub struct Native {
     size: (u32, u32),
     rotation: u32,
     fps: f64,
@@ -487,7 +488,7 @@ impl Decoder {
         // SAFETY: a getter that returns an owned object; a sample with pictures has at least one buffer.
         let buf = unsafe { s.GetBufferByIndex(0) }.ctx("GetBufferByIndex")?;
         let tex = match &self.d3d {
-            Some(_) => texture_buffer(&buf)?,
+            Some(_) => super::writer::texture_of(&buf)?,
             None => None,
         };
         let (mut w, mut h) = (f.crop.w, f.crop.h);
@@ -575,8 +576,16 @@ impl Decoder {
     }
 }
 
-fn texture_buffer(b: &IMFMediaBuffer) -> Result<Option<(ID3D11Texture2D, u32)>> {
-    super::writer::texture_of(b)
+/// The picture of a sample in ordinary memory, packed and upright: size, luma, colours.
+pub fn memory_picture(s: &IMFSample, f: &Format) -> Result<(u32, u32, Vec<u8>, Vec<u8>)> {
+    let (mut y, mut uv) = (vec![], vec![]);
+    // SAFETY: a getter that returns an owned object.
+    let buf = unsafe { s.GetBufferByIndex(0) }.ctx("GetBufferByIndex")?;
+    if !memory_planes(s, &buf, f, &mut y, &mut uv)? {
+        return Err(err("quadro de vídeo incompleto"));
+    }
+    let (w, h) = rotate_nv12(f.crop.w, f.crop.h, &mut y, &mut uv, f.rotation);
+    Ok((w, h, y, uv))
 }
 
 /// Copies the planes out of ordinary memory. False when the buffer is too short.
@@ -626,7 +635,7 @@ fn memory_planes(
     })
 }
 
-fn format_of(t: &IMFMediaType, native: &Native) -> Result<Format> {
+pub fn format_of(t: &IMFMediaType, native: &Native) -> Result<Format> {
     let (height, crop) = visible(t)?;
     // SAFETY: a getter.
     let (width, _) = halves(unsafe { t.GetUINT64(&MF_MT_FRAME_SIZE) }?);

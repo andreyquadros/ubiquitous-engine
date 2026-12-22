@@ -146,6 +146,68 @@ pub fn bgra_to_nv12(
     true
 }
 
+/// Kr and Kb of a matrix.
+fn weights(m: crate::Matrix) -> (f64, f64) {
+    match m {
+        crate::Matrix::Bt601 => (0.299, 0.114),
+        crate::Matrix::Bt709 => (0.2126, 0.0722),
+        crate::Matrix::Bt2020 => (0.2627, 0.0593),
+    }
+}
+/// Brings packed NV12 to BT.709 limited range, in place. Cameras speak BT.601 or full range, and the file says
+/// BT.709: skin would turn greenish.
+pub fn to_bt709(y: &mut [u8], uv: &mut [u8], w: u32, from: crate::ColorSpace) {
+    if from == crate::ColorSpace::default() || w < 2 {
+        return;
+    }
+    let (kr, kb) = weights(from.matrix);
+    let (sy, sc, black) = if from.full_range {
+        (255.0, 255.0, 0)
+    } else {
+        (219.0, 224.0, 16)
+    };
+    let (qr, qb) = weights(crate::Matrix::Bt709);
+    let rgb = |y: f64, cb: f64, cr: f64| {
+        let (r, b) = (y + 2.0 * (1.0 - kr) * cr, y + 2.0 * (1.0 - kb) * cb);
+        (r, (y - kr * r - kb * b) / (1.0 - kr - kb), b)
+    };
+    // The whole conversion is linear, so where the three axes land says everything.
+    let axis = |a: f64, b: f64, c: f64| {
+        let (r, g, b) = rgb(a, b, c);
+        let y = qr * r + (1.0 - qr - qb) * g + qb * b;
+        [
+            219.0 * y,
+            224.0 * (b - y) / (2.0 * (1.0 - qb)),
+            224.0 * (r - y) / (2.0 * (1.0 - qr)),
+        ]
+        .map(|v| (v * 65536.0).round() as i32)
+    };
+    let (ky, ku, kv) = (
+        axis(1.0 / sy, 0.0, 0.0),
+        axis(0.0, 1.0 / sc, 0.0),
+        axis(0.0, 0.0, 1.0 / sc),
+    );
+    let w = w as usize & !1;
+    let clip = |v: i32, base: i32| (base + ((v + 32768) >> 16)).clamp(0, 255) as u8;
+    for (rows, colours) in y.chunks_mut(w * 2).zip(uv.chunks_mut(w)) {
+        let (a, b) = rows.split_at_mut(w.min(rows.len()));
+        for ((a, b), c) in a
+            .chunks_exact_mut(2)
+            .zip(b.chunks_exact_mut(2))
+            .zip(colours.chunks_exact_mut(2))
+        {
+            let (u, v) = (c[0] as i32 - 128, c[1] as i32 - 128);
+            let shift = ku[0] * u + kv[0] * v;
+            for p in a.iter_mut().chain(b) {
+                *p = clip(ky[0] * (*p as i32 - black) + shift, 16);
+            }
+            // The Y axis has no colour in either matrix.
+            c[0] = clip(ku[1] * u + kv[1] * v, 128);
+            c[1] = clip(ku[2] * u + kv[2] * v, 128);
+        }
+    }
+}
+
 /// Where the planes are in the memory of a decoded surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Surface {
@@ -259,6 +321,43 @@ fn turn<const N: usize>(src: &[u8], w: usize, h: usize, clockwise: bool) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_colours_become_bt709() {
+        use crate::{ColorSpace, Matrix};
+        // The colours of SMPTE bars (75%) as ITU-R BT.601 and BT.709 write them: Y, Cb, Cr.
+        let bars = [
+            ([180, 128, 128], [180, 128, 128]),
+            ([162, 44, 142], [168, 44, 136]),
+            ([131, 156, 44], [145, 147, 44]),
+            ([112, 72, 58], [134, 63, 52]),
+            ([84, 184, 198], [63, 193, 204]),
+            ([65, 100, 212], [51, 109, 212]),
+            ([35, 212, 114], [28, 212, 120]),
+        ];
+        for (sd, hd) in bars {
+            let (mut y, mut uv) = (vec![sd[0]; 16], [sd[1], sd[2]].repeat(4));
+            let from = ColorSpace {
+                matrix: Matrix::Bt601,
+                full_range: false,
+            };
+            to_bt709(&mut y, &mut uv, 4, from);
+            for (got, want) in [y[0], uv[0], uv[1]].into_iter().zip(hd) {
+                assert!(got.abs_diff(want as u8) <= 1, "{sd:?}: {got} for {want}");
+            }
+            assert!(y.iter().all(|v| *v == y[0]) && uv.chunks(2).all(|c| c == &uv[..2]));
+        }
+        // Full range: white is 255.
+        let (mut y, mut uv) = (vec![255, 0, 255, 0], vec![128, 128]);
+        let from = ColorSpace {
+            matrix: Matrix::Bt709,
+            full_range: true,
+        };
+        to_bt709(&mut y, &mut uv, 2, from);
+        assert_eq!((y, uv), (vec![235, 16, 235, 16], vec![128, 128]));
+        // Planes cut short do not panic.
+        to_bt709(&mut [0; 3], &mut [0; 1], 4, from);
+    }
 
     #[test]
     fn geometry() {
