@@ -150,3 +150,9 @@ pub fn new_buffer(pool: &CVPixelBufferPool) -> Result<CFRetained<CVPixelBuffer>,
         .map(|p| unsafe { CFRetained::from_raw(p) })
         .ok_or(r)
 }
+
+/// Whether a file has pictures that can be played, by the system's own judgement. For a recording whose writer
+/// failed: what reached the disk may still be worth keeping.
+pub fn has_picture(path: &std::path::Path) -> bool {
+    super::decoder::probe(path).is_ok_and(|i| i.width > 0 && i.duration > 0)
+}

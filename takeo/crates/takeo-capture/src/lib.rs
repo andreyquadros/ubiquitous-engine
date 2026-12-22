@@ -127,6 +127,9 @@ mod os;
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[path = "linux.rs"]
 mod os;
+#[cfg(any(target_os = "macos", test))]
+#[path = "macos/rules.rs"]
+mod rules;
 
 pub fn displays() -> Result<Vec<DisplayInfo>> {
     os::displays()
