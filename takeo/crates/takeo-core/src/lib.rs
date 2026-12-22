@@ -3,6 +3,7 @@
 
 pub mod autoedit;
 pub mod captions;
+pub mod demo;
 pub mod geom;
 pub mod model;
 pub mod motion;
