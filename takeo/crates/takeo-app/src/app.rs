@@ -1,13 +1,47 @@
 //! The shell: which screen is showing, what they share, and opening and closing projects.
 
+use crate::dialogs::{self, Pick};
 use crate::editor::Editor;
-use crate::recorder::Recorder;
-use crate::settings::Settings;
+use crate::home::{self, Act, Home};
+use crate::icons::regular as ic;
+use crate::library::Library;
+use crate::onboarding::Onboarding;
+use crate::platform::Platform;
+use crate::prefs::{self, Prefs};
+use crate::recorder::hotkeys::{Action, Hotkeys};
+use crate::recorder::{worker, Outcome, Recorder};
+use crate::settings::{Settings, Shortcuts};
+use crate::theme::{display, Tokens};
+use crate::voice::Voice;
+use crate::widgets::{button, Kind, Tone};
+use egui::{vec2, Align2, FontId, Frame, Margin, RichText, Stroke, ViewportCommand, ViewportId};
 use egui_wgpu::RenderState;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use takeo_ai::AiConfig;
 use takeo_core::model::Project;
 use takeo_engine::{AutoRequest, ProjectDir, Transcriber};
+
+crate::messages! {
+    Opening: "Abrindo {name}", "Opening {name}";
+    Importing: "Importando {name}", "Importing {name}";
+    Recovering: "Recuperando a gravação", "Recovering the recording";
+    OpenFailed: "Não foi possível abrir {name}. {why}", "Could not open {name}. {why}";
+    NotAVideo: "O Takeo abre vídeos em MP4, MOV, MKV e WebM, e projetos do Takeo.", "Takeo opens MP4, MOV, MKV and WebM videos, and Takeo projects.";
+    SaveFailed: "Não foi possível salvar o projeto. {why}", "Could not save the project. {why}";
+    SettingsFailed: "Não foi possível guardar as configurações. {why}", "Could not keep the settings. {why}";
+    TakeKept: "A gravação está guardada, mas não virou projeto. {why}", "The recording is safe, but it did not become a project. {why}";
+    ShowFolder: "Mostrar na pasta", "Show in folder";
+    RevealFailed: "Não foi possível abrir a pasta. {why}", "Could not open the folder. {why}";
+    NothingToRecover: "Não há vídeo aproveitável nesta gravação.", "There is no usable video in this recording.";
+    CannotStart: "O Takeo não conseguiu usar a placa de vídeo. Atualize o driver de vídeo e tente de novo.\n\n{why}", "Takeo could not use the graphics card. Update the graphics driver and try again.\n\n{why}";
+    Dismiss: "Dispensar", "Dismiss";
+    CloseTitle: "Fechar mesmo assim?", "Close anyway?";
+    CloseStay: "Continuar aqui", "Stay here";
+    CloseLeave: "Fechar", "Close";
+}
 
 /// What every screen may use.
 pub struct Shell {
@@ -58,10 +92,10 @@ pub enum Go {
     Home,
     /// Opens the recorder; with a project, the new take is added to its end.
     Record(Option<ProjectDir>),
-    /// The settings, at the section of the assistant.
-    Settings,
     /// Opens a project folder or a video file.
     Open(PathBuf),
+    /// The settings; closing them comes back to where the person was.
+    Settings,
     /// A take has just been recorded: open it and, with `auto`, edit it by itself.
     Edit {
         dir: ProjectDir,
@@ -70,8 +104,701 @@ pub enum Go {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Onboarding,
+    Home,
+    /// Or the first screen, while there is no project open.
+    Editor,
+    Settings,
+}
+struct Notice {
+    tone: Tone,
+    text: String,
+    /// A folder to show together with it.
+    folder: Option<PathBuf>,
+    at: Instant,
+}
+/// What a thread opened for us.
+struct Opened {
+    dir: ProjectDir,
+    project: Box<Project>,
+    auto: bool,
+}
+struct Work {
+    text: String,
+    rx: Receiver<Result<Opened, String>>,
+}
+enum Choosing {
+    Open,
+    Folder,
+    Logo,
+}
+
 pub struct App {
     pub shell: Shell,
     pub editor: Option<Editor>,
     pub recorder: Option<Recorder>,
+    pub screen: Screen,
+    /// Where the settings go back to.
+    before: Screen,
+    pub prefs: Prefs,
+    pub onboarding: Onboarding,
+    pub library: Library,
+    voice: Voice,
+    platform: Arc<dyn Platform>,
+    query: String,
+    hotkeys: Option<Hotkeys>,
+    registered: Option<Shortcuts>,
+    taken: Vec<Action>,
+    pressed: Receiver<u32>,
+    /// Files asked for by the system or by another copy of the program.
+    inbox: (Sender<Vec<PathBuf>>, Receiver<Vec<PathBuf>>),
+    dialog: Option<(Choosing, Receiver<Vec<PathBuf>>)>,
+    work: Option<Work>,
+    notice: Option<Notice>,
+    key: Option<(takeo_ai::Provider, Receiver<Option<String>>)>,
+    /// The settings as they are in the file, and since when they are different.
+    kept: Settings,
+    changed: Option<Instant>,
+    /// Asked to close with something running: what.
+    closing: Option<String>,
+    leaving: bool,
+}
+
+/// Long enough to group a drag of a slider in one write.
+const SETTLE: Duration = Duration::from_millis(500);
+const NOTICE: Duration = Duration::from_secs(7);
+
+impl App {
+    /// With global shortcuts and everything that only makes sense in the real program.
+    pub fn new(
+        cc: &eframe::CreationContext,
+        platform: Arc<dyn Platform>,
+        settings: Settings,
+    ) -> anyhow::Result<Self> {
+        let mut app = Self::with(cc, platform, settings)?;
+        let (tx, rx) = channel();
+        app.pressed = rx;
+        app.hotkeys = Some(Hotkeys::new(&cc.egui_ctx, move |id| {
+            let _ = tx.send(id);
+        }));
+        Ok(app)
+    }
+    pub fn with(
+        cc: &eframe::CreationContext,
+        platform: Arc<dyn Platform>,
+        settings: Settings,
+    ) -> anyhow::Result<Self> {
+        let ctx = &cc.egui_ctx;
+        crate::theme::install(ctx);
+        let gpu = cc
+            .wgpu_render_state
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("sem placa de vídeo"))?;
+        crate::i18n::set(settings.lang.unwrap_or_else(crate::i18n::from_system));
+        let library = Library::new(ctx, platform.clone(), settings.projects.clone());
+        Ok(Self {
+            screen: if settings.onboarded {
+                Screen::Home
+            } else {
+                Screen::Onboarding
+            },
+            before: Screen::Home,
+            editor: None,
+            recorder: None,
+            prefs: Prefs::default(),
+            onboarding: Onboarding::default(),
+            library,
+            voice: Voice::new(platform.clone()),
+            platform,
+            query: String::new(),
+            hotkeys: None,
+            registered: None,
+            taken: vec![],
+            pressed: channel().1,
+            inbox: channel(),
+            dialog: None,
+            work: None,
+            notice: None,
+            key: None,
+            kept: settings.clone(),
+            changed: None,
+            closing: None,
+            leaving: false,
+            shell: Shell {
+                settings,
+                gpu,
+                keys: Default::default(),
+            },
+        })
+    }
+    /// Files sent here are opened, from any thread.
+    pub fn inbox(&self) -> Sender<Vec<PathBuf>> {
+        self.inbox.0.clone()
+    }
+    pub fn say(&mut self, tone: Tone, text: String) {
+        self.notice = Some(Notice {
+            tone,
+            text,
+            folder: None,
+            at: Instant::now(),
+        });
+    }
+
+    pub fn go(&mut self, ctx: &egui::Context, go: Go) {
+        match go {
+            Go::Home => {
+                if self.save_editor() {
+                    self.editor = None;
+                    self.screen = Screen::Home;
+                    self.library.refresh(&self.shell.settings.recent);
+                }
+            }
+            Go::Settings => {
+                self.before = self.screen;
+                self.prefs = Prefs::default();
+                self.screen = Screen::Settings;
+            }
+            Go::Record(dir) => {
+                // The recording reads the project from the disk to add the take to it.
+                if self.recorder.is_none() && self.save_editor() {
+                    let project = dir.map(|d| {
+                        let name = file_name(&d.dir);
+                        (d, name)
+                    });
+                    self.recorder = Some(Recorder::open(
+                        ctx,
+                        self.platform.clone(),
+                        &self.shell.settings,
+                        project,
+                    ));
+                    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
+                }
+            }
+            Go::Open(path) => self.open(ctx, vec![path]),
+            Go::Edit { dir, project, auto } => self.edit(ctx, dir, *project, auto),
+        }
+    }
+    /// False when it could not be saved: the project stays open.
+    fn save_editor(&mut self) -> bool {
+        let r = self.editor.as_mut().map_or(Ok(()), Editor::save);
+        match r {
+            Ok(()) => true,
+            Err(e) => {
+                self.say(Tone::Bad, tf(K::SaveFailed, &[("why", &format!("{e:#}"))]));
+                false
+            }
+        }
+    }
+    fn edit(&mut self, ctx: &egui::Context, dir: ProjectDir, project: Project, auto: bool) {
+        let path = dir.dir.clone();
+        // The old one goes first: it may be the same project, and holds the player.
+        self.editor = None;
+        match Editor::open(ctx, &self.shell, dir, project, auto) {
+            Ok(e) => {
+                self.editor = Some(e);
+                self.screen = Screen::Editor;
+                self.shell.settings.remember(path);
+                self.shell.settings.onboarded = true;
+            }
+            Err(e) => {
+                self.screen = Screen::Home;
+                self.failed(&path, &format!("{e:#}"));
+                self.shell.settings.remember(path);
+            }
+        }
+    }
+    fn failed(&mut self, path: &Path, why: &str) {
+        let name = file_name(path);
+        self.say(Tone::Bad, tf(K::OpenFailed, &[("name", &name), ("why", &why)]));
+    }
+
+    /// Projects open; videos become a new project.
+    fn open(&mut self, ctx: &egui::Context, files: Vec<PathBuf>) {
+        if self.work.is_some() || self.recorder.is_some() || !self.save_editor() {
+            return;
+        }
+        let is_video = |p: &PathBuf| {
+            let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase());
+            ext.is_some_and(|e| dialogs::VIDEO.contains(&e.as_str())) && !p.is_dir()
+        };
+        let (videos, others): (Vec<_>, Vec<_>) = files.into_iter().partition(is_video);
+        let settings = self.shell.settings.clone();
+        let first = videos.first().or(others.first()).cloned();
+        let Some(first) = first else { return };
+        let name = file_name(&first);
+        if videos.is_empty() {
+            let project = first.is_dir() || first.extension().is_some_and(|e| e == "json" || e == "takeo");
+            if !project && first.exists() {
+                return self.say(Tone::Warn, t(K::NotAVideo).into());
+            }
+            let text = tf(K::Opening, &[("name", &name)]);
+            self.work(ctx, text, name, move |p| {
+                let (dir, project) = p.open_project(&first)?;
+                Ok(Opened {
+                    dir,
+                    project: Box::new(project),
+                    auto: false,
+                })
+            });
+        } else {
+            let text = tf(K::Importing, &[("name", &name)]);
+            self.work(ctx, text, name.clone(), move |p| {
+                let dir = p.create_project(&settings.projects, &name)?;
+                let mut project = None;
+                for v in &videos {
+                    let take = p.import_video(&dir, v);
+                    let next = take.and_then(|t| p.add_take(&dir, project.take(), t, &settings));
+                    project = Some(next.inspect_err(|_| {
+                        // Nothing of the person's is in it: only what was being created.
+                        let _ = std::fs::remove_dir(&dir.dir);
+                    })?);
+                }
+                let project = Box::new(project.ok_or_else(|| anyhow::anyhow!("nenhum vídeo"))?);
+                Ok(Opened {
+                    dir,
+                    project,
+                    auto: false,
+                })
+            });
+        }
+    }
+    fn recover(&mut self, ctx: &egui::Context, path: PathBuf) {
+        let settings = self.shell.settings.clone();
+        let name = file_name(&path);
+        self.work(ctx, t(K::Recovering).into(), name, move |p| {
+            let dir = ProjectDir { dir: path };
+            let take = worker::recover(&dir).ok_or_else(|| anyhow::anyhow!(t(K::NothingToRecover)))?;
+            // It may have been the second recording of a project.
+            let project = dir
+                .dir
+                .join("project.json")
+                .is_file()
+                .then(|| p.open_project(&dir.dir))
+                .transpose()?
+                .map(|o| o.1);
+            let project = Box::new(p.add_take(&dir, project, take, &settings)?);
+            std::fs::remove_file(dir.dir.join(worker::MARKER))?;
+            Ok(Opened {
+                dir,
+                project,
+                auto: true,
+            })
+        });
+    }
+    fn work(
+        &mut self,
+        ctx: &egui::Context,
+        text: String,
+        name: String,
+        f: impl FnOnce(&dyn Platform) -> anyhow::Result<Opened> + Send + 'static,
+    ) {
+        if self.work.is_some() {
+            return;
+        }
+        let (tx, rx) = channel();
+        let (p, ctx) = (self.platform.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let r = f(&*p).map_err(|e| tf(K::OpenFailed, &[("name", &name), ("why", &format!("{e:#}"))]));
+            let _ = tx.send(r);
+            ctx.request_repaint();
+        });
+        self.work = Some(Work { text, rx });
+    }
+
+    fn act(&mut self, ctx: &egui::Context, frame: &eframe::Frame, act: Act) {
+        match act {
+            Act::Record => self.go(ctx, Go::Record(None)),
+            Act::Settings => self.go(ctx, Go::Settings),
+            Act::Open(p) => self.open(ctx, vec![p]),
+            Act::Pick => self.pick(Choosing::Open, frame, ctx),
+            Act::Forget(p) => self.shell.settings.recent.retain(|r| *r != p),
+            Act::Reveal(p) => self.reveal(&p),
+            Act::Recover(p) => self.recover(ctx, p),
+        }
+    }
+    fn reveal(&mut self, p: &Path) {
+        if let Err(e) = self.platform.reveal(p) {
+            self.say(Tone::Bad, tf(K::RevealFailed, &[("why", &e)]));
+        }
+    }
+    fn pick(&mut self, what: Choosing, frame: &eframe::Frame, ctx: &egui::Context) {
+        if self.dialog.is_none() {
+            let kind = match what {
+                Choosing::Open => Pick::Open,
+                Choosing::Folder => Pick::Folder,
+                Choosing::Logo => Pick::Picture,
+            };
+            self.dialog = Some((what, dialogs::pick(kind, frame, ctx)));
+        }
+    }
+
+    // ------------------------------------------------------------------------------------- every pass
+
+    fn channels(&mut self, ctx: &egui::Context) {
+        while let Ok(files) = self.inbox.1.try_recv() {
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+            if !files.is_empty() {
+                self.open(ctx, files);
+            }
+        }
+        if let Some((what, rx)) = &self.dialog {
+            match rx.try_recv() {
+                Ok(files) => {
+                    let first = files.first().cloned();
+                    match (what, first) {
+                        (_, None) => {}
+                        (Choosing::Open, _) => {
+                            self.dialog = None;
+                            return self.open(ctx, files);
+                        }
+                        (Choosing::Folder, Some(p)) => self.shell.settings.projects = p,
+                        (Choosing::Logo, Some(p)) => {
+                            self.shell.settings.brand.logo = Some(p.to_string_lossy().into_owned());
+                        }
+                    }
+                    self.dialog = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.dialog = None,
+                Err(_) => {}
+            }
+        }
+        if let Some(w) = &self.work {
+            match w.rx.try_recv() {
+                Ok(Ok(o)) => {
+                    self.work = None;
+                    self.edit(ctx, o.dir, *o.project, o.auto);
+                }
+                Ok(Err(why)) => {
+                    self.work = None;
+                    self.say(Tone::Bad, why);
+                    self.library.refresh(&self.shell.settings.recent);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.work = None,
+                Err(_) => {}
+            }
+        }
+        self.voice.poll();
+        self.library.poll(&self.shell.settings.recent);
+        self.load_key(ctx);
+    }
+    /// Only of the service in use, only when it is on: on macOS each one may show a request for the password.
+    fn load_key(&mut self, ctx: &egui::Context) {
+        let a = &self.shell.settings.ai;
+        let known = self.shell.keys.contains_key(&a.provider);
+        let asked = self.key.as_ref().is_some_and(|k| k.0 == a.provider);
+        if a.enabled && !known && !asked {
+            let (tx, rx) = channel();
+            let (p, ctx, provider) = (self.platform.clone(), ctx.clone(), a.provider);
+            std::thread::spawn(move || {
+                let k = p
+                    .load_key(provider)
+                    .inspect_err(|e| tracing::warn!("key store: {e}"))
+                    .unwrap_or_default();
+                let _ = tx.send(k);
+                ctx.request_repaint();
+            });
+            self.key = Some((provider, rx));
+        }
+        if let Some((p, rx)) = &self.key {
+            if let Ok(Some(k)) = rx.try_recv() {
+                self.shell.keys.entry(*p).or_insert(k);
+            }
+        }
+    }
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        while let Ok(id) = self.pressed.try_recv() {
+            let Some(a) = self.hotkeys.as_ref().and_then(|h| h.action(id)) else {
+                continue;
+            };
+            match &self.recorder {
+                Some(r) => r.action(a),
+                None if a == Action::Record && self.work.is_none() => self.go(ctx, Go::Record(None)),
+                None => {}
+            }
+        }
+        let Some(h) = &mut self.hotkeys else { return };
+        let all = &self.shell.settings.shortcuts;
+        let editing = self.screen == Screen::Settings && self.prefs.tab == prefs::Tab::Keys;
+        let mut off = all.clone();
+        for a in crate::recorder::hotkeys::ACTIONS {
+            off.set(a, String::new());
+        }
+        let wanted = if self.recorder.is_none() && editing && self.prefs.listening.is_some() {
+            // Otherwise the system would take the keys before the settings could read them.
+            off
+        } else if self.recorder.is_some() || editing {
+            all.clone()
+        } else {
+            // The other combinations belong to the other programs until there is something to use them for.
+            off.record = all.record.clone();
+            off
+        };
+        if self.registered.as_ref() != Some(&wanted) {
+            self.taken = h.set(&wanted);
+            self.registered = Some(wanted);
+        }
+        h.escape(self.recorder.as_ref().is_some_and(Recorder::wants_escape));
+    }
+    fn recording(&mut self, ctx: &egui::Context) {
+        let Some(r) = &mut self.recorder else { return };
+        let Some(end) = r.logic(ctx, &mut self.shell.settings) else {
+            return;
+        };
+        self.recorder = None;
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+        ctx.request_repaint_of(ViewportId::ROOT);
+        match end {
+            Outcome::Closed => {}
+            Outcome::Finished { dir, project, note } => {
+                self.edit(ctx, dir, *project, true);
+                if let Some(n) = note {
+                    self.say(Tone::Warn, n);
+                }
+            }
+            Outcome::Failed { dir, why } => {
+                self.notice = Some(Notice {
+                    tone: Tone::Bad,
+                    text: tf(K::TakeKept, &[("why", &why)]),
+                    folder: dir.map(|d| d.dir),
+                    at: Instant::now(),
+                });
+            }
+        }
+    }
+    fn keep_settings(&mut self, ctx: &egui::Context) {
+        if self.shell.settings == self.kept {
+            self.changed = None;
+            return;
+        }
+        let since = *self.changed.get_or_insert_with(Instant::now);
+        if since.elapsed() < SETTLE {
+            ctx.request_repaint_after(SETTLE);
+            return;
+        }
+        self.write_settings();
+    }
+    fn write_settings(&mut self) {
+        // Even when it fails: trying again on every pass would only repeat the message.
+        self.kept = self.shell.settings.clone();
+        self.changed = None;
+        if let Err(e) = self.platform.save_settings(&self.kept) {
+            self.say(Tone::Bad, tf(K::SettingsFailed, &[("why", &format!("{e:#}"))]));
+        }
+    }
+    /// Nothing is lost by closing: a recording is finished first, an export asks, a project is saved.
+    fn close(&mut self, ctx: &egui::Context) {
+        if self.leaving || !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if let Some(r) = self.recorder.as_ref().filter(|r| r.phase().live()) {
+            r.shared.stop();
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            return;
+        }
+        self.closing = self.editor.as_ref().and_then(Editor::busy);
+        if self.closing.is_some() || !self.save_editor() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        }
+    }
+    fn dropped(&mut self, ctx: &egui::Context) {
+        let files: Vec<PathBuf> =
+            ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().into()).collect());
+        if files.is_empty() || self.work.is_some() {
+            return;
+        }
+        let project = |p: &PathBuf| p.is_dir() || p.extension().is_some_and(|e| e == "takeo");
+        match (&mut self.editor, self.screen) {
+            (Some(e), Screen::Editor) if !files.iter().any(project) => e.import(files),
+            _ => self.open(ctx, files),
+        }
+    }
+
+    fn overlays(&mut self, ctx: &egui::Context) {
+        if let Some(w) = &self.work {
+            egui::Modal::new(egui::Id::unique("work")).show(ctx, |ui| {
+                ui.set_width(320.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    ui.add(egui::Spinner::new().size(22.0).color(Tokens::FOCUS));
+                    ui.add(egui::Label::new(RichText::new(&w.text).size(14.0).color(Tokens::TEXT)).wrap());
+                });
+            });
+        }
+        if let Some(what) = self.closing.clone() {
+            let mut stay = false;
+            let m = egui::Modal::new(egui::Id::unique("closing")).show(ctx, |ui| {
+                ui.set_width(360.0);
+                ui.label(
+                    RichText::new(t(K::CloseTitle))
+                        .font(display(18.0))
+                        .color(Tokens::TEXT),
+                );
+                ui.add_space(2.0);
+                ui.label(RichText::new(what).size(13.5).color(Tokens::TEXT2));
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    stay = button(ui, Kind::Secondary, "", t(K::CloseStay)).clicked();
+                    if button(ui, Kind::Danger, "", t(K::CloseLeave)).clicked() && self.save_editor() {
+                        self.leaving = true;
+                        ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                    }
+                });
+            });
+            if stay || m.should_close() || self.leaving {
+                self.closing = None;
+            }
+        }
+        self.show_notice(ctx);
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) && self.work.is_none() {
+            home::drop_target(ctx);
+        }
+    }
+    fn show_notice(&mut self, ctx: &egui::Context) {
+        let Some(n) = &self.notice else { return };
+        if n.tone != Tone::Bad {
+            let left = NOTICE.saturating_sub(n.at.elapsed());
+            if left.is_zero() {
+                self.notice = None;
+                return;
+            }
+            ctx.request_repaint_after(left);
+        }
+        let (mut close, mut show) = (false, None);
+        egui::Area::new(egui::Id::unique("notice"))
+            .order(egui::Order::Foreground)
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -20.0))
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(Tokens::BG2)
+                    .stroke(Stroke::new(1.0, Tokens::BG4))
+                    .corner_radius(12)
+                    .inner_margin(Margin {
+                        left: 16,
+                        right: 8,
+                        top: 8,
+                        bottom: 8,
+                    })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(n.tone.icon()).size(18.0).color(n.tone.color()));
+                            let job = egui::text::LayoutJob::simple(
+                                n.text.clone(),
+                                FontId::proportional(13.0),
+                                Tokens::TEXT,
+                                (ctx.content_rect().width() - 320.0).clamp(200.0, 520.0),
+                            );
+                            let r = ui.label(job);
+                            // Read aloud when it appears.
+                            ctx.accesskit_node_builder(r.id, |b| b.set_live(egui::accesskit::Live::Polite));
+                            if let Some(f) = &n.folder {
+                                if button(ui, Kind::Ghost, "", t(K::ShowFolder)).clicked() {
+                                    show = Some(f.clone());
+                                }
+                            }
+                            close = crate::widgets::icon_button(ui, ic::X, t(K::Dismiss)).clicked();
+                        });
+                    });
+            });
+        if close {
+            self.notice = None;
+        }
+        if let Some(f) = show {
+            self.reveal(&f);
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.channels(ctx);
+        self.recording(ctx);
+        self.shortcuts(ctx);
+        if let Some(e) = &mut self.editor {
+            e.logic(ctx, &mut self.shell);
+        }
+        self.keep_settings(ctx);
+        self.close(ctx);
+        if let Some(r) = &self.recorder {
+            r.show(ctx);
+        }
+    }
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        if self.recorder.is_some() {
+            return;
+        }
+        self.dropped(&ctx);
+        match self.screen {
+            Screen::Onboarding => {
+                if self
+                    .onboarding
+                    .ui(ui, &mut self.shell, &self.platform, &mut self.voice)
+                {
+                    self.shell.settings.onboarded = true;
+                    self.screen = Screen::Home;
+                }
+            }
+            Screen::Settings => {
+                let mut tools = prefs::Tools {
+                    platform: &self.platform,
+                    voice: &mut self.voice,
+                    taken: &self.taken,
+                };
+                match self.prefs.ui(ui, &mut self.shell, &mut tools) {
+                    Some(prefs::Ask::Back) => self.screen = self.before,
+                    Some(prefs::Ask::PickFolder) => self.pick(Choosing::Folder, frame, &ctx),
+                    Some(prefs::Ask::PickLogo) => self.pick(Choosing::Logo, frame, &ctx),
+                    None => {}
+                }
+            }
+            Screen::Editor if self.editor.is_some() => {
+                let go = self
+                    .editor
+                    .as_mut()
+                    .and_then(|e| e.ui(ui, frame, &mut self.shell));
+                if let Some(go) = go {
+                    self.go(&ctx, go);
+                }
+            }
+            Screen::Editor | Screen::Home => {
+                let act = Home {
+                    library: &self.library,
+                    query: &mut self.query,
+                    keys: self.shell.settings.shortcuts.keys(Action::Record),
+                }
+                .ui(ui);
+                if let Some(a) = act {
+                    self.act(&ctx, frame, a);
+                }
+            }
+        }
+        self.overlays(&ctx);
+    }
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        // The windows of the recorder are transparent; the main one paints all of itself.
+        [0.0; 4]
+    }
+    fn on_exit(&mut self) {
+        // Finishes and keeps a recording that was still running.
+        self.recorder = None;
+        self.save_editor();
+        if self.shell.settings != self.kept {
+            self.write_settings();
+        }
+    }
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_stem()
+        .unwrap_or(p.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+/// For the message when there is not even a window.
+pub fn cannot_start(why: &str) -> String {
+    crate::i18n::set(crate::i18n::from_system());
+    tf(K::CannotStart, &[("why", &why)])
 }

@@ -1,1 +1,108 @@
-fn main() {}
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use takeo_app::{app::App, instance, platform::Native, selftest, settings::Settings};
+
+fn main() {
+    // Shader compilers and the audio system talk a lot at this level: only ours is worth reading.
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| "warn,takeo_app=info,takeo_capture=info,takeo_engine=info,wgpu_hal=error".into());
+    tracing_subscriber::fmt().with_env_filter(filter).init();
+
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.iter().any(|a| a == "--self-test") {
+        std::process::exit(selftest::run(options()));
+    }
+    // Full paths: the program that is already running has another current folder.
+    let files: Vec<PathBuf> = args
+        .iter()
+        .filter(|a| !a.to_string_lossy().starts_with('-'))
+        .map(|a| std::path::absolute(a).unwrap_or_else(|_| a.into()))
+        .collect();
+    let listener = match instance::acquire("app.ubiqx.takeo", &files) {
+        Ok(instance::Instance::AlreadyRunning) => return,
+        Ok(instance::Instance::Primary(l)) => Some(l),
+        Err(e) => {
+            tracing::warn!("single instance: {e}");
+            None
+        }
+    };
+    let r = eframe::run_native(
+        "Takeo",
+        options(),
+        Box::new(move |cc| {
+            let app = App::new(cc, Arc::new(Native), Settings::load())?;
+            let inbox = app.inbox();
+            if !files.is_empty() {
+                let _ = inbox.send(files);
+            }
+            if let Some(l) = listener {
+                let ctx = cc.egui_ctx.clone();
+                instance::listen(l, move |files| {
+                    let _ = inbox.send(files);
+                    ctx.request_repaint_of(egui::ViewportId::ROOT);
+                });
+            }
+            Ok(Box::new(app))
+        }),
+    );
+    if let Err(e) = r {
+        tracing::error!("{e}");
+        // The only window that does not need the graphics card, which is what usually failed.
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Takeo")
+            .set_description(takeo_app::app::cannot_start(&e.to_string()))
+            .show();
+        std::process::exit(1);
+    }
+}
+
+fn options() -> eframe::NativeOptions {
+    // eframe fills the display in.
+    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    setup.power_preference = wgpu::PowerPreference::HighPerformance;
+    #[cfg(windows)]
+    {
+        // Always present, and the one that shares textures with the capture and the video decoder.
+        setup.instance_descriptor.backends = wgpu::Backends::DX12;
+        // The default has no transparency: the windows of the recorder would have black corners.
+        setup.instance_descriptor.backend_options.dx12.presentation_system =
+            wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    }
+    let base = setup.device_descriptor.clone();
+    setup.device_descriptor = Arc::new(move |a| {
+        let mut d = base(a);
+        d.label = Some("takeo");
+        // Only when the adapter has them: the renderer works without.
+        d.required_features |=
+            a.features() & (wgpu::Features::TEXTURE_FORMAT_NV12 | wgpu::Features::TIMESTAMP_QUERY);
+        d
+    });
+    eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Takeo")
+            .with_app_id("app.ubiqx.takeo")
+            .with_icon(icon())
+            .with_inner_size([1360.0, 840.0])
+            .with_min_inner_size([960.0, 600.0])
+            .with_drag_and_drop(true),
+        renderer: eframe::Renderer::Wgpu,
+        wgpu_options: egui_wgpu::WgpuConfiguration {
+            wgpu_setup: setup.into(),
+            // One frame less between the hand and the line it draws.
+            surface: egui_wgpu::SurfaceConfig::LOW_LATENCY,
+            ..Default::default()
+        },
+        dithering: false,
+        centered: true,
+        ..Default::default()
+    }
+}
+fn icon() -> egui::IconData {
+    let png = include_bytes!("../../../assets/brand/mark-on-dark.png");
+    eframe::icon_data::from_png_bytes(png)
+        .inspect_err(|e| tracing::warn!("icon: {e}"))
+        .unwrap_or_default()
+}
