@@ -106,6 +106,13 @@ pub trait Encoder: Send {
     fn name(&self) -> String;
 }
 
+#[cfg(target_os = "macos")]
+#[path = "macos/mod.rs"]
+mod os;
+#[cfg(target_os = "windows")]
+#[path = "windows/mod.rs"]
+mod os;
+
 /// Reads duration, size and tracks without decoding.
 pub fn probe(_path: &Path) -> Result<MediaInfo> {
     todo!()

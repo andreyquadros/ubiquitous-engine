@@ -117,30 +117,46 @@ pub trait Recording: Send {
     fn stop(self: Box<Self>) -> Result<Take>;
 }
 
+mod common;
+#[cfg(target_os = "macos")]
+#[path = "macos/mod.rs"]
+mod os;
+#[cfg(target_os = "windows")]
+#[path = "windows/mod.rs"]
+mod os;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[path = "linux.rs"]
+mod os;
+
 pub fn displays() -> Result<Vec<DisplayInfo>> {
-    todo!()
+    os::displays()
 }
 /// Visible, titled, not ours; front to back.
 pub fn windows() -> Result<Vec<WindowInfo>> {
-    todo!()
+    os::windows()
 }
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
-    todo!()
+    os::cameras()
 }
 pub fn microphones() -> Result<Vec<DeviceInfo>> {
-    todo!()
+    os::microphones()
 }
-pub fn permission(_p: Permission) -> PermissionState {
-    todo!()
+pub fn permission(p: Permission) -> PermissionState {
+    os::permission(p)
 }
 /// Shows the system prompt, or opens the settings page when the system no longer asks.
-pub fn request_permission(_p: Permission) {
-    todo!()
+pub fn request_permission(p: Permission) {
+    os::request_permission(p)
 }
-pub fn start(_cfg: RecordConfig) -> Result<Box<dyn Recording>> {
-    todo!()
+/// Blocks until the first frame arrives or fails (up to a few seconds): call it from a worker thread.
+pub fn start(cfg: RecordConfig) -> Result<Box<dyn Recording>> {
+    if cfg.prefix.is_empty() || cfg.prefix.contains(['/', '\\']) {
+        return Err(CaptureError::Backend("nome de arquivo inválido".into()));
+    }
+    std::fs::create_dir_all(&cfg.dir)?;
+    Ok(Box::new(os::start(cfg)?))
 }
 /// Small RGBA picture of a source, for the picker: `(width, height, pixels)`.
-pub fn thumbnail(_source: &Source, _max_side: u32) -> Result<(u32, u32, Vec<u8>)> {
-    todo!()
+pub fn thumbnail(source: &Source, max_side: u32) -> Result<(u32, u32, Vec<u8>)> {
+    os::thumbnail(source, max_side.clamp(16, 4096))
 }
