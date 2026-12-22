@@ -10,6 +10,16 @@ authors.workspace = true
 [dependencies]
 takeo-core.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# Models write a JSON object in the order of its schema: the operation's name has to come first.
+serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror.workspace = true
 tracing.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls-no-provider", "socks-proxy"] }
+# ring instead of ureq's default aws-lc: no NASM or CMake needed to build on Windows.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+system-configuration = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
