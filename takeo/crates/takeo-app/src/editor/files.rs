@@ -1,6 +1,5 @@
 //! Windows of the system. They are created on the interface's thread, as macOS demands, and awaited on another.
 
-use crate::settings::Settings;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 
@@ -14,16 +13,10 @@ pub struct Dialogs {
     pub open: fn(&eframe::Frame, &egui::Context, &str, &[&str]) -> Receiver<Option<PathBuf>>,
     pub save: fn(&eframe::Frame, &egui::Context, &str, &str, &str) -> Receiver<Option<PathBuf>>,
     pub reveal: fn(&Path) -> std::io::Result<()>,
-    pub remember: fn(&Settings) -> anyhow::Result<()>,
 }
 impl Default for Dialogs {
     fn default() -> Self {
-        Self {
-            open,
-            save,
-            reveal,
-            remember: Settings::save,
-        }
+        Self { open, save, reveal }
     }
 }
 

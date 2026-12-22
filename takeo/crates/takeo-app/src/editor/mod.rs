@@ -57,6 +57,8 @@ pub struct Editor {
     /// A window of the system that is open, and what for.
     picking: Option<(Ask, Receiver<Option<PathBuf>>)>,
     work: work::Work,
+    /// Warnings of the preview that were already shown.
+    warned: Vec<String>,
     /// Version of the document the preview has.
     shown: u64,
     help: bool,
@@ -122,6 +124,7 @@ impl Editor {
             auto: Default::default(),
             picking: None,
             work: Default::default(),
+            warned: vec![],
             help: false,
             side_free: true,
         };
@@ -172,6 +175,12 @@ impl Editor {
             self.desk.playhead = now.position.min(self.desk.doc.duration());
         }
         self.desk.playing = now.playing;
+        for w in self.preview.warnings() {
+            if !self.warned.contains(&w) {
+                self.desk.complain(w.clone());
+                self.warned.push(w);
+            }
+        }
         self.keys(ui);
 
         let ai = shell.ai();
@@ -190,9 +199,6 @@ impl Editor {
             .auto
             .ui(&ctx, &mut self.desk, &mut shell.settings.auto, ai.is_some())
         {
-            if let Err(e) = (self.dialogs.remember)(&shell.settings) {
-                tracing::warn!("settings: {e:#}");
-            }
             let mut req = shell.auto_request();
             if let Some((_, o)) = &mut req.ai {
                 o.instructions = note;
@@ -204,7 +210,9 @@ impl Editor {
             self.help = false;
         }
         self.toast(ui);
-        self.drop_files(&ctx);
+        self.drop_hint(&ctx);
+        let later = std::mem::take(&mut self.work.later);
+        self.bring(&ctx, later);
         if let Some(a) = self.desk.ask.take() {
             self.attend(&ctx, frame, a, ai, &mut go);
         }
@@ -241,7 +249,7 @@ impl Editor {
             .show(ui, |ui| self.bar(ui, go));
         Panel::bottom(egui::Id::unique("timeline"))
             .resizable(true)
-            .default_size((size.y * 0.34).clamp(190.0, 330.0))
+            .default_size((size.y * 0.36).clamp(200.0, 360.0))
             .size_range(170.0..=(size.y * 0.55).max(200.0))
             .frame(Frame::new().fill(Tokens::BG1))
             .show(ui, |ui| self.timeline.ui(ui, &mut self.desk, &self.engine));
@@ -274,10 +282,9 @@ impl Editor {
     }
 
     fn side(&mut self, ui: &mut Ui, side: Side, ai: Option<AiConfig>) {
-        ui.horizontal(|ui| {
-            ui.set_min_height(34.0);
+        kit::line(ui, 34.0, |ui| {
             let mut s = side;
-            let w = ui.available_width() - 36.0;
+            let w = ui.available_width() - 34.0 - ui.spacing().item_spacing.x;
             ui.scope(|ui| {
                 ui.set_max_width(w);
                 if kit::segments(
@@ -394,6 +401,7 @@ impl Editor {
             egui::TextEdit::singleline(&mut s)
                 .id(id)
                 .font(semibold(14.0))
+                .vertical_align(Align::Center)
                 .desired_width((g.size().x + 6.0).clamp(60.0, most))
                 .margin(Margin::symmetric(8, 6))
                 .frame(if editing {
@@ -493,41 +501,30 @@ impl Editor {
         }
     }
 
-    fn drop_files(&mut self, ctx: &egui::Context) {
-        let (over, dropped) = ctx.input(|i| {
-            (
-                !i.raw.hovered_files.is_empty(),
-                i.raw
-                    .dropped_files
-                    .iter()
-                    .map(|f| f.path().to_path_buf())
-                    .collect::<Vec<_>>(),
-            )
-        });
-        if over {
-            let r = ctx.content_rect();
-            let p = ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                egui::Id::unique("drop"),
-            ));
-            p.rect_filled(r, 0, Tokens::BG0.gamma_multiply(0.82));
-            p.rect_stroke(
-                r.shrink(18.0),
-                16,
-                Stroke::new(2.0, Tokens::FOCUS),
-                egui::StrokeKind::Inside,
-            );
-            p.text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                t(K::DropHere),
-                crate::theme::display(20.0),
-                Tokens::TEXT,
-            );
+    /// Files held over the window. The shell hands them over when they are dropped.
+    fn drop_hint(&self, ctx: &egui::Context) {
+        if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+            return;
         }
-        if !dropped.is_empty() {
-            self.bring(ctx, dropped);
-        }
+        let r = ctx.content_rect();
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("drop"),
+        ));
+        p.rect_filled(r, 0, Tokens::BG0.gamma_multiply(0.82));
+        p.rect_stroke(
+            r.shrink(18.0),
+            16,
+            Stroke::new(2.0, Tokens::FOCUS),
+            egui::StrokeKind::Inside,
+        );
+        p.text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            t(K::DropHere),
+            crate::theme::display(20.0),
+            Tokens::TEXT,
+        );
     }
     /// Files dropped on the window or chosen in the shell's menu.
     pub fn import(&mut self, files: Vec<PathBuf>) {
@@ -602,10 +599,6 @@ impl Editor {
     fn keys(&mut self, ui: &Ui) {
         if ui.memory(|m| m.top_modal_layer().is_some()) {
             return;
-        }
-        let later = std::mem::take(&mut self.work.later);
-        if !later.is_empty() {
-            self.bring(ui.ctx(), later);
         }
         let d = &mut self.desk;
         let (none, cmd, shift) = (Modifiers::NONE, Modifiers::COMMAND, Modifiers::SHIFT);

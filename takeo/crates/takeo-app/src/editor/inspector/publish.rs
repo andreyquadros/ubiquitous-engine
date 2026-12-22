@@ -118,7 +118,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk, ai: bool) {
         kit::note(ui, t(K::ChaptersHint));
     }
     for (at, c) in list {
-        ui.horizontal(|ui| {
+        kit::line(ui, 32.0, |ui| {
             let time = RichText::new(clock(at, false))
                 .font(mono(12.0))
                 .color(Tokens::FOCUS);
@@ -128,7 +128,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk, ai: bool) {
             if r.clicked() {
                 d.go(at);
             }
-            rename(ui, d, &c, 26.0);
+            rename(ui, d, &c, 30.0);
             if crate::widgets::icon_button(ui, ic::X, &format!("{}: {}", t(K::Remove), c.title)).clicked() {
                 d.doc.op(EditOp::Remove { id: c.id.clone() });
             }
@@ -145,7 +145,7 @@ fn rename(ui: &mut Ui, d: &mut Desk, c: &Chapter, right: f32) {
         hint: "",
         rows: 1,
     };
-    let w = ui.available_width() - right - 8.0;
+    let w = ui.available_width() - right - ui.spacing().item_spacing.x;
     let r = ui
         .scope(|ui| {
             ui.set_max_width(w);

@@ -282,7 +282,11 @@ impl Lanes {
             })
             .collect();
 
-        let mut lanes = pack(overlays, Kind::Element);
+        // The recording comes first, so it is in sight however many elements there are.
+        let mut lanes = vec![Lane {
+            kind: Kind::Main,
+            items: main,
+        }];
         let mut zooms = pack(zooms, Kind::Zoom);
         if zooms.is_empty() {
             zooms.push(Lane {
@@ -293,10 +297,7 @@ impl Lanes {
         lanes.append(&mut zooms);
         lanes.append(&mut pack(full, Kind::Full));
         lanes.append(&mut pack(camera, Kind::Camera));
-        lanes.push(Lane {
-            kind: Kind::Main,
-            items: main,
-        });
+        lanes.append(&mut pack(overlays, Kind::Element));
         if !captions.is_empty() {
             lanes.push(Lane {
                 kind: Kind::Caption,

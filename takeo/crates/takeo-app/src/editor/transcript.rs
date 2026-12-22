@@ -656,7 +656,7 @@ mod tests {
         };
         let mut p = Project::from_take("x", take);
         p.clips[0].cuts = vec![
-            Cut::new(550 * MS, 950 * MS, CutReason::Filler),
+            Cut::new(550 * MS, 900 * MS, CutReason::Filler),
             Cut::new(1100 * MS, 3800 * MS, CutReason::Silence),
         ];
         p

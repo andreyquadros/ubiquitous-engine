@@ -36,6 +36,7 @@ enum State {
     Running(Running),
     Summary {
         report: AutoEditReport,
+        said: String,
         warnings: Vec<String>,
     },
     Failed(String),
@@ -128,6 +129,7 @@ impl Auto {
                 }
                 State::Summary {
                     report: o.report,
+                    said: o.summary,
                     warnings,
                 }
             }
@@ -180,8 +182,12 @@ impl Auto {
                         });
                     }
                     State::Running(r) => running(ui, r),
-                    State::Summary { report, warnings } => {
-                        summary(ui, report, warnings);
+                    State::Summary {
+                        report,
+                        said,
+                        warnings,
+                    } => {
+                        summary(ui, report, said, warnings);
                         ui.add_space(10.0);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if kit::strong(ui, t(K::SeeResult)).clicked() {
@@ -317,7 +323,7 @@ fn running(ui: &mut Ui, r: &mut Running) {
     });
 }
 
-fn summary(ui: &mut Ui, r: &AutoEditReport, warnings: &[String]) {
+fn summary(ui: &mut Ui, r: &AutoEditReport, said: &str, warnings: &[String]) {
     let saved = r.original - r.edited;
     let text = if saved > 1_000_000 {
         tf(
@@ -351,6 +357,12 @@ fn summary(ui: &mut Ui, r: &AutoEditReport, warnings: &[String]) {
             ui.label(RichText::new(text).color(Tokens::TEXT));
         });
     }
+    if !said.is_empty() {
+        ui.horizontal_top(|ui| {
+            ui.label(RichText::new(ic::SPARKLE).size(16.0).color(Tokens::FOCUS));
+            ui.add(egui::Label::new(RichText::new(said).color(Tokens::TEXT)).wrap());
+        });
+    }
     if !warnings.is_empty() {
         ui.add_space(6.0);
         egui::Frame::new()
@@ -360,11 +372,14 @@ fn summary(ui: &mut Ui, r: &AutoEditReport, warnings: &[String]) {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 for w in warnings {
-                    ui.horizontal_top(|ui| {
-                        ui.label(RichText::new(ic::INFO).size(15.0).color(Tokens::WARN));
-                        ui.add(egui::Label::new(RichText::new(w).color(Tokens::TEXT2)).wrap());
-                    });
+                    warning(ui, w);
                 }
             });
     }
+}
+pub fn warning(ui: &mut Ui, w: &str) {
+    ui.horizontal_top(|ui| {
+        ui.label(RichText::new(ic::INFO).size(15.0).color(Tokens::WARN));
+        ui.add(egui::Label::new(RichText::new(w).color(Tokens::TEXT2)).wrap());
+    });
 }

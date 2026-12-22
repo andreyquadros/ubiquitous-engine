@@ -100,8 +100,8 @@ pub fn estimate(p: &Project, s: &ExportSettings, duration: Us) -> f64 {
         // Almost still pictures of a screen, of which only what changes is stored.
         return w as f64 * h as f64 * s.fps as f64 * secs * 0.045;
     }
-    let codec = video_codec(s.format, w, h);
-    let video = bitrate(w, h, s.fps, s.quality, codec) as f64;
+    let codec = takeo_engine::video_codec(s.format, w, h);
+    let video = takeo_engine::bitrate(w, h, s.fps, s.quality, codec) as f64;
     (video + 192e3) * secs / 8.0
 }
 pub fn bytes(v: f64) -> String {
@@ -112,21 +112,6 @@ pub fn bytes(v: f64) -> String {
     }
 }
 
-fn video_codec(f: ExportFormat, w: u32, h: u32) -> bool {
-    f == ExportFormat::Mp4Hevc || w.max(h) > 4096
-}
-fn bitrate(w: u32, h: u32, fps: u32, q: Quality, hevc: bool) -> u32 {
-    let q = match q {
-        Quality::Draft => 0.35,
-        Quality::Standard => 0.6,
-        Quality::High => 1.0,
-        Quality::Max => 2.0,
-    };
-    let size = (w as f64 * h as f64 / (1920.0 * 1080.0)).powf(0.9);
-    let rate = (fps as f64 / 30.0).powf(0.6);
-    (10e6 * size * rate * q * if hevc { 0.65 } else { 1.0 }) as u32
-}
-
 struct Running {
     job: Box<dyn Export>,
     began: Instant,
@@ -135,7 +120,11 @@ struct Running {
 enum State {
     Options,
     Running(Running),
-    Done { file: PathBuf, took: Duration },
+    Done {
+        file: PathBuf,
+        took: Duration,
+        warnings: Vec<String>,
+    },
     Failed(String),
 }
 pub struct Exporter {
@@ -209,14 +198,19 @@ impl Exporter {
             }
         }
         let State::Running(r) = &self.state else { return };
-        let Some(done) = r.job.progress().done else {
+        let p = r.job.progress();
+        let Some(done) = p.done else {
             ctx.request_repaint_after(Duration::from_millis(150));
             return;
         };
         let (took, stopped) = (r.began.elapsed(), r.stopping);
         self.state = match done {
             _ if stopped => State::Options,
-            Ok(file) => State::Done { file, took },
+            Ok(file) => State::Done {
+                file,
+                took,
+                warnings: p.warnings,
+            },
             Err(e) => State::Failed(e),
         };
         if !stopped {
@@ -253,7 +247,7 @@ impl Exporter {
                         ui.set_width(440.0);
                         close = running(ui, r);
                     }
-                    State::Done { file, took } => {
+                    State::Done { file, took, warnings } => {
                         ui.set_width(440.0);
                         head(ui, ic::CHECK_CIRCLE, Tokens::OK, t(K::ExportDone));
                         let size = std::fs::metadata(&*file).map_or(0.0, |m| m.len() as f64);
@@ -267,6 +261,9 @@ impl Exporter {
                             ui,
                             &tf(K::ExportFacts, &[("size", &bytes(size)), ("time", &took)]),
                         );
+                        for w in warnings {
+                            super::auto::warning(ui, w);
+                        }
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             if kit::strong(ui, &format!("{}  {}", ic::FOLDER_OPEN, t(K::ShowInFolder)))
@@ -488,11 +485,18 @@ fn running(ui: &mut Ui, r: &mut Running) -> bool {
             .font(display(34.0))
             .color(Tokens::TEXT),
     );
-    kit::bar(ui, t(K::Exporting), (p.total > 0).then_some(k));
+    // Measuring the sound comes first and has its own pace.
+    let shown = match p.preparing {
+        Some(k) => Some(k),
+        None => (p.total > 0).then_some(k),
+    };
+    kit::bar(ui, t(K::Exporting), shown);
     ui.horizontal(|ui| {
         // The first moments say nothing about the rest.
         let left = p.total.saturating_sub(p.frames) as f64 / (p.speed as f64).max(0.01);
-        let text = if p.speed > 0.1 && r.began.elapsed() > Duration::from_secs(2) {
+        let text = if p.preparing.is_some() {
+            t(K::PreparingSound).into()
+        } else if p.speed > 0.1 && r.began.elapsed() > Duration::from_secs(2) {
             tf(K::TimeLeft, &[("n", &length(secs(left)))])
         } else {
             t(K::Preparing).into()

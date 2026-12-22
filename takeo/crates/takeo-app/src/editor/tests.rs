@@ -7,8 +7,9 @@ use super::*;
 use crate::app::Shell;
 use crate::i18n::{self, Lang};
 use crate::settings::Settings;
-use egui::{pos2, Pos2};
-use egui_kittest::{kittest::Queryable, Harness};
+use egui::Pos2;
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::Harness;
 use parking_lot::{Mutex, MutexGuard};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -19,7 +20,7 @@ use takeo_core::geom::Rect as R;
 use takeo_core::motion::MotionScene;
 use takeo_core::scene::{Frame as Shot, SceneContext};
 use takeo_core::telemetry::Telemetry;
-use takeo_core::time::MS;
+use takeo_core::time::TimeRange;
 use takeo_engine::{AutoOutcome, ExportProgress, Stage};
 
 /// The language is global, and so is the graphics card.
@@ -102,7 +103,9 @@ impl Playback for FakePlayback {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         self.gpu.queue.write_texture(
@@ -187,6 +190,8 @@ impl Export for FakeExport {
             total: 2700,
             speed: 143.0,
             encoder: "VideoToolbox".into(),
+            preparing: None,
+            warnings: vec![],
             done: (!self.hold.load(Relaxed) && self.began.elapsed() > Duration::from_millis(30))
                 .then(|| Ok(self.out.clone())),
         }
@@ -242,7 +247,7 @@ impl Engine for Fake {
     }
     fn telemetry(&self, _: &ProjectDir, path: &str) -> Result<Telemetry> {
         let t = takeo_core::demo::telemetry();
-        let p = takeo_core::demo::project();
+        let p = demo();
         let take = p.takes.iter().find(|t| t.telemetry.as_deref() == Some(path));
         take.and_then(|k| t.get(&k.id))
             .map(|t| (**t).clone())
@@ -275,19 +280,33 @@ impl Engine for Fake {
                 zooms: 9,
                 warnings: vec![],
             },
+            summary: "Dei um título a cada parte e destaquei o botão de exportar.".into(),
             warnings: vec![
                 "Não foi possível falar com a OpenAI, então títulos e capítulos ficaram de fora.".into(),
             ],
         })
     }
-    fn export(&self, _: &ProjectDir, _: Arc<Project>, _: &ExportSettings, out: &Path) -> Result<Box<dyn Export>> {
+    fn export(
+        &self,
+        _: &ProjectDir,
+        _: Arc<Project>,
+        _: &ExportSettings,
+        out: &Path,
+    ) -> Result<Box<dyn Export>> {
         Ok(Box::new(FakeExport {
             began: Instant::now(),
             out: out.into(),
             hold: self.hold.clone(),
         }))
     }
-    fn chat(&self, _: AiConfig, _: &Project, _: &[ChatMessage], _: Us, _: &AtomicBool) -> Result<AssistantReply> {
+    fn chat(
+        &self,
+        _: AiConfig,
+        _: &Project,
+        _: &[ChatMessage],
+        _: Us,
+        _: &AtomicBool,
+    ) -> Result<AssistantReply> {
         Ok(self.reply.lock().clone())
     }
     fn metadata(&self, _: AiConfig, _: &Project, _: &AtomicBool) -> Result<Metadata> {
@@ -305,6 +324,20 @@ impl Engine for Fake {
 }
 
 // --------------------------------------------------------------------------------------------- bench
+
+/// The demonstration of the core with a presentation in full screen.
+fn demo() -> Project {
+    let mut p = takeo_core::demo::project();
+    let map = takeo_core::timeline::TimelineMap::new(&p);
+    let at = TimeRange::new(18 * SEC, 23 * SEC);
+    p.full_spans.push(FullSpan {
+        id: "slides".into(),
+        span: super::desk::respan(&map, &Span::timeline(at.start, at.end), at),
+        camera: true,
+        origin: Origin::Manual,
+    });
+    p
+}
 
 struct Bench {
     e: Editor,
@@ -359,7 +392,6 @@ fn rig_with(lang: Lang, size: (f32, f32), ppp: f32, p: Project, fake: Fake, ai: 
                 open: |_, _, _, ext| none(Some(format!("/x/file.{}", ext[0]).into())),
                 save: |_, _, _, name, ext| none(Some(format!("/x/{name}.{ext}").into())),
                 reveal: |_| Ok(()),
-                remember: |_| Ok(()),
             };
             Bench { e, shell, went: None }
         });
@@ -368,14 +400,7 @@ fn rig_with(lang: Lang, size: (f32, f32), ppp: f32, p: Project, fake: Fake, ai: 
     r
 }
 fn rig() -> Rig {
-    rig_with(
-        Lang::PtBr,
-        (1440.0, 900.0),
-        1.0,
-        takeo_core::demo::project(),
-        Fake::default(),
-        false,
-    )
+    rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), Fake::default(), false)
 }
 impl Rig {
     fn d(&mut self) -> &mut Desk {
@@ -387,7 +412,7 @@ impl Rig {
     /// Until the preview shows what was asked, and nothing moves on the screen.
     fn settle(&mut self) {
         let end = Instant::now() + Duration::from_secs(8);
-        let mut calm = 0;
+        let (mut calm, mut drawn) = (0, 0);
         while calm < 4 && Instant::now() < end {
             self.h.run_steps(2);
             std::thread::sleep(Duration::from_millis(12));
@@ -396,10 +421,10 @@ impl Rig {
                 preview::Status::Loading => false,
                 preview::Status::Failed(_) => true,
                 preview::Status::Ready => {
-                    now.frame.is_some_and(|f| {
-                        let e = &self.h.state().e;
-                        now.playing || (f.t - e.desk.playhead).abs() < 2 && now.position == e.desk.playhead
-                    })
+                    let still =
+                        now.playing || now.drawn == drawn && now.position == self.h.state().e.desk.playhead;
+                    drawn = now.drawn;
+                    still
                 }
             };
             calm = if still { calm + 1 } else { 0 };
@@ -435,6 +460,13 @@ impl Rig {
             image.save(Path::new(&dir).join(format!("{name}.png"))).unwrap();
         }
     }
+    fn export_now(&mut self) {
+        let label = format!("{}  {}", ic::EXPORT, t(K::Export));
+        let all: Vec<_> = self.h.get_all_by_label(&label).collect();
+        all[all.len() - 1].click();
+        drop(all);
+        self.settle();
+    }
     fn item(&self, starts: &str) -> egui::Rect {
         let all: Vec<_> = self
             .h
@@ -449,32 +481,169 @@ impl Rig {
 
 // -------------------------------------------------------------------------------------------- shots
 
+/// One picture of every screen. What they look like is judged by people; that they all draw, with every control
+/// named for screen readers and nothing moving by itself, is judged here.
 #[test]
-fn every_screen_can_be_drawn() {
+fn every_page_can_be_drawn() {
+    for (lang, tag, size, ppp) in [
+        (Lang::PtBr, "pt", (1440.0, 900.0), 1.0),
+        (Lang::En, "en-small", (960.0, 600.0), 1.0),
+        (Lang::En, "en-2x", (1200.0, 760.0), 2.0),
+    ] {
+        let demo = demo();
+        let mut r = rig_with(lang, size, ppp, demo, Fake::default(), false);
+        r.at(12 * SEC);
+        r.shot(&format!("main-{tag}"));
+        for tab in TABS {
+            r.d().tab = tab;
+            r.settle();
+            r.shot(&format!("tab-{tab:?}-{tag}"));
+        }
+    }
+}
+const TABS: [Tab; 9] = [
+    Tab::Look,
+    Tab::Zoom,
+    Tab::Camera,
+    Tab::Pointer,
+    Tab::Captions,
+    Tab::Elements,
+    Tab::Sound,
+    Tab::Brand,
+    Tab::Publish,
+];
+
+#[test]
+fn everything_selectable_has_a_page() {
+    for (lang, tag) in [(Lang::PtBr, "pt"), (Lang::En, "en")] {
+        let demo = demo();
+        let mut r = rig_with(lang, (1440.0, 900.0), 1.0, demo.clone(), Fake::default(), false);
+        let mut all = vec![];
+        all.extend(demo.overlays.iter().map(|o| Sel::Overlay(o.id.clone())));
+        all.extend(demo.zooms.iter().take(2).map(|z| Sel::Zoom(z.id.clone())));
+        all.extend(demo.full_spans.iter().map(|z| Sel::Full(z.id.clone())));
+        all.extend(demo.camera_spans.iter().map(|z| Sel::Camera(z.id.clone())));
+        all.extend(demo.music.iter().map(|z| Sel::Music(z.id.clone())));
+        all.extend(demo.chapters.iter().take(1).map(|z| Sel::Chapter(z.id.clone())));
+        all.extend(demo.clips.iter().map(|z| Sel::Clip(z.id.clone())));
+        let map = r.d().doc.map().clone();
+        all.extend(gaps(&demo, &map).into_iter().take(1).map(|g| Sel::Cut {
+            take: g.take,
+            range: g.src,
+        }));
+        for (n, sel) in all.into_iter().enumerate() {
+            let what = match &sel {
+                Sel::Overlay(id) => {
+                    let o = demo.overlays.iter().find(|o| o.id == *id).unwrap();
+                    if let Some(at) = map.resolve(&o.span).first() {
+                        r.d().go((at.start + at.end) / 2);
+                    }
+                    super::doc::overlay_name(&o.kind).replace(' ', "")
+                }
+                s => format!("{s:?}")
+                    .split('(')
+                    .next()
+                    .unwrap()
+                    .split(' ')
+                    .next()
+                    .unwrap()
+                    .into(),
+            };
+            r.d().select(sel);
+            r.settle();
+            r.shot(&format!("sel-{n:02}-{what}-{tag}"));
+        }
+    }
+}
+
+#[test]
+fn dialogs_and_modes_can_be_drawn() {
+    for (lang, tag, size) in [
+        (Lang::PtBr, "pt", (1440.0, 900.0)),
+        (Lang::En, "en-small", (960.0, 600.0)),
+    ] {
+        let demo = demo();
+        let mut r = rig_with(lang, size, 1.0, demo, Fake::default(), true);
+        r.at(12 * SEC);
+        r.d().ask = Some(Ask::AutoEdit);
+        r.settle();
+        r.shot(&format!("auto-options-{tag}"));
+        r.fake.hold.store(true, Relaxed);
+        r.click(t(K::AutoBegin));
+        r.shot(&format!("auto-running-{tag}"));
+        r.fake.hold.store(false, Relaxed);
+        r.settle();
+        r.shot(&format!("auto-done-{tag}"));
+        r.click(t(K::SeeResult));
+        r.d().play = Some(false);
+        r.settle();
+        r.key(Modifiers::COMMAND, Key::E);
+        r.shot(&format!("export-{tag}"));
+        r.fake.hold.store(true, Relaxed);
+        r.export_now();
+        r.shot(&format!("export-running-{tag}"));
+        r.click(t(K::KeepEditing));
+        r.shot(&format!("export-behind-{tag}"));
+        r.fake.hold.store(false, Relaxed);
+        std::thread::sleep(Duration::from_millis(50));
+        r.settle();
+        r.shot(&format!("export-done-{tag}"));
+        r.key(Modifiers::NONE, Key::Escape);
+        r.h.event(egui::Event::Text("?".into()));
+        r.settle();
+        r.shot(&format!("keys-{tag}"));
+        r.key(Modifiers::NONE, Key::Escape);
+        r.d().side = Some(Side::Assistant);
+        r.h.state_mut().e.side_free = false;
+        r.settle();
+        r.shot(&format!("assistant-{tag}"));
+        r.h.state_mut().shell.settings.ai.enabled = false;
+        r.settle();
+        r.shot(&format!("assistant-off-{tag}"));
+        r.key(Modifiers::NONE, Key::P);
+        r.shot(&format!("pen-{tag}"));
+        r.key(Modifiers::NONE, Key::Escape);
+        r.key(Modifiers::NONE, Key::Tab);
+        r.shot(&format!("theater-{tag}"));
+        r.key(Modifiers::NONE, Key::Tab);
+        r.click(&format!("{}  {}", ic::PLUS, t(K::Add)));
+        r.shot(&format!("add-{tag}"));
+        r.key(Modifiers::NONE, Key::Escape);
+        r.d().range = Some(TimeRange::new(13 * SEC, 17 * SEC));
+        r.h.input_mut().hovered_files.clear();
+        r.settle();
+        r.shot(&format!("range-{tag}"));
+        r.h.input_mut().hovered_files.push(Default::default());
+        r.settle();
+        r.shot(&format!("drop-{tag}"));
+    }
+}
+
+#[test]
+fn an_empty_project_invites_and_a_broken_one_explains() {
     for (lang, tag) in [(Lang::PtBr, "pt"), (Lang::En, "en")] {
         let mut r = rig_with(
             lang,
             (1440.0, 900.0),
             1.0,
-            takeo_core::demo::project(),
+            Project {
+                name: "Aula 1".into(),
+                ..Default::default()
+            },
             Fake::default(),
             false,
         );
-        r.at(12 * SEC);
-        r.shot(&format!("main-{tag}"));
-        for tab in [
-            Tab::Zoom,
-            Tab::Camera,
-            Tab::Pointer,
-            Tab::Captions,
-            Tab::Elements,
-            Tab::Sound,
-            Tab::Brand,
-            Tab::Publish,
-        ] {
-            r.d().tab = tab;
-            r.settle();
-            r.shot(&format!("tab-{tab:?}-{tag}"));
-        }
+        r.shot(&format!("empty-{tag}"));
+        r.click(t(K::RecordNow));
+        assert!(matches!(r.h.state().went, Some(Go::Record(Some(_)))));
+        drop(r);
+        let fake = Fake {
+            no_preview: true,
+            ..Default::default()
+        };
+        let demo = demo();
+        let mut r = rig_with(lang, (1440.0, 900.0), 1.0, demo, fake, false);
+        r.h.get_by_label_contains("gravacao/tela.mp4");
+        r.shot(&format!("broken-{tag}"));
     }
 }

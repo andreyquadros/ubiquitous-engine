@@ -125,11 +125,6 @@ impl Slide<'_> {
                 if hot { Tokens::BG4 } else { Tokens::BG3 },
             );
         }
-        p.rect_filled(
-            Rect::from_center_size(pos2(x, rect.center().y), vec2(2.0, 14.0)),
-            1,
-            if hot { Tokens::FOCUS } else { Tokens::TEXT3 },
-        );
         let value = p.text(
             pos2(rect.right() - 11.0, rect.center().y),
             Align2::RIGHT_CENTER,
@@ -137,7 +132,7 @@ impl Slide<'_> {
             FontId::proportional(12.0),
             Tokens::TEXT2,
         );
-        elided(
+        let name = elided(
             p,
             (pos2(rect.left() + 11.0, rect.center().y), Align2::LEFT_CENTER),
             self.label,
@@ -145,6 +140,14 @@ impl Slide<'_> {
             Tokens::TEXT,
             value.left() - rect.left() - 19.0,
         );
+        // Under the words the edge of the filled part is enough; a line there would cross them out.
+        if hot || ![name, value].iter().any(|w| w.expand(3.0).x_range().contains(x)) {
+            p.rect_filled(
+                Rect::from_center_size(pos2(x, rect.center().y), vec2(2.0, 14.0)),
+                1,
+                if hot { Tokens::FOCUS } else { Tokens::TEXT3 },
+            );
+        }
         focus_ring(ui, rect, &resp);
         resp.on_hover_cursor(CursorIcon::ResizeHorizontal)
     }
@@ -237,6 +240,13 @@ pub fn segments<T: PartialEq + Copy>(ui: &mut Ui, label: &str, v: &mut T, option
     changed
 }
 
+/// A line of controls of different heights with their middles aligned; `ui.horizontal` hangs the first ones too high.
+pub fn line<T>(ui: &mut Ui, height: f32, f: impl FnOnce(&mut Ui) -> T) -> T {
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), f)
+        .inner
+}
+
 /// A picture to choose, with its name below.
 pub fn tile(
     ui: &mut Ui,
@@ -249,13 +259,25 @@ pub fn tile(
     resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), selected, label));
     let r = Rect::from_min_size(rect.min, size);
     frame(ui, r, selected, &resp, paint);
+    // A long name gets a little smaller before it loses letters.
+    let wide = |f: f32| {
+        let font = FontId::proportional(f);
+        ui.painter()
+            .layout_no_wrap(label.into(), font, Tokens::TEXT)
+            .size()
+            .x
+    };
+    let font = [11.0, 10.5, 10.0]
+        .into_iter()
+        .find(|f| wide(*f) <= size.x + 7.0)
+        .unwrap_or(10.0);
     elided(
         ui.painter(),
         (pos2(r.center().x, r.bottom() + 11.0), Align2::CENTER_CENTER),
         label,
-        FontId::proportional(11.0),
+        FontId::proportional(font),
         if selected { Tokens::TEXT } else { Tokens::TEXT2 },
-        size.x + 4.0,
+        size.x + 7.0,
     );
     resp
 }
@@ -559,7 +581,7 @@ fn round_off(p: &Painter, r: Rect) {
         m.colored_vertex(corner, Tokens::BG1);
         for i in 0..=6 {
             let a = i as f32 / 6.0 * std::f32::consts::FRAC_PI_2;
-            m.colored_vertex(c - vec2(sx * a.cos(), sy * a.sin()) * rad, Tokens::BG1);
+            m.colored_vertex(c - vec2(sx * a.cos(), sy * a.sin()) * (rad - 0.7), Tokens::BG1);
         }
         for i in 1..=6 {
             m.add_triangle(0, i, i + 1);

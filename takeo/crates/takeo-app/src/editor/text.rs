@@ -57,7 +57,7 @@ crate::messages! {
 
     // --- what can be on the video
     ElText: "Texto", "Text";
-    ElLowerThird: "Nome e função", "Name and role";
+    ElLowerThird: "Nome e cargo", "Name and role";
     ElCallout: "Balão", "Callout";
     ElArrow: "Seta", "Arrow";
     ElOutline: "Contorno", "Outline";
@@ -310,7 +310,7 @@ crate::messages! {
     AlignCenter: "Centro", "Center";
     AlignRight: "Direita", "Right";
     Name: "Nome", "Name";
-    Role: "Função", "Role";
+    Role: "Cargo", "Role";
     SideLabel: "Lado", "Side";
     CalloutHint: "Na prévia, arraste a ponta até o que você quer mostrar.", "On the preview, drag the tip to what you want to show.";
     Thickness: "Espessura", "Thickness";
@@ -515,6 +515,7 @@ crate::messages! {
     Estimate: "{time}, {w}×{h}, cerca de {size}", "{time}, {w}×{h}, about {size}";
     Exporting: "Exportando", "Exporting";
     Preparing: "Preparando…", "Preparing…";
+    PreparingSound: "Ajustando o som…", "Adjusting the sound…";
     TimeLeft: "Faltam {n}", "{n} left";
     FramesPerSecond: "{n} quadros/s", "{n} frames/s";
     ExportKeepsGoing: "Você pode continuar editando: a exportação usa o vídeo como está agora.", "You can keep editing: the export uses the video as it is now.";

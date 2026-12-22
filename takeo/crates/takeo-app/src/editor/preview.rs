@@ -56,6 +56,8 @@ struct Out {
     position: Us,
     playing: bool,
     error: Option<String>,
+    warnings: Vec<String>,
+    #[cfg(test)]
     drawn: u64,
 }
 struct Shared {
@@ -143,14 +145,16 @@ impl Preview {
     }
     /// Reads what the thread published. Call once per pass.
     pub fn poll(&mut self) -> Now {
-        let (status, position, playing, frame, drawn) = {
+        #[cfg(test)]
+        let drawn = self.shared.out.lock().drawn;
+        let (status, position, playing, frame) = {
             let o = self.shared.out.lock();
             let status = match (&o.error, o.ready) {
                 (Some(e), _) => Status::Failed(e.clone()),
                 (None, true) => Status::Ready,
                 (None, false) => Status::Loading,
             };
-            (status, o.position, o.playing, o.frame.clone(), o.drawn)
+            (status, o.position, o.playing, o.frame.clone())
         };
         // Until the thread answers, what was asked for is the truth: the needle must not jump back.
         const PATIENCE: Duration = Duration::from_millis(700);
@@ -170,8 +174,12 @@ impl Preview {
             position: self.target.map_or(position, |t| t.0),
             playing: self.intent.map_or(playing, |i| i.0),
             frame,
+            #[cfg(test)]
             drawn,
         }
+    }
+    pub fn warnings(&self) -> Vec<String> {
+        self.shared.out.lock().warnings.clone()
     }
     /// The newest finished picture; `None` before the first.
     pub fn texture(&mut self) -> Option<TextureId> {
@@ -214,6 +222,7 @@ pub struct Now {
     pub playing: bool,
     /// Description of the newest picture, to know what is where on it.
     pub frame: Option<Arc<Frame>>,
+    #[cfg(test)]
     pub drawn: u64,
 }
 
@@ -289,7 +298,11 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
                 o.playing = playing;
                 o.ready = true;
                 o.error = None;
-                o.drawn += 1;
+                o.warnings = play.warnings();
+                #[cfg(test)]
+                {
+                    o.drawn += 1;
+                }
             }
             Err(e) => {
                 tracing::error!("preview: {e:#}");

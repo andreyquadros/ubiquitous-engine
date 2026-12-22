@@ -26,6 +26,10 @@ pub trait Playback {
     fn set_size(&mut self, w: u32, h: u32);
     /// A picture that was missing has arrived.
     fn needs_repaint(&self) -> bool;
+    /// What cannot be shown or heard, ready to read (a file that is gone).
+    fn warnings(&self) -> Vec<String> {
+        vec![]
+    }
     /// The picture for now and the description it was drawn from. The texture is valid until the next call.
     fn draw(&mut self) -> Result<(Frame, &wgpu::Texture)>;
 }
@@ -107,6 +111,9 @@ impl Playback for NativePlayback {
     }
     fn needs_repaint(&self) -> bool {
         self.player.needs_repaint()
+    }
+    fn warnings(&self) -> Vec<String> {
+        self.player.warnings()
     }
     fn draw(&mut self) -> Result<(Frame, &wgpu::Texture)> {
         let (frame, src) = self.player.frame();

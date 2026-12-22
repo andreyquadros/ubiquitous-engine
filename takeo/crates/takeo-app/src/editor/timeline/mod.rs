@@ -242,7 +242,7 @@ impl Timeline {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(10, 5))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                kit::line(ui, 30.0, |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     super::add::menu(ui, d);
                     ui.add_space(6.0);
