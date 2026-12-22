@@ -7,5 +7,25 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[[bin]]
+name = "takeo"
+path = "src/main.rs"
+
 [dependencies]
 takeo-core.workspace = true
+takeo-media.workspace = true
+takeo-capture.workspace = true
+takeo-render.workspace = true
+takeo-engine.workspace = true
+takeo-ai.workspace = true
+takeo-speech.workspace = true
+anyhow.workspace = true
+ctrlc = "3.5"
+dirs = "6.0"
+lexopt = "0.3"
+tempfile.workspace = true
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
+wgpu.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
