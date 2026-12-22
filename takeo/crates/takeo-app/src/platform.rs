@@ -1,0 +1,179 @@
+//! Everything the shell and the recorder ask from outside the interface: the capture, the project folders, the
+//! voice models, the AI provider, the system's key store. One trait, so that each screen can be shown and tested
+//! in any state without a camera, a network or a keychain; [`Native`] is the real thing and the only one that
+//! ships.
+
+use crate::settings::Settings;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use takeo_ai::{Ai, AiConfig, AiError, Provider};
+use takeo_capture::{
+    CaptureError, DeviceInfo, DisplayInfo, Permission, PermissionState, RecordConfig, Recording, Source,
+    WindowInfo,
+};
+use takeo_core::model::{Project, Take};
+use takeo_engine::ProjectDir;
+use takeo_speech::{ModelInfo, SpeechError};
+
+/// `(width, height, RGBA)`
+pub type Picture = (u32, u32, Vec<u8>);
+type Captured<T> = Result<T, CaptureError>;
+
+/// Listens to a microphone before the recording starts. Dropping it releases the device.
+pub trait Meter: Send {
+    /// Peak of the last moments, 0..1.
+    fn level(&self) -> f32;
+}
+
+pub trait Platform: Send + Sync + 'static {
+    // --- recording
+    fn displays(&self) -> Captured<Vec<DisplayInfo>> {
+        takeo_capture::displays()
+    }
+    fn windows(&self) -> Captured<Vec<WindowInfo>> {
+        takeo_capture::windows()
+    }
+    fn cameras(&self) -> Captured<Vec<DeviceInfo>> {
+        takeo_capture::cameras()
+    }
+    fn microphones(&self) -> Captured<Vec<DeviceInfo>> {
+        takeo_capture::microphones()
+    }
+    fn thumbnail(&self, s: &Source, max_side: u32) -> Captured<Picture> {
+        takeo_capture::thumbnail(s, max_side)
+    }
+    fn start(&self, cfg: RecordConfig) -> Captured<Box<dyn Recording>> {
+        takeo_capture::start(cfg)
+    }
+    /// The system has to be asked before recording the screen, the camera or the voice.
+    fn asks_permission(&self) -> bool {
+        cfg!(target_os = "macos")
+    }
+    fn permission(&self, p: Permission) -> PermissionState {
+        takeo_capture::permission(p)
+    }
+    fn request_permission(&self, p: Permission) {
+        takeo_capture::request_permission(p)
+    }
+    fn listen(&self, mic: &DeviceInfo) -> Option<Box<dyn Meter>> {
+        crate::recorder::level::listen(mic)
+    }
+
+    // --- projects
+    fn create_project(&self, parent: &Path, name: &str) -> anyhow::Result<ProjectDir> {
+        std::fs::create_dir_all(parent)?;
+        ProjectDir::create(parent, name)
+    }
+    fn open_project(&self, path: &Path) -> anyhow::Result<(ProjectDir, Project)> {
+        ProjectDir::open(path)
+    }
+    fn save_project(&self, dir: &ProjectDir, p: &Project) -> anyhow::Result<()> {
+        dir.save(p)
+    }
+    fn import_video(&self, dir: &ProjectDir, file: &Path) -> anyhow::Result<Take> {
+        dir.import_video(file)
+    }
+    /// Adds a recorded take at the end of the project and saves. Without a project, a new one is made with the
+    /// person's preferences.
+    fn add_take(
+        &self,
+        dir: &ProjectDir,
+        project: Option<Project>,
+        take: Take,
+        s: &Settings,
+    ) -> anyhow::Result<Project>;
+    /// The project's picture for the list, longer side `max_side`.
+    fn cover(&self, dir: &ProjectDir, p: &Project, max_side: u32) -> anyhow::Result<Picture>;
+    /// Shows a file or folder in Finder or Explorer.
+    fn reveal(&self, path: &Path) -> std::io::Result<()> {
+        use std::process::Command;
+        let mut c;
+        if cfg!(target_os = "macos") {
+            c = Command::new("open");
+            c.arg("-R").arg(path);
+        } else if cfg!(windows) {
+            c = Command::new("explorer");
+            let mut a = std::ffi::OsString::from("/select,");
+            a.push(path);
+            c.arg(a);
+        } else {
+            c = Command::new("xdg-open");
+            c.arg(path.parent().unwrap_or(path));
+        }
+        // Explorer answers with an error code even when it works: only failing to start counts.
+        c.spawn().map(|mut child| {
+            std::thread::spawn(move || child.wait());
+        })
+    }
+
+    // --- voice and AI
+    fn models(&self) -> &[ModelInfo] {
+        takeo_speech::models()
+    }
+    fn model_installed(&self, id: &str) -> bool {
+        takeo_speech::installed(&Settings::models_dir(), id).is_some()
+    }
+    fn download_model(
+        &self,
+        id: &str,
+        progress: &mut dyn FnMut(u64, u64),
+        cancel: &AtomicBool,
+    ) -> Result<(), SpeechError> {
+        takeo_speech::download(&Settings::models_dir(), id, progress, cancel).map(|_| ())
+    }
+    /// The model that answered.
+    fn test_ai(&self, cfg: AiConfig) -> Result<String, AiError> {
+        Ai::new(cfg).test()
+    }
+    fn ai_models(&self, cfg: AiConfig) -> Result<Vec<String>, AiError> {
+        Ai::new(cfg).models()
+    }
+
+    // --- what is kept
+    fn load_key(&self, p: Provider) -> Result<Option<String>, String> {
+        crate::secrets::load(key_name(p))
+    }
+    /// An empty key removes it.
+    fn save_key(&self, p: Provider, key: &str) -> Result<(), String> {
+        crate::secrets::save(key_name(p), key)
+    }
+    fn save_settings(&self, s: &Settings) -> anyhow::Result<()> {
+        s.save()
+    }
+}
+
+/// Name of the entry in the system's store. It must never change: the key would seem to be gone.
+fn key_name(p: Provider) -> &'static str {
+    match p {
+        Provider::Anthropic => "anthropic",
+        Provider::OpenAi => "openai",
+        Provider::Gemini => "gemini",
+        Provider::Groq => "groq",
+        Provider::Compatible => "compatible",
+    }
+}
+
+pub struct Native;
+impl Platform for Native {
+    fn add_take(
+        &self,
+        dir: &ProjectDir,
+        project: Option<Project>,
+        take: Take,
+        s: &Settings,
+    ) -> anyhow::Result<Project> {
+        let mut p = project.unwrap_or_else(|| Project {
+            brand: s.brand.clone(),
+            export: s.export.clone(),
+            ..Default::default()
+        });
+        p.clips
+            .push(takeo_core::model::Clip::take(&take.id, 0, take.duration));
+        p.takes.push(take);
+        dir.save(&p)?;
+        Ok(p)
+    }
+    fn cover(&self, _dir: &ProjectDir, _p: &Project, _max_side: u32) -> anyhow::Result<Picture> {
+        anyhow::bail!("sem imagem")
+    }
+}

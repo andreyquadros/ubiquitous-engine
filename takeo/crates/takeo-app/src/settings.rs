@@ -17,6 +17,7 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     pub onboarded: bool,
     pub record: RecordPrefs,
+    pub shortcuts: Shortcuts,
     /// The automatic edit that runs when a recording ends.
     pub auto: AutoEditOptions,
     pub speech: SpeechPrefs,
@@ -36,11 +37,16 @@ impl Default for Settings {
             recent: vec![],
             onboarded: false,
             record: RecordPrefs::default(),
+            shortcuts: Shortcuts::default(),
             auto: AutoEditOptions::default(),
             speech: SpeechPrefs::default(),
             ai: AiPrefs::default(),
             brand: BrandKit::default(),
-            export: ExportSettings::default(),
+            // Zooms stay sharp and the platforms compress a 4K upload less, even when the screen is smaller.
+            export: ExportSettings {
+                resolution: 2160,
+                ..Default::default()
+            },
         }
     }
 }
@@ -67,6 +73,36 @@ impl Default for RecordPrefs {
             camera_on: false,
             system_audio: true,
             countdown: 3,
+        }
+    }
+}
+
+/// Work in any program while the recorder is open, written as `global-hotkey` reads them (`ctrl+alt+KeyR`).
+/// Empty turns one off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shortcuts {
+    /// Starts and stops.
+    pub record: String,
+    pub pause: String,
+    /// "Zoom here".
+    pub mark: String,
+    pub pen: String,
+    pub board: String,
+    pub clear: String,
+}
+impl Default for Shortcuts {
+    fn default() -> Self {
+        // Control and Alt together: free in both systems, and none of these letters is a character of its own
+        // with AltGr on a Brazilian or American keyboard.
+        let k = |c: char| format!("ctrl+alt+Key{c}");
+        Self {
+            record: k('R'),
+            pause: k('P'),
+            mark: k('Z'),
+            pen: k('D'),
+            board: k('B'),
+            clear: k('X'),
         }
     }
 }
@@ -140,5 +176,35 @@ impl Settings {
         self.recent.retain(|p| *p != project);
         self.recent.insert(0, project);
         self.recent.truncate(24);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_file_from_another_version_keeps_what_it_can() {
+        let s: Settings =
+            serde_json::from_str(r#"{"lang":"en","record":{"fps":30},"unknown":1,"shortcuts":{"pen":""}}"#)
+                .unwrap();
+        assert_eq!(
+            (s.lang, s.record.fps, s.record.countdown),
+            (Some(Lang::En), 30, 3)
+        );
+        assert_eq!(s.shortcuts.pen, "");
+        assert_eq!(s.shortcuts.record, "ctrl+alt+KeyR");
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+    }
+    #[test]
+    fn recent_projects_do_not_repeat() {
+        let mut s = Settings::default();
+        for i in 0..30 {
+            s.remember(format!("/p{i}").into());
+        }
+        s.remember("/p10".into());
+        assert_eq!(s.recent.len(), 24);
+        assert_eq!(s.recent[0], PathBuf::from("/p10"));
+        assert_eq!(s.recent.iter().filter(|p| **p == s.recent[0]).count(), 1);
     }
 }

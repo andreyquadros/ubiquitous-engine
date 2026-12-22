@@ -59,3 +59,332 @@ pub fn slider(
     })
     .inner
 }
+
+// ------------------------------------------------------------------------------------------- shell
+
+use crate::theme::{mono, RADIUS};
+use egui::{
+    pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Layout, Rect, Sense, Stroke,
+    StrokeKind,
+};
+
+/// Every control of the shell shows where the keyboard is in the same way.
+pub fn focus_ring(ui: &Ui, resp: &Response, rect: Rect, radius: u8) {
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(radius.saturating_add(2)),
+            Stroke::new(1.5, Tokens::FOCUS),
+            StrokeKind::Outside,
+        );
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// The one main action of the screen.
+    Primary,
+    Secondary,
+    /// No box until the pointer is over it.
+    Ghost,
+    Danger,
+}
+
+/// Button of the shell and the recorder. `icon` may be empty; `text` is what screen readers say.
+pub fn button(ui: &mut Ui, kind: Kind, icon: &str, text: &str) -> Response {
+    sized_button(ui, kind, icon, text, vec2(0.0, 34.0))
+}
+pub fn sized_button(ui: &mut Ui, kind: Kind, icon: &str, text: &str, min: Vec2) -> Response {
+    let on = ui.is_enabled();
+    let ink = match kind {
+        _ if !on => Tokens::TEXT3,
+        Kind::Primary => Tokens::ON_ACCENT,
+        Kind::Danger => Tokens::DANGER,
+        _ => Tokens::TEXT,
+    };
+    let p = ui.painter();
+    let label = p.layout_no_wrap(text.into(), semibold(13.0), ink);
+    let glyph = (!icon.is_empty()).then(|| p.layout_no_wrap(icon.into(), FontId::proportional(17.0), ink));
+    let gap = if glyph.is_some() { 8.0 } else { 0.0 };
+    let content = label.size().x + gap + glyph.as_ref().map_or(0.0, |g| g.size().x);
+    let size = vec2((content + 28.0).max(min.x), min.y);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, on, text));
+    let (hot, down) = (resp.hovered(), resp.is_pointer_button_down_on());
+    let (fill, line) = match kind {
+        Kind::Primary if !on => (Tokens::BG3, Color32::TRANSPARENT),
+        Kind::Primary if down => (Tokens::ACCENT_DOWN, Color32::TRANSPARENT),
+        Kind::Primary if hot => (Tokens::ACCENT_HOT, Color32::TRANSPARENT),
+        Kind::Primary => (Tokens::ACCENT, Color32::TRANSPARENT),
+        Kind::Ghost if down => (Tokens::BG4, Color32::TRANSPARENT),
+        Kind::Ghost if hot => (Tokens::BG3, Color32::TRANSPARENT),
+        Kind::Ghost => (Color32::TRANSPARENT, Color32::TRANSPARENT),
+        _ if down => (Tokens::BG4, Tokens::BG4),
+        _ if hot => (Tokens::BG3, Tokens::BG4),
+        _ => (Tokens::BG2, Tokens::LINE),
+    };
+    let p = ui.painter();
+    p.rect(rect, RADIUS, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    let mut x = rect.center().x - content / 2.0;
+    if let Some(g) = glyph {
+        p.galley(pos2(x, rect.center().y - g.size().y / 2.0), g.clone(), ink);
+        x += g.size().x + gap;
+    }
+    p.galley(pos2(x, rect.center().y - label.size().y / 2.0), label, ink);
+    focus_ring(ui, &resp, rect, RADIUS);
+    if on {
+        resp.on_hover_cursor(CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+/// On/off. The text that explains it stays with the caller, but the name is needed here too.
+pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(38.0, 22.0), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let v = *on;
+    resp.widget_info(|| WidgetInfo::selected(Role::Switch, ui.is_enabled(), v, name));
+    let k = ui.ctx().animate_bool_responsive(resp.id, v);
+    let off = if resp.hovered() { Tokens::BG4 } else { Tokens::BG3 };
+    let p = ui.painter();
+    p.rect_filled(rect, 11, off.lerp_to_gamma(Tokens::SELECT, k));
+    let x = egui::lerp(rect.left() + 11.0..=rect.right() - 11.0, k);
+    p.circle_filled(
+        pos2(x, rect.center().y),
+        8.0,
+        Tokens::TEXT.gamma_multiply(0.7 + 0.3 * k),
+    );
+    focus_ring(ui, &resp, rect, 11);
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A few exclusive choices, all visible.
+pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, name: &str, v: &mut T, options: &[(T, &str)]) -> bool {
+    let mut changed = false;
+    egui::Frame::new()
+        .fill(Tokens::BG0)
+        .stroke(Stroke::new(1.0, Tokens::LINE))
+        .corner_radius(RADIUS + 1)
+        .inner_margin(2)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.horizontal(|ui| {
+                for (value, text) in options {
+                    let on = *v == *value;
+                    let g = ui.painter().layout_no_wrap(
+                        (*text).into(),
+                        FontId::proportional(13.0),
+                        if on { Tokens::TEXT } else { Tokens::TEXT2 },
+                    );
+                    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 24.0, 28.0), Sense::click());
+                    let full = format!("{name}: {text}");
+                    resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), on, &full));
+                    if on || resp.hovered() {
+                        ui.painter()
+                            .rect_filled(r, RADIUS - 1, if on { Tokens::BG4 } else { Tokens::BG2 });
+                    }
+                    ui.painter().galley(r.center() - g.size() / 2.0, g, Tokens::TEXT);
+                    focus_ring(ui, &resp, r.shrink(1.0), RADIUS - 2);
+                    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
+                        *v = *value;
+                        changed = true;
+                    }
+                }
+            });
+        });
+    changed
+}
+
+/// One line of the settings: what it is and what it does on the left, the control on the right.
+pub fn row<R>(ui: &mut Ui, title: &str, help: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
+    let width = ui.available_width();
+    ui.add_space(12.0);
+    let out = ui
+        .allocate_ui_with_layout(vec2(width, 0.0), Layout::right_to_left(Align::Center), |ui| {
+            let out = control(ui);
+            ui.add_space(16.0);
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.add(egui::Label::new(RichText::new(title).size(14.0).color(Tokens::TEXT)).wrap());
+                if !help.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(help).size(12.5).color(Tokens::TEXT3)).wrap());
+                }
+            });
+            out
+        })
+        .inner;
+    ui.add_space(12.0);
+    hairline(ui);
+    out
+}
+pub fn hairline(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(r, 0, Tokens::LINE);
+}
+
+/// Text that opens something.
+pub fn link(ui: &mut Ui, text: &str) -> Response {
+    let g = ui
+        .painter()
+        .layout_no_wrap(text.into(), FontId::proportional(13.0), Tokens::FOCUS);
+    let (r, resp) = ui.allocate_exact_size(g.size() + vec2(0.0, 6.0), Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Link, ui.is_enabled(), text));
+    let at = pos2(r.left(), r.center().y - g.size().y / 2.0);
+    let line = at.y + g.size().y;
+    if resp.hovered() {
+        ui.painter()
+            .hline(r.x_range(), line, Stroke::new(1.0, Tokens::FOCUS));
+    }
+    ui.painter().galley(at, g, Tokens::FOCUS);
+    focus_ring(ui, &resp, r, 2);
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A shortcut as keys: `Ctrl Alt R`.
+pub fn keycaps(ui: &mut Ui, keys: &[String]) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for k in keys {
+            let g = ui.painter().layout_no_wrap(k.clone(), mono(11.0), Tokens::TEXT2);
+            let (r, _) = ui.allocate_exact_size(vec2((g.size().x + 10.0).max(20.0), 20.0), Sense::hover());
+            ui.painter().rect(
+                r,
+                5,
+                Tokens::BG2,
+                Stroke::new(1.0, Tokens::BG4),
+                StrokeKind::Inside,
+            );
+            ui.painter().galley(r.center() - g.size() / 2.0, g, Tokens::TEXT2);
+        }
+    });
+}
+
+/// Sound level, 0..1. Loud is a colour of its own because a clipped voice cannot be repaired.
+pub fn meter(p: &egui::Painter, r: Rect, level: f32) {
+    // Speech sits around -20 dB: on a linear scale the bar would hardly move.
+    let db = 20.0 * level.max(1e-4).log10();
+    let k = ((db + 50.0) / 50.0).clamp(0.0, 1.0);
+    let n = 5;
+    let gap = 2.0;
+    let w = (r.width() - gap * (n - 1) as f32) / n as f32;
+    for i in 0..n {
+        let lit = k * n as f32 > i as f32 + 0.25;
+        let c = match (lit, i) {
+            (false, _) => Tokens::BG4,
+            (true, 4) => Tokens::WARN,
+            _ => Tokens::OK,
+        };
+        let h = r.height() * (0.35 + 0.65 * (i + 1) as f32 / n as f32);
+        let x = r.left() + i as f32 * (w + gap);
+        p.rect_filled(
+            Rect::from_min_max(
+                pos2(x, r.center().y - h / 2.0),
+                pos2(x + w, r.center().y + h / 2.0),
+            ),
+            1,
+            c,
+        );
+    }
+}
+
+/// Bar from 0 to 1.
+pub fn progress(ui: &mut Ui, k: f32, width: f32, name: &str) {
+    let (r, resp) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
+    let k = if k.is_finite() { k.clamp(0.0, 1.0) } else { 0.0 };
+    resp.widget_info(|| {
+        let mut i = WidgetInfo::labeled(Role::ProgressIndicator, true, name);
+        i.value = Some(f64::from(k));
+        i
+    });
+    ui.painter().rect_filled(r, 3, Tokens::BG3);
+    let full = Rect::from_min_size(r.min, vec2((r.width() * k).max(6.0), r.height()));
+    ui.painter().rect_filled(full, 3, Tokens::SELECT);
+}
+
+/// Text cut with an ellipsis at the width of `r`.
+pub fn elided(p: &egui::Painter, r: Rect, align: Align2, text: &str, font: FontId, color: Color32) -> Rect {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(r.width().max(0.0));
+    let g = p.layout_job(job);
+    let at = align.align_size_within_rect(g.size(), r);
+    p.galley(at.min, g, color);
+    at
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tone {
+    Info,
+    Good,
+    Warn,
+    Bad,
+}
+impl Tone {
+    pub fn color(self) -> Color32 {
+        match self {
+            Tone::Info => Tokens::FOCUS,
+            Tone::Good => Tokens::OK,
+            Tone::Warn => Tokens::WARN,
+            Tone::Bad => Tokens::DANGER,
+        }
+    }
+    pub fn icon(self) -> &'static str {
+        use crate::icons::regular as ic;
+        match self {
+            Tone::Good => ic::CHECK,
+            _ => ic::WARNING_CIRCLE,
+        }
+    }
+}
+/// A short message next to what it is about.
+pub fn message(ui: &mut Ui, tone: Tone, text: &str) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(RichText::new(tone.icon()).size(15.0).color(tone.color()));
+        ui.add(egui::Label::new(RichText::new(text).size(12.5).color(Tokens::TEXT2)).wrap());
+    });
+}
+
+/// Single line of text with the height of the buttons.
+pub fn text_field(ui: &mut Ui, v: &mut String, name: &str, hint: &str, width: f32, secret: bool) -> Response {
+    let r = ui.add(
+        egui::TextEdit::singleline(v)
+            .password(secret)
+            .hint_text(RichText::new(hint).color(Tokens::TEXT3))
+            .margin(egui::Margin::symmetric(10, 8))
+            .desired_width(width - 20.0),
+    );
+    let (now, name) = (if secret { String::new() } else { v.clone() }, name.to_owned());
+    r.widget_info(|| {
+        let mut i = WidgetInfo::text_edit(true, now.clone(), now.clone(), "");
+        i.label = Some(name.clone());
+        i
+    });
+    r
+}
+
+/// Drop-down with the look of the other controls. `current` is the text shown closed.
+pub fn select<R>(
+    ui: &mut Ui,
+    name: &str,
+    current: &str,
+    width: f32,
+    items: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    let out = egui::ComboBox::from_id_salt(name)
+        .width(width)
+        .height(320.0)
+        .truncate()
+        .selected_text(RichText::new(current).color(Tokens::TEXT))
+        .show_ui(ui, |ui| {
+            ui.spacing_mut().button_padding = vec2(10.0, 7.0);
+            items(ui)
+        });
+    let full = format!("{name}: {current}");
+    out.response
+        .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, &full));
+    out.inner
+}
