@@ -163,6 +163,12 @@ pub fn fit<'a>(text: &'a str, ty: Type, max_w: f32, max_h: f32, max_lines: usize
         size *= 0.94;
         (starts, widest) = wrap(max_w / size);
     }
+    // An ellipsis can shorten a text, not a word: that one goes on shrinking.
+    let longest = words.iter().map(|w| w.1).fold(0.0, f32::max);
+    if longest * size > max_w {
+        size = max_w / longest;
+        (starts, widest) = wrap(max_w / size * 1.0001);
+    }
     if starts.len() > 1 && starts.len() <= max_lines {
         let (mut lo, mut hi) = (widest * 0.4, widest);
         for _ in 0..7 {

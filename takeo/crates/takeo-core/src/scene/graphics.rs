@@ -29,10 +29,21 @@ pub fn draw(scene: &MotionScene, area: Rect, k: f32, brand: &BrandKit, comma: bo
                 ..fill(rect, 0.0, if stroke > 0.0 { Color::CLEAR } else { color })
             }
         };
+        // Width for a text centred, or starting or ending, where the layer comes to rest: a scene drawn for a wide
+        // box must not spill out of a narrow one. It does not follow the movement, or the size would wobble.
+        let room = |align: Align| {
+            let x = sample(&l.position, 1.0, Vec2::new(0.5, 0.5)).x;
+            let free = match align {
+                Align::Left => 1.0 - x,
+                Align::Center => 2.0 * x.min(1.0 - x),
+                Align::Right => x,
+            };
+            // Closer to the edge than this it sticks out on purpose.
+            area.w * if free < 0.15 { 1.0 } else { free.min(1.0) }
+        };
         let text = |t: &str, size: f32, font, weight, align, written: f32| {
             let ty = Type::new(font, weight, size * area.h).lh(1.18);
-            // The layer may stick out of its box on purpose, never by more than its width.
-            let f = fit(t, ty, area.w, f32::MAX, 24);
+            let f = fit(t, ty, room(align), f32::MAX, 24);
             let whole = f.plain(color).pop().map(|s| s.text).unwrap_or_default();
             // `at` is the centre of the text, or the edge it is aligned to.
             let mut b = f.block(
@@ -114,7 +125,8 @@ pub fn draw(scene: &MotionScene, area: Rect, k: f32, brand: &BrandKit, comma: bo
                     .unwrap_or_default();
                 let whole = widest.replace(char::is_whitespace, "\u{a0}");
                 let ty = Type::new(brand.font, 750, size * area.h);
-                let size = fit(&whole, ty, area.w, f32::MAX, 1).ty.size / area.h.max(1e-3);
+                let size =
+                    fit(&whole, ty, room(Align::Center) * 0.98, f32::MAX, 1).ty.size / area.h.max(1e-3);
                 let t = t.replace(char::is_whitespace, "\u{a0}");
                 out.push(Draw::Text(text(&t, size, brand.font, 750, Align::Center, 1.0)));
             }
@@ -200,5 +212,37 @@ mod tests {
         };
         assert_eq!(at(0.5).0, "+100\u{a0}%");
         assert_eq!(at(0.0).1, at(1.0).1);
+    }
+    #[test]
+    fn text_stays_in_a_narrow_box_without_changing_size_as_it_moves() {
+        let key = |t, x| Key {
+            t,
+            v: Vec2::new(x, 0.5),
+            ease: Ease::Linear,
+        };
+        let scene = MotionScene {
+            layers: vec![MotionLayer {
+                shape: MotionShape::Text {
+                    text: "faturamento".into(),
+                    size: 0.3,
+                    font: Default::default(),
+                    weight: 800,
+                    align: Align::Center,
+                },
+                position: vec![key(0.0, 0.5), key(1.0, 0.8)],
+                ..Default::default()
+            }],
+        };
+        let area = Rect::new(100.0, 0.0, 300.0, 600.0);
+        let at = |k| {
+            let mut v = vec![];
+            draw(&scene, area, k, &BrandKit::default(), true, &mut v);
+            let Draw::Text(t) = v.remove(0) else { panic!() };
+            t
+        };
+        let (a, b) = (at(0.0), at(1.0));
+        assert_eq!(a.size, b.size);
+        let half = crate::scene::text::width("faturamento", b.font, 800, b.size) / 2.0;
+        assert!(b.rect.center().x + half <= area.right() + 0.1);
     }
 }

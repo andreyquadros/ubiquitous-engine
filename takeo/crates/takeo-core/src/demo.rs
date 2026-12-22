@@ -157,11 +157,11 @@ fn chart() -> MotionScene {
         ..Default::default()
     }];
     for (i, h) in [0.22, 0.3, 0.27, 0.42, 0.55].into_iter().enumerate() {
-        let (x, start) = (0.14 + 0.115 * i as f32, 0.08 + 0.05 * i as f32);
+        let (x, start) = (0.11 + 0.095 * i as f32, 0.08 + 0.05 * i as f32);
         let color = if i == 4 { None } else { Some(Color::hex(0x5B6072)) };
         layers.push(MotionLayer {
             shape: MotionShape::Rect {
-                size: Vec2::new(0.075, h),
+                size: Vec2::new(0.06, h),
                 radius: 0.02,
                 stroke: 0.0,
             },
@@ -176,7 +176,7 @@ fn chart() -> MotionScene {
     }
     layers.push(MotionLayer {
         shape: MotionShape::Line {
-            points: [-0.26, -0.13, 0.0, 0.12, 0.25]
+            points: [-0.2, -0.1, 0.0, 0.095, 0.2]
                 .into_iter()
                 .zip([0.2, 0.08, 0.12, -0.04, -0.2])
                 .map(|(x, y)| Vec2::new(x, y))
@@ -185,7 +185,7 @@ fn chart() -> MotionScene {
             arrow: true,
         },
         color: Some(Color::WHITE),
-        position: vec![Key::at(0.0, Vec2::new(0.36, 0.42))],
+        position: vec![Key::at(0.0, Vec2::new(0.3, 0.42))],
         draw: vec![key(0.3, 0.0, Ease::Linear), key(0.55, 1.0, Ease::InOut)],
         ..Default::default()
     });
@@ -196,9 +196,9 @@ fn chart() -> MotionScene {
             prefix: "+".into(),
             suffix: " %".into(),
             decimals: 0,
-            size: 0.26,
+            size: 0.2,
         },
-        position: vec![Key::at(0.0, Vec2::new(0.8, 0.45))],
+        position: vec![Key::at(0.0, Vec2::new(0.77, 0.45))],
         draw: vec![key(0.2, 0.0, Ease::Linear), key(0.6, 1.0, Ease::Out)],
         ..Default::default()
     });
@@ -211,7 +211,7 @@ fn chart() -> MotionScene {
             align: Align::Center,
         },
         color: Some(Color::hex(0xC9CCD6)),
-        position: vec![Key::at(0.0, Vec2::new(0.8, 0.68))],
+        position: vec![Key::at(0.0, Vec2::new(0.77, 0.65))],
         opacity: vec![key(0.3, 0.0, Ease::Linear), key(0.45, 1.0, Ease::Out)],
         ..Default::default()
     });
@@ -220,7 +220,7 @@ fn chart() -> MotionScene {
             size: Vec2::new(0.05, 0.09),
             stroke: 0.014,
         },
-        position: vec![Key::at(0.0, Vec2::new(0.8, 0.2))],
+        position: vec![Key::at(0.0, Vec2::new(0.77, 0.2))],
         scale: vec![key(0.35, 0.0, Ease::Linear), key(0.5, 1.0, Ease::Back)],
         rotation: vec![key(0.0, 0.0, Ease::Linear), key(1.0, 90.0, Ease::Linear)],
         ..Default::default()
@@ -550,7 +550,7 @@ pub fn project() -> Project {
             ),
             overlay(
                 11,
-                Span::timeline(4 * SEC, 48 * SEC),
+                take(4.0, 23.6),
                 canvas,
                 SlideRight,
                 OverlayKind::Image {
