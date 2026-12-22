@@ -822,8 +822,10 @@ name = "takeo-media"
 version = "0.1.0"
 dependencies = [
  "takeo-core",
+ "tempfile",
  "thiserror",
  "tracing",
+ "windows",
 ]
 
 [[package]]
