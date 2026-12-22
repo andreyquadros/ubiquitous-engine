@@ -1,0 +1,1425 @@
+use super::xform::{covers, intersect, transform_all, Canvas as Size};
+use super::*;
+use crate::captions::CueWord;
+use crate::demo::{self, IMPORTED, RECORDED};
+use crate::geom::Color;
+use crate::model::*;
+use crate::time::{secs, SEC};
+use std::time::Instant;
+
+const SIZES: [(Aspect, u32, u32); 4] = [
+    (Aspect::Wide, 1920, 1080),
+    (Aspect::Vertical, 1080, 1920),
+    (Aspect::Square, 1080, 1080),
+    (Aspect::Portrait, 1080, 1350),
+];
+
+/// Groups of `n` words, two lines each: enough to exercise the drawing without the real segmentation.
+fn cues_for(p: &Project, map: &TimelineMap, n: usize) -> Vec<Cue> {
+    let mut words = vec![];
+    for t in &p.takes {
+        for w in t.transcript.iter().flat_map(|t| &t.words) {
+            for start in map.source_to_timeline(&t.id, w.start) {
+                words.push(CueWord {
+                    text: w.text.clone(),
+                    start,
+                    end: start + (w.end - w.start).max(MS),
+                });
+            }
+        }
+    }
+    words.sort_by_key(|w| w.start);
+    let starts: Vec<Us> = words.chunks(n).map(|c| c[0].start).collect();
+    words
+        .chunks(n)
+        .enumerate()
+        .map(|(i, c)| {
+            let end = c.last().unwrap().end + 200 * MS;
+            Cue {
+                start: c[0].start,
+                end: starts.get(i + 1).map_or(end, |s| end.min(*s)),
+                words: c.to_vec(),
+                lines: if c.len() > n / 2 && n > 3 {
+                    vec![0, n / 2]
+                } else {
+                    vec![0]
+                },
+            }
+        })
+        .collect()
+}
+fn context(p: Project) -> SceneContext {
+    let mut ctx = SceneContext::new(Arc::new(p), &demo::telemetry());
+    let n = if ctx.project.captions.template == CaptionTemplate::Pop {
+        3
+    } else {
+        6
+    };
+    let cues = cues_for(&ctx.project, &ctx.map, n);
+    ctx.set_cues(cues);
+    ctx
+}
+fn demo_with(f: impl FnOnce(&mut Project)) -> SceneContext {
+    let mut p = demo::project();
+    f(&mut p);
+    context(p)
+}
+/// The recorded take alone, whole.
+fn plain(f: impl FnOnce(&mut Project)) -> SceneContext {
+    demo_with(|p| {
+        p.clips = vec![Clip::take(RECORDED, 0, 40 * SEC)];
+        p.overlays.clear();
+        p.camera_spans.clear();
+        p.zooms.clear();
+        p.canvas.frame = WindowFrame::None;
+        f(p)
+    })
+}
+
+fn walk<'a>(l: &'a [Draw], f: &mut impl FnMut(&'a Draw)) {
+    for d in l {
+        f(d);
+        if let Draw::Group(g) = d {
+            walk(&g.layers, f);
+        }
+    }
+}
+fn texts(f: &Frame) -> Vec<&TextBlock> {
+    let mut v = vec![];
+    walk(&f.layers, &mut |d| {
+        if let Draw::Text(t) = d {
+            v.push(t);
+        }
+    });
+    v
+}
+fn string(t: &TextBlock) -> String {
+    t.spans.iter().map(|s| s.text.as_str()).collect()
+}
+/// A video by file name, with the scale of its group undone, sharp ones only.
+fn video(f: &Frame, path: &str) -> Option<Video> {
+    fn find(l: &[Draw], path: &str, c: Vec2, out: &mut Option<Video>, k: f32) {
+        for d in l {
+            match d {
+                Draw::Video(v) if v.source.path == path && v.blur == 0.0 => {
+                    let mut v = v.clone();
+                    v.rect = v.rect.transformed(c, k, Vec2::ZERO);
+                    *out = Some(v);
+                }
+                Draw::Group(g) => find(&g.layers, path, c, out, k * g.scale),
+                _ => {}
+            }
+        }
+    }
+    let mut out = None;
+    let c = Vec2::new(f.width as f32 / 2.0, f.height as f32 / 2.0);
+    find(&f.layers, path, c, &mut out, 1.0);
+    out
+}
+fn cursor(f: &Frame) -> Option<Cursor> {
+    let mut v = None;
+    walk(&f.layers, &mut |d| {
+        if let Draw::Cursor(c) = d {
+            v = Some(*c);
+        }
+    });
+    v
+}
+/// Where a point of the recording is on the canvas.
+fn at(v: &Video, q: Vec2) -> Vec2 {
+    v.rect
+        .at(Vec2::new((q.x - v.uv.x) / v.uv.w, (q.y - v.uv.y) / v.uv.h))
+}
+const SCREEN: &str = "demo/tela.mp4";
+const CAMERA: &str = "demo/camera.mp4";
+
+/// All numbers of a frame, with the text around them, to compare two frames with a tolerance.
+fn numbers(f: &[Draw]) -> (String, Vec<f64>) {
+    let s = format!("{f:?}");
+    assert!(!s.contains("NaN") && !s.contains("inf"), "not finite: {s}");
+    let (mut shape, mut nums, mut cur, mut quoted) = (String::new(), vec![], String::new(), false);
+    for c in s.chars().chain([' ']) {
+        if c == '"' {
+            quoted = !quoted;
+        }
+        if !quoted && (c.is_ascii_digit() || (matches!(c, '.' | '-') || (c == 'e' && !cur.is_empty()))) {
+            cur.push(c);
+            continue;
+        }
+        if !cur.is_empty() {
+            match cur.parse::<f64>() {
+                Ok(n) => nums.push(n),
+                Err(_) => shape.push_str(&cur),
+            }
+            shape.push('#');
+            cur.clear();
+        }
+        shape.push(c);
+    }
+    (shape, nums)
+}
+
+#[test]
+fn the_preview_and_the_export_are_the_same_picture() {
+    for (aspect, w, h) in SIZES {
+        for fit in [ScreenFit::Contain, ScreenFit::SmartCrop] {
+            let ctx = demo_with(|p| {
+                p.canvas.aspect = aspect;
+                p.canvas.fit = fit;
+            });
+            for i in 0..ctx.duration() / (350 * MS) {
+                let t = i * 350 * MS;
+                let mut small = ctx.frame(t, w / 2, h / 2, true);
+                transform_all(&mut small.layers, Vec2::ZERO, 2.0, Vec2::ZERO);
+                let big = ctx.frame(t, w, h, true);
+                let (a, b) = (numbers(&small.layers), numbers(&big.layers));
+                assert_eq!(a.0, b.0, "different things drawn at {t}");
+                for (x, y) in a.1.iter().zip(&b.1) {
+                    assert!(
+                        (x - y).abs() < 0.02 + y.abs() * 2e-5,
+                        "{x} != {y} at {t}, {aspect:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn seeking_gives_the_same_picture_as_playing() {
+    let (a, b) = (demo_with(|_| {}), demo_with(|_| {}));
+    let times: Vec<Us> = (0..400).map(|i| (i * 7919 % 400) * a.duration() / 400).collect();
+    let mut played: Vec<(Us, Frame)> = times
+        .iter()
+        .map(|t| (*t, a.frame(*t, 1920, 1080, true)))
+        .collect();
+    played.sort_by_key(|f| f.0);
+    for (t, f) in played {
+        assert!(f == b.frame(t, 1920, 1080, true), "at {t}");
+    }
+}
+
+/// Moments where the picture may change at once.
+fn cuts(ctx: &SceneContext) -> Vec<Us> {
+    ctx.map.segments.iter().map(|s| s.out.start).collect()
+}
+
+#[test]
+fn nothing_jumps_except_at_cuts() {
+    for (aspect, w, h) in SIZES {
+        for fit in [ScreenFit::Contain, ScreenFit::SmartCrop] {
+            let ctx = demo_with(|p| {
+                p.canvas.aspect = aspect;
+                p.canvas.fit = fit;
+                // Transitions move everything on purpose.
+                p.clips.iter_mut().for_each(|c| c.transition = None);
+            });
+            let cuts = cuts(&ctx);
+            let step = SEC / 240;
+            let s = w.min(h) as f32;
+            let mut before = ctx.frame(0, w, h, true);
+            for i in 1..ctx.duration() / step {
+                let t = i * step;
+                let now = ctx.frame(t, w, h, true);
+                let cut = cuts.iter().any(|c| *c > t - step && *c <= t);
+                if !cut {
+                    for path in [SCREEN, CAMERA] {
+                        let (Some(a), Some(b)) = (video(&before, path), video(&now, path)) else {
+                            continue;
+                        };
+                        // Of the content, not of the box: a crop that jumps inside a still box counts too.
+                        for q in [Vec2::new(0.3, 0.4), Vec2::new(0.6, 0.7)] {
+                            let d = at(&a, q).dist(at(&b, q));
+                            assert!(d < s * 0.045, "{path} jumps {d} px at {t} ({aspect:?}, {fit:?})");
+                        }
+                        assert!((a.opacity - b.opacity).abs() < 0.1, "{path} flashes at {t}");
+                    }
+                    if let (Some(a), Some(b)) = (cursor(&before), cursor(&now)) {
+                        let d = a.at.dist(b.at);
+                        assert!(d < s * 0.07, "cursor jumps {d} px at {t} ({aspect:?}, {fit:?})");
+                        assert!((a.size - b.size).abs() < s * 0.006, "size at {t}");
+                        // Fades with the distance as it leaves the picture.
+                        assert!(
+                            (a.opacity - b.opacity).abs() < 0.12 + d / (0.04 * s),
+                            "{a:?} {b:?} at {t} ({aspect:?}, {fit:?})"
+                        );
+                        assert!((a.rotation - b.rotation).abs() < 2.0);
+                    }
+                }
+                before = now;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------- privacy
+
+/// Every place where `hidden` (0..1 of the recording) shows must be covered by something drawn after it in the
+/// same group. Returns how many points were looked at.
+fn check_hidden(layers: &[Draw], path: &str, hidden: Rect, when: &dyn Fn(Us) -> bool, note: &str) -> usize {
+    let mut seen = 0;
+    for (i, d) in layers.iter().enumerate() {
+        match d {
+            Draw::Group(g) => seen += check_hidden(&g.layers, path, hidden, when, note),
+            Draw::Video(v) if v.source.path == path && when(v.source.t) => {
+                for n in 0..121 {
+                    let q = hidden.at(Vec2::new((n % 11) as f32 / 10.0, (n / 11) as f32 / 10.0));
+                    if q.x <= v.uv.x || q.y <= v.uv.y || q.x >= v.uv.right() || q.y >= v.uv.bottom() {
+                        continue;
+                    }
+                    let p = at(v, q);
+                    seen += 1;
+                    let inside = |r: &Rect, radius: f32| {
+                        let (dx, dy) = (
+                            (p.x - r.center().x).abs() - r.w / 2.0,
+                            (p.y - r.center().y).abs() - r.h / 2.0,
+                        );
+                        let corner = Vec2::new((dx + radius).max(0.0), (dy + radius).max(0.0)).len();
+                        dx <= 0.0 && dy <= 0.0 && corner <= radius + 1e-3
+                    };
+                    let covered = layers[i + 1..].iter().any(|d| match d {
+                        Draw::Backdrop(b) => {
+                            let strong = match b.mode {
+                                BackdropMode::Blur(s) | BackdropMode::Pixelate(s) => s >= v.rect.h * 0.005,
+                            };
+                            strong && b.opacity == 1.0 && inside(&b.rect, b.radius)
+                        }
+                        Draw::Shape(s) => {
+                            let opaque = matches!(s.fill, Paint::Solid(c) if c.a == 1.0) && s.opacity == 1.0;
+                            opaque && !s.ellipse && s.rotation == 0.0 && inside(&s.rect, s.radius)
+                        }
+                        _ => false,
+                    });
+                    assert!(covered, "{q:?} is visible at {p:?} {note}");
+                }
+            }
+            _ => {}
+        }
+    }
+    seen
+}
+
+#[test]
+fn hidden_content_stays_hidden_in_every_movement() {
+    let hidden = Rect::new(0.8, 0.15, 0.14, 0.04);
+    let modes = [RedactMode::Blur, RedactMode::Pixelate, RedactMode::Solid];
+    for (n, (aspect, w, h)) in SIZES.into_iter().enumerate() {
+        for fit in [ScreenFit::Contain, ScreenFit::SmartCrop] {
+            for blurred in [false, true] {
+                let ctx = demo_with(|p| {
+                    p.canvas.aspect = aspect;
+                    p.canvas.fit = fit;
+                    p.takes[0].crop = if n % 2 == 0 {
+                        Rect::UNIT
+                    } else {
+                        Rect::new(0.1, 0.05, 0.9, 0.9)
+                    };
+                    if blurred {
+                        p.canvas.background = Background::BlurredScreen { blur: 0.0, dim: 0.0 };
+                        for c in &mut p.clips {
+                            if let ClipSource::Card { card } = &mut c.source {
+                                card.background = Some(p.canvas.background.clone());
+                            }
+                        }
+                    }
+                    for (i, o) in p.overlays.iter_mut().enumerate() {
+                        if let OverlayKind::Redact { mode, .. } = &mut o.kind {
+                            *mode = modes[(i + n) % 3];
+                            // Asking for a transparent or a slow one is asking for a leak.
+                            o.opacity = 0.2;
+                            o.enter = Animation {
+                                kind: AnimationKind::Fade,
+                                duration: 2 * SEC,
+                            };
+                            o.exit = o.enter;
+                        }
+                    }
+                });
+                let mut seen = 0;
+                for i in 0..ctx.duration() * 60 / SEC {
+                    let t = i * SEC / 60;
+                    let f = ctx.frame(t, w, h, true);
+                    let note = format!("at {t} ({aspect:?}, {fit:?}, {blurred})");
+                    seen += check_hidden(
+                        &f.layers,
+                        SCREEN,
+                        hidden,
+                        &|t| (secs(15.45)..secs(36.05)).contains(&t),
+                        &note,
+                    );
+                    let other = Rect::new(0.05, 0.8, 0.2, 0.08);
+                    seen += check_hidden(&f.layers, "demo/importado.mp4", other, &|_| true, &note);
+                }
+                assert!(seen > 10_000, "the test looked at nothing: {seen}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_redaction_without_a_valid_area_hides_everything_and_slow_motion_does_not_outlast_it() {
+    let ctx = plain(|p| {
+        p.clips[0].speeds = vec![SpeedSpan {
+            range: TimeRange::new(5 * SEC, 10 * SEC),
+            speed: 0.25,
+            origin: Origin::Manual,
+        }];
+        p.overlays = vec![Overlay {
+            span: Span::take_point(RECORDED, 6 * SEC, 2 * SEC),
+            space: Space::Screen,
+            kind: OverlayKind::Redact {
+                rect: Rect::new(f32::NAN, 0.0, 0.1, 0.1),
+                mode: RedactMode::Solid,
+            },
+            ..Overlay::default()
+        }];
+    });
+    let mut seen = 0;
+    for i in 0..ctx.duration() / (50 * MS) {
+        let f = ctx.frame(i * 50 * MS, 1920, 1080, true);
+        let when = |t: Us| (6 * SEC..8 * SEC).contains(&t);
+        seen += check_hidden(&f.layers, SCREEN, Rect::UNIT, &when, "");
+    }
+    assert!(seen > 1000);
+}
+
+#[test]
+fn a_canvas_redaction_covers_what_is_under_it() {
+    let ctx = plain(|p| {
+        p.overlays = vec![Overlay {
+            span: Span::timeline(SEC, 3 * SEC),
+            kind: OverlayKind::Redact {
+                rect: Rect::new(0.7, 0.7, 0.3, 0.3),
+                mode: RedactMode::Blur,
+            },
+            ..Overlay::default()
+        }];
+    });
+    let f = ctx.frame(SEC, 1920, 1080, true);
+    let camera = f
+        .layers
+        .iter()
+        .position(|d| matches!(d, Draw::Video(v) if v.source.path == CAMERA))
+        .unwrap();
+    let hides = f.layers[camera..].iter().any(
+        |d| matches!(d, Draw::Backdrop(b) if covers(b.rect, Rect::new(1344.0, 756.0, 576.0, 324.0), 3.0)),
+    );
+    assert!(hides);
+}
+
+// -------------------------------------------------------------------------------- recording and camera
+
+#[test]
+fn files_are_asked_for_in_their_own_time() {
+    let ctx = plain(|p| {
+        p.takes[0].screen.offset = -40 * MS;
+        p.clips[0].cuts = vec![Cut::new(2 * SEC, 5 * SEC, CutReason::Manual)];
+        p.clips[0].speeds = vec![SpeedSpan {
+            range: TimeRange::new(8 * SEC, 12 * SEC),
+            speed: 2.0,
+            origin: Origin::Manual,
+        }];
+    });
+    let times = |t: Us| {
+        let f = ctx.frame(t, 1280, 720, true);
+        (
+            video(&f, SCREEN).unwrap().source.t,
+            video(&f, CAMERA).unwrap().source.t,
+        )
+    };
+    // The camera starts 120 ms late: until then, its first frame.
+    assert_eq!(times(0), (40 * MS, 0));
+    assert_eq!(times(SEC), (1040 * MS, 880 * MS));
+    assert_eq!(times(3 * SEC), (6040 * MS, 5880 * MS));
+    // 5 s cut to 3 s, then half of the time: 6 s on the timeline is 10 s of recording.
+    assert_eq!(times(6 * SEC), (10_040 * MS, 9880 * MS));
+    // Past the end, the last frame.
+    assert_eq!(
+        ctx.frame(Us::MAX, 1280, 720, true),
+        ctx.frame(ctx.duration() - 1, 1280, 720, true)
+    );
+    assert_eq!(ctx.frame(-5, 1280, 720, true), ctx.frame(0, 1280, 720, true));
+}
+
+#[test]
+fn a_zoom_brings_its_subject_to_the_middle_over_the_padding() {
+    let ctx = plain(|p| {
+        p.zooms = vec![Zoom {
+            span: Span::take(RECORDED, 5 * SEC, 10 * SEC),
+            scale: 2.0,
+            focus: ZoomFocus::Fixed {
+                at: Vec2::new(0.4, 0.55),
+            },
+            tilt: Vec2::new(8.0, 0.0),
+            ..Zoom::default()
+        }]
+    });
+    let wide = video(&ctx.frame(2 * SEC, 1920, 1080, true), SCREEN).unwrap();
+    assert!((wide.rect.h - 1080.0 * 0.86).abs() < 1.0, "{:?}", wide.rect);
+    let f = ctx.frame(7 * SEC, 1920, 1080, true);
+    let v = video(&f, SCREEN).unwrap();
+    assert!(at(&v, Vec2::new(0.4, 0.55)).dist(Vec2::new(960.0, 540.0)) < 1.0);
+    assert!(
+        covers(v.rect, Rect::new(0.0, 0.0, 1920.0, 1080.0), 0.0),
+        "over the padding: {:?}",
+        v.rect
+    );
+    let content = v.rect.w / v.uv.w;
+    assert!((content / wide.rect.w - 2.0).abs() < 1e-3);
+    let Some(Draw::Group(g)) = f.layers.iter().find(|d| matches!(d, Draw::Group(_))) else {
+        panic!("tilt needs a group")
+    };
+    assert_eq!(g.tilt, Vec2::new(8.0, 0.0));
+    // While it moves there is motion blur, and none at rest.
+    let blur = |t: Us| {
+        let mut b = MotionBlur::default();
+        walk(&ctx.frame(t, 1920, 1080, true).layers, &mut |d| {
+            if let Draw::Group(g) = d {
+                b = g.blur;
+            }
+        });
+        b
+    };
+    assert!(blur(5 * SEC + 200 * MS).zoom > 0.005);
+    assert_eq!(blur(7 * SEC), MotionBlur::default());
+    assert!(blur(10 * SEC - 500 * MS).zoom < -0.004);
+}
+
+#[test]
+fn motion_blur_is_the_real_displacement() {
+    let ctx = plain(|p| {
+        p.zooms = vec![Zoom {
+            span: Span::take(RECORDED, 5 * SEC, 10 * SEC),
+            focus: ZoomFocus::Fixed {
+                at: Vec2::new(0.1, 0.8),
+            },
+            ..Zoom::default()
+        }]
+    });
+    let t = 5 * SEC + 220 * MS;
+    let (now, before) = (
+        ctx.frame(t, 1920, 1080, true),
+        ctx.frame(t - 500_000 / 60, 1920, 1080, true),
+    );
+    let (a, b) = (video(&before, SCREEN).unwrap(), video(&now, SCREEN).unwrap());
+    let Some(Draw::Group(g)) = now.layers.iter().find(|d| matches!(d, Draw::Group(_))) else {
+        panic!()
+    };
+    for q in [Vec2::new(0.2, 0.7), Vec2::new(0.6, 0.4)] {
+        let real = at(&b, q) - at(&a, q);
+        let said = g.blur.pan + (at(&b, q) - g.blur.center) * g.blur.zoom;
+        assert!(real.dist(said) < 0.05 && real.len() > 2.0, "{real:?} {said:?}");
+    }
+}
+
+#[test]
+fn smart_crop_fills_a_vertical_video_and_follows_the_hand() {
+    let ctx = plain(|p| {
+        p.canvas.aspect = Aspect::Vertical;
+        p.canvas.fit = ScreenFit::SmartCrop;
+        p.camera.layout = CameraLayout::Hidden;
+        p.cursor.hide_after = 0;
+    });
+    let tele = &demo::telemetry()[RECORDED];
+    let mut moved = 0.0f32;
+    let mut first = None;
+    for i in 0..400 {
+        let t = i * 100 * MS;
+        let f = ctx.frame(t, 1080, 1920, true);
+        let v = video(&f, SCREEN).unwrap();
+        assert!(
+            covers(v.rect, Rect::new(0.0, 0.0, 1080.0, 1920.0), 0.05),
+            "{:?}",
+            v.rect
+        );
+        // Not stretched.
+        assert!((v.uv.w * 2560.0 / (v.uv.h * 1440.0) - 1080.0 / 1920.0).abs() < 1e-3);
+        let p = tele.cursor_at(t).unwrap();
+        assert!(
+            p.x > v.uv.x && p.x < v.uv.right(),
+            "pointer out of view at {t}: {p:?} {:?}",
+            v.uv
+        );
+        moved = moved.max((v.uv.x - *first.get_or_insert(v.uv.x)).abs());
+    }
+    assert!(moved > 0.2);
+}
+
+#[test]
+fn a_full_camera_replaces_the_page_and_layouts_change_smoothly() {
+    let ctx = plain(|p| {
+        p.camera_spans = vec![CameraSpan {
+            id: "x".into(),
+            span: Span::timeline(5 * SEC, 10 * SEC),
+            layout: CameraLayout::Full,
+            origin: Origin::Manual,
+        }];
+    });
+    let f = ctx.frame(7 * SEC, 1920, 1080, false);
+    assert_eq!(
+        f.videos().iter().map(|v| v.path.as_str()).collect::<Vec<_>>(),
+        [CAMERA]
+    );
+    let v = video(&f, CAMERA).unwrap();
+    assert_eq!(
+        (v.rect, v.radius, v.uv),
+        (Rect::new(0.0, 0.0, 1920.0, 1080.0), 0.0, Rect::UNIT)
+    );
+    let mid = video(&ctx.frame(5 * SEC + 150 * MS, 1920, 1080, false), CAMERA)
+        .unwrap()
+        .rect;
+    assert!(mid.w > 300.0 && mid.w < 1900.0);
+}
+
+#[test]
+fn the_camera_shrinks_in_its_corner_while_zoomed() {
+    let ctx = plain(|p| {
+        p.zooms = vec![Zoom {
+            span: Span::take(RECORDED, 5 * SEC, 10 * SEC),
+            ..Zoom::default()
+        }]
+    });
+    let cam = |t: Us| video(&ctx.frame(t, 1920, 1080, true), CAMERA).unwrap().rect;
+    let (a, b) = (cam(SEC), cam(7 * SEC));
+    assert!((b.w / a.w - 0.7).abs() < 1e-3);
+    assert!((b.right() - a.right()).abs() < 0.01 && (b.bottom() - a.bottom()).abs() < 0.01);
+}
+
+#[test]
+fn a_camera_with_another_shape_is_not_stretched() {
+    let ctx = plain(|p| {
+        p.takes[0].camera_width = 640;
+        p.takes[0].camera_height = 480;
+    });
+    let v = video(&ctx.frame(SEC, 1920, 1080, true), CAMERA).unwrap();
+    assert!((v.uv.w * 640.0 / (v.uv.h * 480.0) - v.rect.w / v.rect.h).abs() < 1e-3);
+}
+
+#[test]
+fn clicks_and_pointer_follow_the_zoom() {
+    let click = |effect| {
+        plain(|p| {
+            p.cursor.click = effect;
+            p.zooms = vec![Zoom {
+                span: Span::take(RECORDED, 6 * SEC, 12 * SEC),
+                scale: 2.0,
+                ..Zoom::default()
+            }]
+        })
+    };
+    let t = secs(8.1);
+    let hit = demo::telemetry()[RECORDED].cursor_at(t).unwrap();
+    for effect in [
+        ClickEffect::Ripple,
+        ClickEffect::Rings,
+        ClickEffect::Burst,
+        ClickEffect::Spotlight,
+    ] {
+        let ctx = click(effect);
+        // On the click the pointer is exactly there.
+        let f = ctx.frame(t, 1920, 1080, true);
+        let v = video(&f, SCREEN).unwrap();
+        assert!(cursor(&f).unwrap().at.dist(at(&v, hit)) < 0.5);
+        let f = ctx.frame(t + 200 * MS, 1920, 1080, true);
+        let v = video(&f, SCREEN).unwrap();
+        let p = at(&v, hit);
+        let mut found = false;
+        walk(&f.layers, &mut |d| {
+            found |= match d {
+                Draw::Shape(s) => s.ellipse && s.rect.center().dist(p) < 1.0,
+                Draw::Line(l) => l.points[0].dist(p) < 150.0,
+                Draw::Spotlight(s) => s.rect.center().dist(cursor(&f).unwrap().at) < 1.0 && s.dim > 0.2,
+                _ => false,
+            }
+        });
+        assert!(found, "{effect:?}");
+    }
+    let f = click(ClickEffect::None).frame(t + 200 * MS, 1920, 1080, true);
+    assert!(!f.layers.iter().any(|d| matches!(d, Draw::Shape(s) if s.ellipse)));
+}
+
+#[test]
+fn window_frames_put_the_picture_under_a_bar() {
+    for frame in [WindowFrame::MacLight, WindowFrame::MacDark, WindowFrame::Browser] {
+        let ctx = plain(|p| p.canvas.frame = frame);
+        let f = ctx.frame(SEC, 1920, 1080, true);
+        let v = video(&f, SCREEN).unwrap();
+        let c = v.corners.unwrap();
+        assert!(c[0] == 0.0 && c[1] == 0.0 && c[2] > 0.0 && c[3] > 0.0);
+        let dots = f
+            .layers
+            .iter()
+            .filter(|d| matches!(d, Draw::Shape(s) if s.ellipse && s.rect.bottom() < v.rect.y));
+        assert!(dots.count() >= 3, "traffic lights");
+    }
+}
+
+// ------------------------------------------------------------------------------------------- captions
+
+/// Text of the captions at `t`: the last block, by construction.
+fn caption(ctx: &SceneContext, t: Us, w: u32, h: u32) -> Option<TextBlock> {
+    let i = ctx.cues.partition_point(|c| c.start <= t).checked_sub(1)?;
+    (t < ctx.cues[i].end).then(|| match ctx.frame(t, w, h, true).layers.pop() {
+        Some(Draw::Text(t)) => t,
+        d => panic!("{d:?}"),
+    })
+}
+
+#[test]
+fn captions_are_readable_still_and_clear_of_camera_and_lower_thirds() {
+    let templates = [
+        CaptionTemplate::Classic,
+        CaptionTemplate::Karaoke,
+        CaptionTemplate::Pill,
+        CaptionTemplate::Pop,
+        CaptionTemplate::Reveal,
+    ];
+    let places = [
+        CaptionPosition::Bottom,
+        CaptionPosition::Top,
+        CaptionPosition::Middle,
+    ];
+    for (aspect, w, h) in SIZES {
+        for template in templates {
+            for (position, corner) in
+                places
+                    .into_iter()
+                    .zip([Corner::BottomRight, Corner::TopLeft, Corner::BottomLeft])
+            {
+                let ctx = demo_with(|p| {
+                    p.canvas.aspect = aspect;
+                    p.captions.template = template;
+                    p.captions.position = position;
+                    p.camera.layout = CameraLayout::Corner { corner };
+                    p.camera_spans.clear();
+                    p.zooms.clear();
+                    p.clips.iter_mut().for_each(|c| c.transition = None);
+                });
+                assert!(ctx.cues.len() > 8);
+                for cue in &ctx.cues {
+                    let mut place = None;
+                    for k in 0..4 {
+                        let t = cue.start + (cue.end - cue.start - 1) * k / 3;
+                        let b = caption(&ctx, t, w, h).unwrap();
+                        assert_eq!(*place.get_or_insert(b.rect), b.rect, "moves while it is read");
+                        let page = Rect::new(0.0, 0.0, w as f32, h as f32).inset(4.0);
+                        // The type itself: `rect` has room to spare on the sides.
+                        let text = string(&b);
+                        let wide = text
+                            .split('\n')
+                            .map(|l| text::width(l, b.font, 800, b.size))
+                            .fold(0.0, f32::max);
+                        let ink = Rect::from_center(b.rect.center(), wide * 0.96, b.rect.h * 0.9);
+                        assert!(covers(page, ink, 0.0), "{template:?} {ink:?}");
+                        assert_eq!(text.split_whitespace().count(), cue.words.len());
+                        let f = ctx.frame(t, w, h, true);
+                        if let Some(v) = video(&f, CAMERA) {
+                            let hit = intersect(v.rect, ink);
+                            assert!(
+                                hit.is_none(),
+                                "{aspect:?} {template:?} {position:?} over the camera {hit:?}"
+                            );
+                        }
+                        let cv = Size::new(w, h);
+                        for r in overlays::lower_thirds(&ctx, TimeRange::new(t, t + 1), &cv) {
+                            assert!(
+                                intersect(r, ink).is_none(),
+                                "{aspect:?} {template:?} over the lower third"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn each_template_marks_the_word_being_said() {
+    let with = |template| demo_with(|p| p.captions.template = template);
+    // While a word in the middle of a cue is being said.
+    let when = |ctx: &SceneContext| {
+        let c = &ctx.cues[2];
+        let i = c.words.len() / 2;
+        ((c.words[i].start + c.words[i].end) / 2, i)
+    };
+    let words = |b: &TextBlock| -> Vec<TextSpan> {
+        b.spans
+            .iter()
+            .filter(|s| !s.text.trim().is_empty())
+            .cloned()
+            .collect()
+    };
+    let brand = demo::project().brand.primary;
+
+    let ctx = with(CaptionTemplate::Classic);
+    let b = caption(&ctx, when(&ctx).0, 1920, 1080).unwrap();
+    assert_eq!(b.spans.len(), 1);
+
+    let ctx = with(CaptionTemplate::Karaoke);
+    let (t, i) = when(&ctx);
+    for (n, s) in words(&caption(&ctx, t, 1920, 1080).unwrap()).iter().enumerate() {
+        assert_eq!((s.color.g - brand.g).abs() < 0.01, n == i, "{n} {i}");
+    }
+    let ctx = with(CaptionTemplate::Pill);
+    let (t, i) = when(&ctx);
+    for (n, s) in words(&caption(&ctx, t, 1920, 1080).unwrap()).iter().enumerate() {
+        assert_eq!(s.pill.is_some(), n == i);
+    }
+    for template in [CaptionTemplate::Pop, CaptionTemplate::Reveal] {
+        let ctx = with(template);
+        let (t, i) = when(&ctx);
+        let v = words(&caption(&ctx, t, 1920, 1080).unwrap());
+        assert!(v[0].opacity == 1.0 && v[i].opacity > 0.1);
+        assert!(
+            v[i + 1..].iter().all(|s| s.opacity == 0.0),
+            "{template:?} shows what was not said yet"
+        );
+    }
+    let ctx = demo_with(|p| p.captions.uppercase = true);
+    let s = string(&caption(&ctx, ctx.cues[0].start, 1920, 1080).unwrap());
+    assert_eq!(s, s.to_uppercase());
+    // Left out on request, and when turned off.
+    let t = ctx.cues[2].start;
+    assert!(ctx.frame(t, 1920, 1080, false).layers.len() < ctx.frame(t, 1920, 1080, true).layers.len());
+}
+
+#[test]
+fn a_huge_word_shrinks_instead_of_leaving_the_picture() {
+    let mut ctx = plain(|p| p.captions.size = 0.12);
+    let word = |s: &str| CueWord {
+        text: s.into(),
+        start: SEC,
+        end: 2 * SEC,
+    };
+    ctx.set_cues(vec![Cue {
+        start: SEC,
+        end: 3 * SEC,
+        words: vec![
+            word("inconstitucionalissimamente"),
+            word("otorrinolaringologista"),
+            word("  "),
+            word(""),
+        ],
+        lines: vec![0, 1, 77],
+    }]);
+    let b = caption(&ctx, 2 * SEC, 1080, 1920).unwrap();
+    assert!(text::width("inconstitucionalissimamente", b.font, 700, b.size) < 1080.0 * 0.9);
+}
+
+// ----------------------------------------------------------------------------------- keys and overlays
+
+#[test]
+fn key_badges_count_repetitions_and_stay_clear_of_captions() {
+    let ctx = plain(|p| p.keys.position = CaptionPosition::Bottom);
+    let has = |t: f64, s: &str| {
+        texts(&ctx.frame(secs(t), 1920, 1080, true))
+            .iter()
+            .any(|b| string(b) == s)
+    };
+    assert!(has(24.5, "Ctrl") && has(24.5, "K") && !has(23.9, "K") && !has(26.0, "K"));
+    assert!(has(29.2, "P") && !has(29.2, "×2") && has(29.7, "×2"));
+    let f = ctx.frame(secs(29.7), 1920, 1080, true);
+    let cap = texts(&f).into_iter().find(|b| string(b) == "Shift").unwrap().rect;
+    for r in captions::areas(
+        &ctx,
+        TimeRange::new(secs(29.7), secs(29.8)),
+        &Size::new(1920, 1080),
+    ) {
+        assert!(intersect(r, cap).is_none());
+    }
+}
+
+#[test]
+fn every_overlay_appears_moves_with_its_space_and_leaves() {
+    let kinds = |rect: Rect| {
+        vec![
+            OverlayKind::Text {
+                rect,
+                text: "Olá, mundo".into(),
+                style: TextStyle::default(),
+            },
+            OverlayKind::LowerThird {
+                title: "Nome".into(),
+                subtitle: "Cargo".into(),
+                right: true,
+            },
+            OverlayKind::Callout {
+                at: rect.at(Vec2::new(0.0, 0.0)),
+                label_at: rect.at(Vec2::new(1.0, 1.0)),
+                text: "Aqui".into(),
+            },
+            OverlayKind::Arrow {
+                from: rect.at(Vec2::ZERO),
+                to: rect.at(Vec2::new(1.0, 1.0)),
+                color: None,
+                width: 0.01,
+            },
+            OverlayKind::Outline {
+                rect,
+                color: None,
+                width: 0.01,
+                ellipse: true,
+            },
+            OverlayKind::Spotlight { rect, dim: 0.5 },
+            OverlayKind::Image {
+                rect,
+                path: "x.png".into(),
+                radius: 0.1,
+            },
+            OverlayKind::Step {
+                at: rect.center(),
+                number: 7,
+            },
+            OverlayKind::ProgressBar {
+                top: true,
+                color: None,
+            },
+            OverlayKind::Motion {
+                rect,
+                scene: demo::project()
+                    .overlays
+                    .iter()
+                    .find_map(|o| match &o.kind {
+                        OverlayKind::Motion { scene, .. } => Some(scene.clone()),
+                        _ => None,
+                    })
+                    .unwrap(),
+            },
+        ]
+    };
+    let anims = [
+        AnimationKind::None,
+        AnimationKind::Fade,
+        AnimationKind::Rise,
+        AnimationKind::Pop,
+        AnimationKind::SlideLeft,
+        AnimationKind::SlideRight,
+        AnimationKind::Draw,
+    ];
+    let rect = Rect::new(0.3, 0.3, 0.2, 0.2);
+    for space in [Space::Canvas, Space::Screen] {
+        for kind in kinds(rect) {
+            for anim in anims {
+                let make = |on: bool| {
+                    plain(|p| {
+                        p.camera.enabled = false;
+                        p.captions.enabled = false;
+                        p.cursor.visible = false;
+                        p.zooms = vec![Zoom {
+                            span: Span::take(RECORDED, 4 * SEC, 9 * SEC),
+                            focus: ZoomFocus::Fixed { at: rect.center() },
+                            ..Zoom::default()
+                        }];
+                        if on {
+                            let a = Animation {
+                                kind: anim,
+                                duration: 400 * MS,
+                            };
+                            p.overlays = vec![Overlay {
+                                span: Span::take(RECORDED, 2 * SEC, 8 * SEC),
+                                space,
+                                kind: kind.clone(),
+                                enter: a,
+                                exit: a,
+                                ..Overlay::default()
+                            }];
+                        }
+                    })
+                };
+                let (ctx, without) = (make(true), make(false));
+                let extra = |t: Us| {
+                    let count = |c: &SceneContext| {
+                        let mut n = 0;
+                        walk(&c.frame(t, 1920, 1080, true).layers, &mut |_| n += 1);
+                        n
+                    };
+                    count(&ctx) - count(&without)
+                };
+                assert_eq!(extra(2 * SEC - 1), 0);
+                assert!(extra(3 * SEC) > 0, "{kind:?} {anim:?}");
+                assert_eq!(extra(8 * SEC), 0);
+                // No flash: the first and the last instants are nearly invisible unless told not to animate.
+                if !matches!(anim, AnimationKind::None) {
+                    for t in [2 * SEC, 8 * SEC - 1] {
+                        numbers(&ctx.frame(t, 1920, 1080, true).layers);
+                    }
+                }
+            }
+        }
+    }
+    // One stuck to the recording grows with it; one of the canvas does not.
+    let outline = |space, t| {
+        let ctx = plain(|p| {
+            p.zooms = vec![Zoom {
+                span: Span::take(RECORDED, 4 * SEC, 9 * SEC),
+                scale: 2.0,
+                focus: ZoomFocus::Fixed { at: rect.center() },
+                ..Zoom::default()
+            }];
+            p.overlays = vec![Overlay {
+                span: Span::take(RECORDED, 2 * SEC, 8 * SEC),
+                space,
+                kind: OverlayKind::Outline {
+                    rect,
+                    color: Some(Color::hex(0x123456)),
+                    width: 0.01,
+                    ellipse: false,
+                },
+                ..Overlay::default()
+            }];
+        });
+        let f = ctx.frame(t, 1920, 1080, true);
+        let mut r = None;
+        walk(&f.layers, &mut |d| {
+            if let Draw::Shape(s) = d {
+                if s.stroke.is_some_and(|s| s.1 == Color::hex(0x123456)) {
+                    r = Some(s.rect);
+                }
+            }
+        });
+        (r.unwrap(), video(&f, SCREEN).unwrap())
+    };
+    let (a, b) = (outline(Space::Canvas, 3 * SEC), outline(Space::Canvas, 6 * SEC));
+    assert_eq!(a.0, b.0);
+    let (r, v) = outline(Space::Screen, 6 * SEC);
+    assert!(at(&v, Vec2::new(0.3, 0.3)).dist(Vec2::new(r.x, r.y)) < 0.5);
+    assert!(at(&v, Vec2::new(0.5, 0.5)).dist(Vec2::new(r.right(), r.bottom())) < 0.5);
+}
+
+#[test]
+fn the_name_tag_goes_beside_the_camera_in_the_same_corner() {
+    for (aspect, w, h) in SIZES {
+        for (right, corner) in [(false, Corner::BottomLeft), (true, Corner::BottomRight)] {
+            let ctx = plain(|p| {
+                p.canvas.aspect = aspect;
+                p.camera.layout = CameraLayout::Corner { corner };
+                p.overlays = vec![Overlay {
+                    span: Span::timeline(SEC, 6 * SEC),
+                    kind: OverlayKind::LowerThird {
+                        title: "Maria Aparecida dos Santos".into(),
+                        subtitle: "Coordenadora de produto".into(),
+                        right,
+                    },
+                    ..Overlay::default()
+                }];
+            });
+            let cam = video(&ctx.frame(3 * SEC, w, h, true), CAMERA).unwrap().rect;
+            let r = overlays::lower_thirds(&ctx, TimeRange::new(3 * SEC, 4 * SEC), &Size::new(w, h))[0];
+            assert!(intersect(cam, r).is_none(), "{aspect:?} {cam:?} {r:?}");
+            assert!(covers(Rect::new(0.0, 0.0, w as f32, h as f32), r, 0.0), "{r:?}");
+        }
+    }
+}
+
+#[test]
+fn the_progress_bar_ends_full() {
+    let ctx = demo_with(|_| {});
+    let filled = |t: Us| {
+        let mut x = 0.0f32;
+        for d in &ctx.frame(t, 1920, 1080, false).layers {
+            if let Draw::Shape(s) = d {
+                let bar = s.rect.h < 9.0 && s.rect.bottom() > 1079.0;
+                if bar && matches!(s.fill, Paint::Solid(c) if c == ctx.project.brand.primary) {
+                    x = x.max(s.rect.right());
+                }
+            }
+        }
+        x / 1920.0
+    };
+    let half = filled(ctx.duration() / 2);
+    assert!((half - 0.5).abs() < 0.01, "{half}");
+    assert!(filled(ctx.duration() - 500 * MS) > 0.98);
+}
+
+// --------------------------------------------------------------------------------- cards, transitions
+
+const CARDS: [CardTemplate; 5] = [
+    CardTemplate::Rise,
+    CardTemplate::Sweep,
+    CardTemplate::Typewriter,
+    CardTemplate::Burst,
+    CardTemplate::Minimal,
+];
+
+#[test]
+fn cards_show_all_their_text_inside_every_canvas() {
+    let long =
+        "Como preparar o ambiente de desenvolvimento e publicar a primeira versão do aplicativo sem dor";
+    for (_, w, h) in SIZES {
+        for template in CARDS {
+            for (title, len) in [("Instalação", 3 * SEC), (long, 4 * SEC), (long, 900 * MS)] {
+                let card = Card {
+                    template,
+                    title: title.into(),
+                    subtitle: "Tudo o que você precisa saber para começar hoje mesmo".into(),
+                    kicker: "Capítulo 1".into(),
+                    background: None,
+                };
+                let ctx = demo_with(|p| p.clips = vec![Clip::card(card, len)]);
+                let f = ctx.frame(len - 1, w, h, true);
+                let mut said = String::new();
+                for b in texts(&f) {
+                    let text = string(b);
+                    let wide = text
+                        .split('\n')
+                        .map(|l| text::width(l, b.font, 800, b.size))
+                        .fold(0.0, f32::max);
+                    let x = match b.align {
+                        Align::Left => b.rect.x,
+                        Align::Center => b.rect.center().x - wide / 2.0,
+                        Align::Right => b.rect.right() - wide,
+                    };
+                    let r = Rect::new(x, b.rect.y, wide * 0.97, b.rect.h);
+                    let page = Rect::new(0.0, 0.0, w as f32, h as f32);
+                    assert!(covers(page, r, 1.0), "{template:?} {w}x{h}: {text} {r:?}");
+                    assert!(
+                        b.opacity > 0.6,
+                        "{template:?} not there at the end: {text} {}",
+                        b.opacity
+                    );
+                    assert!(b.spans.iter().all(|s| s.opacity > 0.9 && s.scale > 0.95));
+                    said += &text;
+                    said += " ";
+                }
+                let words: Vec<&str> = said.split_whitespace().collect();
+                for w in title.split(' ') {
+                    assert!(words.contains(&w), "{template:?} lost {w}: {said}");
+                }
+                assert!(said.contains("Capítulo 1") && said.contains("começar"));
+            }
+        }
+    }
+}
+
+#[test]
+fn cards_begin_empty_keep_moving_and_leave_before_a_plain_cut() {
+    for template in CARDS {
+        let card = Clip::card(
+            Card {
+                template,
+                title: "Um título bom".into(),
+                subtitle: "e um subtítulo".into(),
+                ..Card::default()
+            },
+            4 * SEC,
+        );
+        let ctx = demo_with(|p| p.clips = vec![card.clone(), Clip::take(IMPORTED, 0, 4 * SEC)]);
+        let seen = |t: Us| {
+            texts(&ctx.frame(t, 1920, 1080, true))
+                .iter()
+                .map(|b| {
+                    b.opacity
+                        * b.spans
+                            .iter()
+                            .filter(|s| !s.text.trim().is_empty())
+                            .map(|s| s.opacity)
+                            .sum::<f32>()
+                })
+                .sum::<f32>()
+        };
+        assert!(seen(0) < 0.05, "{template:?} {}", seen(0));
+        assert!(seen(3 * SEC) > 1.5);
+        assert!(seen(4 * SEC - 10 * MS) < 0.05, "{template:?} does not leave");
+        // Secondary movement: two moments of the reading time are not the same picture.
+        assert!(ctx.frame(3 * SEC, 1920, 1080, true) != ctx.frame(3 * SEC + 300 * MS, 1920, 1080, true));
+    }
+}
+
+#[test]
+fn card_text_reads_on_any_background() {
+    for color in [
+        Color::WHITE,
+        Color::hex(0xFFE680),
+        Color::BLACK,
+        Color::hex(0xFF5A36),
+    ] {
+        for template in [
+            CardTemplate::Rise,
+            CardTemplate::Sweep,
+            CardTemplate::Burst,
+            CardTemplate::Minimal,
+        ] {
+            let ctx = demo_with(|p| {
+                p.clips = vec![Clip::card(
+                    Card {
+                        template,
+                        title: "Legível".into(),
+                        background: Some(Background::Solid { color }),
+                        ..Card::default()
+                    },
+                    3 * SEC,
+                )]
+            });
+            let f = ctx.frame(2 * SEC, 1920, 1080, true);
+            let t = texts(&f)
+                .into_iter()
+                .find(|t| string(t).contains("Legível"))
+                .unwrap();
+            let (a, b) = (t.spans[0].color.luminance() + 0.05, color.luminance() + 0.05);
+            assert!(a.max(b) / a.min(b) >= 3.0, "{template:?} on {color:?}");
+        }
+    }
+}
+
+#[test]
+fn transitions_start_on_the_old_frame_and_end_on_the_new_one() {
+    use TransitionKind::*;
+    for kind in [Crossfade, DipToBlack, SlideLeft, SlideUp, ZoomThrough, Wipe] {
+        let ctx = demo_with(|p| {
+            p.clips = vec![
+                Clip::take(RECORDED, 0, 4 * SEC),
+                Clip {
+                    transition: Some(Transition { kind, duration: SEC }),
+                    ..Clip::take(IMPORTED, 0, 4 * SEC)
+                },
+            ];
+            p.overlays.clear();
+        });
+        let videos = |t: Us| ctx.frame(t, 1920, 1080, false).videos();
+        // Frozen on the last frame, whatever the instant.
+        let last = VideoRef {
+            path: SCREEN.into(),
+            t: 4 * SEC - 1,
+        };
+        for ms in [0, 200, 400] {
+            assert!(videos(4 * SEC + ms * MS).contains(&last), "{kind:?} at {ms}");
+        }
+        assert!(videos(4 * SEC + 800 * MS)
+            .iter()
+            .any(|v| v.path == "demo/importado.mp4"));
+        assert!(!videos(5 * SEC).iter().any(|v| v.path == SCREEN));
+        for i in 0..=60 {
+            numbers(&ctx.frame(4 * SEC + i * SEC / 60, 1920, 1080, true).layers);
+        }
+        // Without one, a plain cut; and the first clip of all has nothing before it.
+        let ctx = demo_with(|p| {
+            p.clips = vec![Clip {
+                transition: Some(Transition { kind, duration: SEC }),
+                ..Clip::take(RECORDED, 0, 4 * SEC)
+            }]
+        });
+        assert!(!ctx.frame(0, 1920, 1080, false).layers.is_empty());
+    }
+}
+
+// --------------------------------------------------------------------------------- hostile documents
+
+#[test]
+fn empty_and_broken_documents_still_give_a_picture() {
+    let empty = SceneContext::new(Arc::new(Project::default()), &TelemetryMap::new());
+    assert_eq!(
+        (empty.duration(), empty.frame(SEC, 1280, 720, true).layers.len()),
+        (0, 1)
+    );
+    let sizes = [(0, 0), (1, 1), (u32::MAX, 3), (16, 9000)];
+    let ctx = demo_with(|_| {});
+    for (w, h) in sizes {
+        for i in 0..40 {
+            numbers(&ctx.frame(i * ctx.duration() / 40, w, h, true).layers);
+        }
+    }
+    // Clips that point nowhere, no telemetry, files without a name.
+    let mut p = demo::project();
+    p.takes[0].screen.path.clear();
+    p.takes[1].camera = Some(MediaRef::default());
+    p.clips.push(Clip::take("nada", 0, SEC));
+    let ctx = SceneContext::new(Arc::new(p), &TelemetryMap::new());
+    for i in 0..60 {
+        numbers(&ctx.frame(i * ctx.duration() / 60, 1920, 1080, true).layers);
+    }
+}
+
+/// Paths of all the numbers of a JSON value.
+fn leaves(v: &serde_json::Value, at: String, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Number(_) => out.push(at),
+        serde_json::Value::Array(a) => a
+            .iter()
+            .enumerate()
+            .for_each(|(i, v)| leaves(v, format!("{at}/{i}"), out)),
+        serde_json::Value::Object(o) => o.iter().for_each(|(k, v)| leaves(v, format!("{at}/{k}"), out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn no_number_of_the_document_can_break_a_frame() {
+    let mut p = demo::project();
+    // The transcript belongs to the captions.
+    p.takes[0].transcript = None;
+    let doc = serde_json::to_value(&p).unwrap();
+    let mut paths = vec![];
+    leaves(&doc, String::new(), &mut paths);
+    assert!(paths.len() > 300, "{}", paths.len());
+    let bad = [
+        serde_json::json!(1e300),
+        serde_json::json!(-1e300),
+        serde_json::json!(0),
+        serde_json::json!(i64::MAX),
+        serde_json::json!(i64::MIN),
+        serde_json::json!(-1),
+    ];
+    let tele = demo::telemetry();
+    let mut tried = 0;
+    for (i, path) in paths.iter().enumerate() {
+        for k in 0..2 {
+            let mut d = doc.clone();
+            *d.pointer_mut(path).unwrap() = bad[(i + k * 3 + i / 6) % bad.len()].clone();
+            let Ok(p) = serde_json::from_value::<Project>(d) else {
+                continue;
+            };
+            let ctx = SceneContext::new(Arc::new(p), &tele);
+            for n in 0..6 {
+                numbers(
+                    &ctx.frame(ctx.duration() / 6 * n + 77 * MS, 1920, 1080, true)
+                        .layers,
+                );
+            }
+            tried += 1;
+        }
+    }
+    assert!(tried > 400, "{tried}");
+}
+
+#[test]
+fn numbers_that_json_cannot_hold_are_replaced() {
+    let nan = f32::NAN;
+    let ctx = demo_with(|p| {
+        p.canvas.padding = nan;
+        p.canvas.radius = f32::INFINITY;
+        p.canvas.background = Background::Mesh {
+            colors: vec![Color::rgba(nan, 2.0, -1.0, nan)],
+            speed: nan,
+        };
+        p.brand.primary = Color::rgba(nan, nan, nan, nan);
+        p.takes[0].crop = Rect::new(nan, 0.0, 0.0, -3.0);
+        p.zooms[0].scale = nan;
+        p.zooms[1].focus = ZoomFocus::Fixed {
+            at: Vec2::new(nan, nan),
+        };
+        p.camera.size = nan;
+        p.cursor.size = nan;
+        p.cursor.smoothing = nan;
+        p.captions.size = nan;
+        p.clips[1].speeds[0].speed = f64::NAN;
+        for o in &mut p.overlays {
+            o.opacity = nan;
+            if let OverlayKind::Motion { rect, scene } = &mut o.kind {
+                rect.w = nan;
+                for l in &mut scene.layers {
+                    l.position.iter_mut().for_each(|k| k.t = nan);
+                    l.scale.iter_mut().for_each(|k| k.v = nan);
+                }
+            }
+        }
+    });
+    for i in 0..200 {
+        numbers(&ctx.frame(i * ctx.duration() / 200, 1920, 1080, true).layers);
+    }
+}
+
+#[test]
+fn a_good_document_is_left_as_it_is() {
+    let p = Arc::new(demo::project());
+    let ctx = SceneContext::new(p.clone(), &demo::telemetry());
+    assert!(Arc::ptr_eq(&p, &ctx.project));
+    assert_eq!(demo::project(), *p, "the demonstration is always the same");
+}
+
+// ------------------------------------------------------------------------------------------- speed
+
+/// Half an hour with 200 cuts, 90 zooms, 600 clicks and telemetry at 60 Hz.
+fn long() -> (Project, TelemetryMap) {
+    let len = 1800 * SEC;
+    let mut p = demo::project();
+    p.takes[0].duration = len;
+    p.takes[0].transcript = None;
+    let mut clip = Clip::take(RECORDED, 0, len);
+    clip.cuts = (0..200)
+        .map(|i| Cut::new(i * 9 * SEC + 4 * SEC, i * 9 * SEC + 5 * SEC, CutReason::Silence))
+        .collect();
+    p.clips = vec![clip];
+    p.zooms = (0..90)
+        .map(|i| Zoom {
+            span: Span::take(RECORDED, i * 20 * SEC, i * 20 * SEC + 8 * SEC),
+            ..Zoom::default()
+        })
+        .collect();
+    let mut tele = (*demo::telemetry()[RECORDED]).clone();
+    let short = tele.clone();
+    let lap = 40 * SEC;
+    for n in 1..45 {
+        tele.cursor
+            .extend(short.cursor.iter().map(|c| crate::telemetry::CursorSample {
+                t: c.t + n * lap,
+                ..*c
+            }));
+        tele.clicks
+            .extend(short.clicks.iter().map(|c| crate::telemetry::Click {
+                t: c.t + n * lap,
+                up: c.up + n * lap,
+                ..*c
+            }));
+    }
+    (p, HashMap::from([(RECORDED.to_string(), Arc::new(tele))]))
+}
+
+#[test]
+fn building_and_drawing_are_fast() {
+    // Four times looser without optimisation, and the best of several runs: the machine may be busy.
+    let slack = if cfg!(debug_assertions) { 4 } else { 1 };
+    let best = |f: &mut dyn FnMut()| {
+        (0..7)
+            .map(|_| {
+                let t = Instant::now();
+                f();
+                t.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    for fit in [ScreenFit::Contain, ScreenFit::SmartCrop] {
+        let (mut p, tele) = long();
+        p.canvas.fit = fit;
+        p.canvas.aspect = Aspect::Vertical;
+        let p = Arc::new(p);
+        let took = best(&mut || {
+            SceneContext::new(p.clone(), &tele);
+        });
+        eprintln!("SceneContext::new, 30 min, {fit:?}: {took:?}");
+        assert!(took.as_millis() < 100 * slack, "{took:?}");
+        let mut ctx = SceneContext::new(p.clone(), &tele);
+        let word = |t: Us| CueWord {
+            text: "palavra".into(),
+            start: t,
+            end: t + 300 * MS,
+        };
+        ctx.set_cues(
+            (0..700)
+                .map(|i| Cue {
+                    start: i * 2 * SEC,
+                    end: i * 2 * SEC + 2 * SEC,
+                    words: (0..7).map(|k| word(i * 2 * SEC + k * 300 * MS)).collect(),
+                    lines: vec![0, 4],
+                })
+                .collect(),
+        );
+        let n = 300;
+        let took = best(&mut || {
+            for i in 0..n {
+                std::hint::black_box(ctx.frame(i * ctx.duration() / n, 1080, 1920, true));
+            }
+        }) / n as u32;
+        eprintln!("frame, 30 min, {fit:?}: {took:?}");
+        assert!(took.as_micros() < 100 * slack, "{took:?}");
+    }
+    let ctx = demo_with(|_| {});
+    let took = best(&mut || {
+        for i in 0..300 {
+            std::hint::black_box(ctx.frame(i * ctx.duration() / 300, 1920, 1080, true));
+        }
+    }) / 300;
+    eprintln!("frame, demonstration: {took:?}");
+    assert!(took.as_micros() < 100 * slack, "{took:?}");
+}
