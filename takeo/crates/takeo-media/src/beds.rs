@@ -17,10 +17,9 @@ pub const BEDS: [(&str, &str); 3] = [
 /// Loudness of every bed; `MusicTrack::volume` starts from here.
 pub const BED_LUFS: f32 = -16.0;
 
-type Made = HashMap<&'static str, Weak<Vec<f32>>>;
-
 /// One whole loop, interleaved stereo at 48 kHz. Takes about a second to make; kept while someone uses it.
 pub fn bed(path: &str) -> Option<Arc<Vec<f32>>> {
+    type Made = HashMap<&'static str, Weak<Vec<f32>>>;
     static MADE: OnceLock<Mutex<Made>> = OnceLock::new();
     let (name, _) = BEDS.iter().find(|b| b.0 == path)?;
     // Held while making it: two callers that want the same bed must not both do the work.
