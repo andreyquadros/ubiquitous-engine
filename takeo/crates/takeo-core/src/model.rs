@@ -155,6 +155,9 @@ pub struct Take {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    /// Size of the camera's picture in pixels; 0 when it is not known, and 16:9 is assumed.
+    pub camera_width: u32,
+    pub camera_height: u32,
     /// Path of the telemetry file (`telemetry::Telemetry` as JSON).
     pub telemetry: Option<String>,
     pub transcript: Option<Transcript>,
@@ -175,11 +178,22 @@ impl Default for Take {
             width: 1920,
             height: 1080,
             fps: 60,
+            camera_width: 0,
+            camera_height: 0,
             telemetry: None,
             transcript: None,
             translations: vec![],
             crop: Rect::UNIT,
         }
+    }
+}
+impl Take {
+    /// Width over height of the camera's picture.
+    pub fn camera_aspect(&self) -> f32 {
+        if self.camera_width == 0 || self.camera_height == 0 {
+            return 16.0 / 9.0;
+        }
+        (self.camera_width as f32 / self.camera_height as f32).clamp(0.2, 5.0)
     }
 }
 
