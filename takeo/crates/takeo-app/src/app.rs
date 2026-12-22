@@ -58,6 +58,8 @@ pub enum Go {
     Home,
     /// Opens the recorder; with a project, the new take is added to its end.
     Record(Option<ProjectDir>),
+    /// The settings, at the section of the assistant.
+    Settings,
     /// Opens a project folder or a video file.
     Open(PathBuf),
     /// A take has just been recorded: open it and, with `auto`, edit it by itself.

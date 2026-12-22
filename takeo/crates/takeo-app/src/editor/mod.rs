@@ -1,34 +1,739 @@
 //! The editor of one project: preview, timeline, inspector, assistant and export.
 
-use crate::app::{Go, Shell};
-use takeo_core::model::Project;
-use takeo_engine::ProjectDir;
+mod add;
+mod assistant;
+mod auto;
+mod desk;
+mod doc;
+mod engine;
+mod export;
+mod files;
+mod geometry;
+mod inspector;
+mod keys;
+mod kit;
+mod pen;
+mod preview;
+mod stage;
+#[cfg(test)]
+mod tests;
+mod text;
+mod timeline;
+mod transcript;
+mod work;
 
-pub struct Editor {}
+use crate::app::{Go, Shell};
+use crate::icons::regular as ic;
+use crate::theme::{semibold, Tokens};
+use crate::widgets::icon_button;
+use desk::{Ask, Desk, Sel, Side, Tab, Toast};
+use doc::{Doc, SaveState};
+use egui::{
+    vec2, Align, Align2, Color32, Frame, Key, Layout, Margin, Modifiers, Panel, RichText, Stroke, Ui,
+};
+use engine::{Engine, Native};
+use files::Dialogs;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::sync::Arc;
+use takeo_ai::AiConfig;
+use takeo_core::model::*;
+use takeo_core::ops::EditOp;
+use takeo_core::time::{Us, SEC};
+use takeo_engine::{AutoRequest, ProjectDir};
+use text::*;
+
+pub struct Editor {
+    desk: Desk,
+    engine: Arc<dyn Engine>,
+    dialogs: Dialogs,
+    preview: preview::Preview,
+    stage: stage::Stage,
+    timeline: timeline::Timeline,
+    transcript: transcript::TranscriptPanel,
+    assistant: assistant::Assistant,
+    auto: auto::Auto,
+    exporter: export::Exporter,
+    /// A window of the system that is open, and what for.
+    picking: Option<(Ask, Receiver<Option<PathBuf>>)>,
+    work: work::Work,
+    /// Version of the document the preview has.
+    shown: u64,
+    help: bool,
+    /// The panel on the left was never chosen by the person: it opens by itself where there is room.
+    side_free: bool,
+}
+
+/// The surface of a dialog.
+fn sheet() -> Frame {
+    Frame::new()
+        .fill(Tokens::BG1)
+        .stroke(Stroke::new(1.0, Tokens::BG4))
+        .corner_radius(14)
+        .inner_margin(24)
+        .shadow(egui::Shadow {
+            offset: [0, 18],
+            blur: 48,
+            spread: 0,
+            color: Color32::from_black_alpha(130),
+        })
+}
+
 impl Editor {
     /// With `auto`, starts the automatic edit at once and shows its progress.
     pub fn open(
-        _ctx: &egui::Context,
-        _shell: &Shell,
-        _dir: ProjectDir,
-        _project: Project,
-        _auto: bool,
+        ctx: &egui::Context,
+        shell: &Shell,
+        dir: ProjectDir,
+        project: Project,
+        auto: bool,
     ) -> anyhow::Result<Self> {
-        Ok(Self {})
+        let request = auto.then(|| shell.auto_request());
+        Ok(Self::open_with(
+            ctx,
+            &shell.gpu,
+            Arc::new(Native),
+            dir,
+            project,
+            request,
+        ))
     }
+    fn open_with(
+        ctx: &egui::Context,
+        gpu: &egui_wgpu::RenderState,
+        engine: Arc<dyn Engine>,
+        dir: ProjectDir,
+        project: Project,
+        auto: Option<AutoRequest>,
+    ) -> Self {
+        let doc = Doc::new(engine.clone(), dir.clone(), project);
+        let preview = preview::Preview::new(gpu, ctx.clone(), engine.clone(), dir, doc.p().clone());
+        let mut e = Self {
+            exporter: export::Exporter::new(doc.p().export.clone()),
+            shown: doc.rev(),
+            desk: Desk::new(doc),
+            engine,
+            dialogs: Dialogs::default(),
+            preview,
+            stage: Default::default(),
+            timeline: Default::default(),
+            transcript: Default::default(),
+            assistant: Default::default(),
+            auto: Default::default(),
+            picking: None,
+            work: Default::default(),
+            help: false,
+            side_free: true,
+        };
+        if let Some(r) = auto {
+            e.auto.start(ctx, &mut e.desk, &e.engine, r);
+        }
+        e
+    }
+
     /// Channels and state machines; also runs while the window is hidden.
-    pub fn logic(&mut self, _ctx: &egui::Context, _shell: &mut Shell) {}
-    pub fn ui(&mut self, _ui: &mut egui::Ui, _frame: &mut eframe::Frame, _shell: &mut Shell) -> Option<Go> {
-        None
+    pub fn logic(&mut self, ctx: &egui::Context, _shell: &mut Shell) {
+        let d = &mut self.desk;
+        d.doc.autosave(ctx);
+        self.auto.poll(d);
+        self.assistant.poll(d);
+        self.exporter.poll(ctx, d, &self.engine);
+        self.work.poll(d);
+        if let Some((what, rx)) = &self.picking {
+            match rx.try_recv() {
+                Ok(file) => {
+                    let what = what.clone();
+                    self.picking = None;
+                    if let Some(f) = file {
+                        self.work.import(ctx, d, &self.engine, what, f);
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.picking = None,
+                Err(_) => {}
+            }
+        }
+        self.sync();
+    }
+    /// Hands the current version of the document to the preview.
+    fn sync(&mut self) {
+        if self.shown != self.desk.doc.rev() {
+            self.shown = self.desk.doc.rev();
+            self.preview.set_project(self.desk.doc.p().clone());
+            let end = self.desk.doc.duration();
+            if self.desk.playhead >= end {
+                self.desk.go(end);
+            }
+        }
+    }
+
+    pub fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, shell: &mut Shell) -> Option<Go> {
+        let now = self.preview.poll();
+        if self.desk.playhead != now.position {
+            self.desk.playhead = now.position.min(self.desk.doc.duration());
+        }
+        self.desk.playing = now.playing;
+        self.keys(ui);
+
+        let ai = shell.ai();
+        let mut go = None;
+        if self.stage.theater {
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                ui.painter().rect_filled(ui.max_rect(), 0, Color32::BLACK);
+                self.stage.ui(ui, &mut self.desk, &mut self.preview, &now);
+            });
+        } else {
+            self.panels(ui, &now, ai.clone(), &mut go);
+        }
+
+        let ctx = ui.ctx().clone();
+        if let Some(note) = self
+            .auto
+            .ui(&ctx, &mut self.desk, &mut shell.settings.auto, ai.is_some())
+        {
+            if let Err(e) = (self.dialogs.remember)(&shell.settings) {
+                tracing::warn!("settings: {e:#}");
+            }
+            let mut req = shell.auto_request();
+            if let Some((_, o)) = &mut req.ai {
+                o.instructions = note;
+            }
+            self.auto.start(&ctx, &mut self.desk, &self.engine, req);
+        }
+        self.exporter.ui(&ctx, &mut self.desk, frame, &self.dialogs);
+        if self.help && keys::sheet(&ctx) {
+            self.help = false;
+        }
+        self.toast(ui);
+        self.drop_files(&ctx);
+        if let Some(a) = self.desk.ask.take() {
+            self.attend(&ctx, frame, a, ai, &mut go);
+        }
+        if let Some(e) = self.desk.doc.error.take() {
+            self.desk.complain(e);
+        }
+
+        // A gesture is one undo step, and it ends when the button comes up.
+        if ui.input(|i| !i.pointer.any_down()) && !ctx.egui_wants_keyboard_input() {
+            self.desk.doc.seal();
+        }
+        self.sync();
+        if let Some(t) = self.desk.seek.take() {
+            self.timeline.show_time(t);
+            self.preview.seek(t);
+        }
+        if let Some(on) = self.desk.play.take() {
+            self.preview.set_playing(on);
+        }
+        self.desk.doc.autosave(&ctx);
+        go
+    }
+
+    fn panels(&mut self, ui: &mut Ui, now: &preview::Now, ai: Option<AiConfig>, go: &mut Option<Go>) {
+        let size = ui.available_size();
+        Panel::top(egui::Id::unique("bar"))
+            .exact_size(52.0)
+            .resizable(false)
+            .frame(
+                Frame::new()
+                    .fill(Tokens::BG1)
+                    .inner_margin(Margin::symmetric(12, 0)),
+            )
+            .show(ui, |ui| self.bar(ui, go));
+        Panel::bottom(egui::Id::unique("timeline"))
+            .resizable(true)
+            .default_size((size.y * 0.34).clamp(190.0, 330.0))
+            .size_range(170.0..=(size.y * 0.55).max(200.0))
+            .frame(Frame::new().fill(Tokens::BG1))
+            .show(ui, |ui| self.timeline.ui(ui, &mut self.desk, &self.engine));
+        Panel::right(egui::Id::unique("inspector"))
+            .resizable(false)
+            .exact_size(inspector::WIDTH)
+            .frame(Frame::new().fill(Tokens::BG1))
+            .show(ui, |ui| inspector::show(ui, &mut self.desk, ai.is_some()));
+        if self.side_free {
+            let roomy = size.x >= 1240.0;
+            self.desk.side = (roomy && !self.desk.p().clips.is_empty()).then_some(Side::Transcript);
+        }
+        if let Some(side) = self.desk.side {
+            Panel::left(egui::Id::unique("side"))
+                .resizable(true)
+                .default_size(if size.x < 1240.0 { 240.0 } else { 300.0 })
+                .size_range(230.0..=420.0)
+                .frame(Frame::new().fill(Tokens::BG1).inner_margin(Margin {
+                    left: 14,
+                    right: 8,
+                    top: 8,
+                    bottom: 8,
+                }))
+                .show(ui, |ui| self.side(ui, side, ai));
+        }
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            ui.painter().rect_filled(ui.max_rect(), 0, Tokens::BG0);
+            self.stage.ui(ui, &mut self.desk, &mut self.preview, now);
+        });
+    }
+
+    fn side(&mut self, ui: &mut Ui, side: Side, ai: Option<AiConfig>) {
+        ui.horizontal(|ui| {
+            ui.set_min_height(34.0);
+            let mut s = side;
+            let w = ui.available_width() - 36.0;
+            ui.scope(|ui| {
+                ui.set_max_width(w);
+                if kit::segments(
+                    ui,
+                    t(K::SidePanel),
+                    &mut s,
+                    &[
+                        (Side::Transcript, t(K::TranscriptTab)),
+                        (Side::Assistant, t(K::AssistantTab)),
+                    ],
+                ) {
+                    self.desk.side = Some(s);
+                    self.side_free = false;
+                }
+            });
+            if icon_button(ui, ic::X, t(K::ClosePanel)).clicked() {
+                self.desk.side = None;
+                self.side_free = false;
+            }
+        });
+        ui.add_space(6.0);
+        match side {
+            Side::Transcript => self.transcript.ui(ui, &mut self.desk),
+            Side::Assistant => self.assistant.ui(ui, &mut self.desk, &self.engine, ai),
+        }
+    }
+
+    // ------------------------------------------------------------------------------------- top bar
+
+    fn bar(&mut self, ui: &mut Ui, go: &mut Option<Go>) {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let full = ui.available_width();
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let text = RichText::new(format!("{}  {}", ic::EXPORT, t(K::Export)))
+                .font(semibold(13.5))
+                .color(Tokens::ON_ACCENT);
+            let b = egui::Button::new(text)
+                .fill(Tokens::ACCENT)
+                .stroke(Stroke::NONE)
+                .min_size(vec2(108.0, 34.0));
+            let ready = self.desk.doc.duration() > 0;
+            if let Some(p) = self.exporter.progress() {
+                if export::chip(ui, &p) {
+                    self.exporter.shown = true;
+                }
+            } else if ui
+                .add_enabled(ready, b)
+                .on_hover_text(format!("{} E", keys::command()))
+                .clicked()
+            {
+                self.exporter.open(&mut self.desk);
+            }
+            ui.add_space(6.0);
+            let text = format!("{}  {}", ic::MAGIC_WAND, t(K::AutoEdit));
+            let wand = egui::Button::new(RichText::new(text).font(semibold(13.0)))
+                .fill(Tokens::BG3)
+                .min_size(vec2(0.0, 34.0));
+            if ui.add_enabled(ready, wand).clicked() {
+                self.desk.ask = Some(Ask::AutoEdit);
+            }
+            ui.add_space(6.0);
+            if icon_button(ui, ic::KEYBOARD, t(K::Shortcuts)).clicked() {
+                self.help = true;
+            }
+            let on = self.desk.side == Some(Side::Assistant);
+            if kit::icon_toggle(ui, ic::CHAT_CIRCLE_DOTS, t(K::AssistantTab), on).clicked() {
+                self.desk.side = (!on).then_some(Side::Assistant);
+                self.side_free = false;
+            }
+            let on = self.desk.side == Some(Side::Transcript);
+            if kit::icon_toggle(ui, ic::ARTICLE, t(K::TranscriptTab), on).clicked() {
+                self.desk.side = (!on).then_some(Side::Transcript);
+                self.side_free = false;
+            }
+            self.work.chip(ui);
+
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                if icon_button(ui, ic::CARET_LEFT, t(K::Projects)).clicked() {
+                    *go = Some(Go::Home);
+                }
+                self.name(ui, full);
+                self.saved(ui);
+                ui.add_space(8.0);
+                let undo = self.desk.doc.can_undo();
+                let redo = self.desk.doc.can_redo();
+                let b = |ui: &mut Ui, on, icon, k| {
+                    ui.add_enabled_ui(on, |ui| icon_button(ui, icon, t(k)))
+                        .inner
+                        .clicked()
+                };
+                if b(ui, undo, ic::ARROW_U_UP_LEFT, K::Undo) {
+                    self.desk.undo();
+                }
+                if b(ui, redo, ic::ARROW_U_UP_RIGHT, K::Redo) {
+                    self.desk.redo();
+                }
+            });
+        });
+    }
+    /// The name looks like a title and is a field.
+    fn name(&mut self, ui: &mut Ui, full: f32) {
+        let id = egui::Id::unique("project-name");
+        let kept: Option<String> = ui
+            .memory(|m| m.has_focus(id))
+            .then(|| ui.data(|d| d.get_temp(id)))
+            .flatten();
+        let mut s = kept.unwrap_or_else(|| self.desk.p().name.clone());
+        let g = ui
+            .painter()
+            .layout_no_wrap(s.clone(), semibold(14.0), Tokens::TEXT);
+        let most = (full - 760.0).clamp(90.0, 340.0);
+        let editing = ui.memory(|m| m.has_focus(id));
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut s)
+                .id(id)
+                .font(semibold(14.0))
+                .desired_width((g.size().x + 6.0).clamp(60.0, most))
+                .margin(Margin::symmetric(8, 6))
+                .frame(if editing {
+                    Frame::new().fill(Tokens::BG2).corner_radius(7)
+                } else {
+                    Frame::NONE
+                }),
+        );
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, t(K::ProjectName)));
+        if r.has_focus() {
+            ui.data_mut(|d| d.insert_temp(id, s.clone()));
+        }
+        if r.lost_focus() {
+            ui.data_mut(|d| d.remove::<String>(id));
+            let s = s.trim();
+            let escaped = ui.input(|i| i.key_pressed(Key::Escape));
+            if !escaped && !s.is_empty() && s != self.desk.p().name {
+                self.desk.doc.op(EditOp::Rename { name: s.into() });
+            }
+        }
+        r.on_hover_text(t(K::RenameHint));
+    }
+    /// Quiet when all is well, plain when it is not.
+    fn saved(&mut self, ui: &mut Ui) {
+        let small = |s: &str, c| RichText::new(s.to_owned()).size(12.0).color(c);
+        match self.desk.doc.state() {
+            SaveState::Saved => {
+                ui.label(small(ic::CHECK, Tokens::TEXT3))
+                    .on_hover_text(t(K::Saved));
+            }
+            SaveState::Pending | SaveState::Saving => {
+                ui.label(small(t(K::Saving), Tokens::TEXT3));
+            }
+            SaveState::Failed(e) => {
+                let text = format!("{}  {}", ic::WARNING_CIRCLE, t(K::NotSaved));
+                let b = egui::Button::new(small(&text, Tokens::WARN)).frame_when_inactive(false);
+                if ui.add(b).on_hover_text(e).clicked() {
+                    // Tries again now, and the toast says why if it fails.
+                    if let Err(e) = self.desk.doc.save() {
+                        self.desk.complain(e.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------- toasts, drops, requests
+
+    fn toast(&mut self, ui: &Ui) {
+        let Some(k) = &self.desk.toast else { return };
+        let left = Toast::TIME.saturating_sub(k.since.elapsed());
+        if left.is_zero() {
+            self.desk.toast = None;
+            return;
+        }
+        ui.ctx().request_repaint_after(left);
+        let (text, bad, undo) = (k.text.clone(), k.bad, k.undo);
+        let bottom = ui.ctx().content_rect().bottom();
+        let y = (bottom * 0.62).max(bottom - 400.0);
+        let (mut close, mut back) = (false, false);
+        egui::Area::new(egui::Id::unique("toast"))
+            .order(egui::Order::Tooltip)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(egui::pos2(ui.ctx().content_rect().center().x, y))
+            .show(ui.ctx(), |ui| {
+                sheet().inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if bad {
+                            ui.label(RichText::new(ic::WARNING_CIRCLE).size(16.0).color(Tokens::WARN));
+                        }
+                        ui.scope(|ui| {
+                            ui.set_max_width(460.0);
+                            ui.add(
+                                egui::Label::new(RichText::new(&text).color(Tokens::TEXT)).wrap_mode(
+                                    if text.chars().count() > 70 {
+                                        egui::TextWrapMode::Wrap
+                                    } else {
+                                        egui::TextWrapMode::Extend
+                                    },
+                                ),
+                            );
+                        });
+                        if undo {
+                            back = ui.button(t(K::Undo)).clicked();
+                        }
+                        if bad {
+                            close = icon_button(ui, ic::X, t(K::Close)).clicked();
+                        }
+                    });
+                });
+            });
+        if back {
+            self.desk.undo();
+        }
+        if close {
+            self.desk.toast = None;
+        }
+    }
+
+    fn drop_files(&mut self, ctx: &egui::Context) {
+        let (over, dropped) = ctx.input(|i| {
+            (
+                !i.raw.hovered_files.is_empty(),
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .map(|f| f.path().to_path_buf())
+                    .collect::<Vec<_>>(),
+            )
+        });
+        if over {
+            let r = ctx.content_rect();
+            let p = ctx.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("drop"),
+            ));
+            p.rect_filled(r, 0, Tokens::BG0.gamma_multiply(0.82));
+            p.rect_stroke(
+                r.shrink(18.0),
+                16,
+                Stroke::new(2.0, Tokens::FOCUS),
+                egui::StrokeKind::Inside,
+            );
+            p.text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                t(K::DropHere),
+                crate::theme::display(20.0),
+                Tokens::TEXT,
+            );
+        }
+        if !dropped.is_empty() {
+            self.bring(ctx, dropped);
+        }
     }
     /// Files dropped on the window or chosen in the shell's menu.
-    pub fn import(&mut self, _files: Vec<std::path::PathBuf>) {}
+    pub fn import(&mut self, files: Vec<PathBuf>) {
+        self.work.later.extend(files);
+    }
+    fn bring(&mut self, ctx: &egui::Context, files: Vec<PathBuf>) {
+        for f in files {
+            let what = if files::has(&f, files::IMAGES) {
+                Ask::PickImage
+            } else if files::has(&f, files::SOUNDS) {
+                Ask::PickMusic
+            } else if files::has(&f, files::VIDEOS) {
+                Ask::PickVideo
+            } else {
+                let name = f
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.desk.complain(tf(K::UnknownFile, &[("name", &name)]));
+                continue;
+            };
+            self.work.import(ctx, &mut self.desk, &self.engine, what, f);
+        }
+    }
+
+    fn attend(
+        &mut self,
+        ctx: &egui::Context,
+        frame: &eframe::Frame,
+        ask: Ask,
+        ai: Option<AiConfig>,
+        go: &mut Option<Go>,
+    ) {
+        let d = &mut self.desk;
+        match ask {
+            Ask::PickBackground | Ask::PickImage | Ask::PickLogo | Ask::ReplaceImage(_) => {
+                self.pick(ctx, frame, ask, K::Images, files::IMAGES)
+            }
+            Ask::PickMusic => self.pick(ctx, frame, ask, K::Sounds, files::SOUNDS),
+            Ask::PickVideo => self.pick(ctx, frame, ask, K::Videos, files::VIDEOS),
+            Ask::Record => *go = Some(Go::Record(Some(d.doc.dir.clone()))),
+            Ask::OpenSettings => *go = Some(Go::Settings),
+            Ask::AutoEdit => self.auto.ask(),
+            Ask::AutoZoom(scale) => self.work.zooms(ctx, d, &self.engine, scale),
+            Ask::Pen => {
+                self.stage.pen = match self.stage.pen {
+                    Some(_) => None,
+                    None => {
+                        d.play = Some(false);
+                        d.sel = Sel::None;
+                        d.range = None;
+                        Some(pen::Pen::new(d))
+                    }
+                };
+                d.drawing = self.stage.pen.is_some();
+            }
+            Ask::Translate(_) | Ask::Metadata | Ask::Motion(_) => match ai {
+                Some(cfg) => self.work.ask(ctx, d, &self.engine, cfg, ask),
+                // The key was removed meanwhile.
+                None => d.complain(t(K::AssistantOff)),
+            },
+        }
+    }
+    fn pick(&mut self, ctx: &egui::Context, frame: &eframe::Frame, ask: Ask, name: K, ext: &[&str]) {
+        if self.picking.is_none() {
+            self.picking = Some((ask, (self.dialogs.open)(frame, ctx, t(name), ext)));
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------- keyboard
+
+    fn keys(&mut self, ui: &Ui) {
+        if ui.memory(|m| m.top_modal_layer().is_some()) {
+            return;
+        }
+        let later = std::mem::take(&mut self.work.later);
+        if !later.is_empty() {
+            self.bring(ui.ctx(), later);
+        }
+        let d = &mut self.desk;
+        let (none, cmd, shift) = (Modifiers::NONE, Modifiers::COMMAND, Modifiers::SHIFT);
+        let typing = !kit::keys_free(ui);
+        let hit = |m, k| ui.input_mut(|i| i.consume_key(m, k));
+        if hit(cmd, Key::E) && d.doc.duration() > 0 {
+            self.exporter.open(d);
+        }
+        if hit(cmd, Key::S) {
+            match d.doc.save() {
+                Ok(()) => d.say(t(K::Saved), false),
+                Err(e) => d.complain(e.to_string()),
+            }
+        }
+        if typing || d.drawing {
+            return;
+        }
+        if hit(cmd | shift, Key::Z) || hit(cmd, Key::Y) {
+            d.redo();
+        }
+        if hit(cmd, Key::Z) {
+            d.undo();
+        }
+        // A button that has the focus is pressed with the space bar.
+        let free = ui.memory(|m| m.focused().is_none());
+        if free && hit(none, Key::Space) {
+            stage::toggle(d);
+        }
+        if hit(none, Key::K) {
+            d.play = Some(false);
+        }
+        if hit(none, Key::L) {
+            if d.playing {
+                d.go(d.playhead + 5 * SEC);
+            } else {
+                stage::toggle(d);
+            }
+        }
+        if hit(none, Key::J) {
+            d.go(d.playhead - 5 * SEC);
+        }
+        let frame: Us = SEC / 30;
+        let grid = |t: Us, n: Us| (t + frame / 2) / frame * frame + n * frame;
+        // With words chosen, Shift + arrows belong to the transcript.
+        for (key, by) in [(Key::ArrowLeft, -1), (Key::ArrowRight, 1)] {
+            if free && ui.input(|i| i.modifiers.is_none()) && hit(none, key) {
+                d.go(grid(d.playhead, by));
+            }
+            if free
+                && !self.transcript.has_choice()
+                && ui.input(|i| i.modifiers.shift_only())
+                && hit(shift, key)
+            {
+                d.go(d.playhead + by * SEC);
+            }
+        }
+        if hit(none, Key::Home) {
+            d.go(0);
+        }
+        if hit(none, Key::End) {
+            d.go(d.doc.duration());
+        }
+        if ui.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Text(s) if s == "?"))
+        }) {
+            self.help = true;
+        }
+        if self.stage.theater {
+            if hit(none, Key::Escape) || hit(none, Key::Tab) {
+                self.stage.theater = false;
+            }
+            return;
+        }
+        if free && hit(none, Key::Tab) {
+            self.stage.theater = true;
+        }
+        if d.p().clips.is_empty() {
+            return;
+        }
+        if hit(none, Key::S) {
+            d.split();
+        }
+        let chosen = d.range.is_some() || d.sel != Sel::None;
+        if chosen && (hit(none, Key::Delete) || hit(none, Key::Backspace)) {
+            match d.sel.clone() {
+                // What is hidden cannot be deleted again: the key brings it back.
+                Sel::Cut { take, range } if d.range.is_none() => d.restore(&take, range),
+                _ => d.delete(),
+            }
+        }
+        if chosen && hit(none, Key::Escape) {
+            d.select(Sel::None);
+        }
+        for (key, f) in [
+            (Key::Z, Desk::add_zoom as fn(&mut Desk)),
+            (Key::F, Desk::add_full),
+            (Key::M, Desk::add_chapter),
+            (Key::T, |d| add::Thing::Text.add(d)),
+            (Key::B, add::board),
+            (Key::P, |d| d.ask = Some(Ask::Pen)),
+        ] {
+            if hit(none, key) {
+                f(d);
+                match d.sel {
+                    Sel::Zoom(_) | Sel::Full(_) => d.tab = Tab::Zoom,
+                    Sel::Overlay(_) => d.tab = Tab::Elements,
+                    Sel::Chapter(_) => d.tab = Tab::Publish,
+                    _ => {}
+                }
+            }
+        }
+        self.timeline.keys(ui, &mut self.desk);
+    }
+
     /// Saves what is pending. Called before leaving the project and before the program ends.
     pub fn save(&mut self) -> anyhow::Result<()> {
-        Ok(())
+        self.desk.doc.save()
     }
     /// Something that would be lost by closing now (an export running), ready to show.
     pub fn busy(&self) -> Option<String> {
+        if self.exporter.progress().is_some() {
+            return Some(t(K::BusyExport).into());
+        }
+        if self.auto.running() {
+            return Some(t(K::BusyAuto).into());
+        }
         None
     }
 }
