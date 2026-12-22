@@ -426,6 +426,16 @@ fn removing_words_one_by_one_equals_removing_them_together() {
 }
 
 #[test]
+fn no_scrap_is_left_between_two_removed_words() {
+    // 70 ms between the words: air next to a word already gone would leave 70 ms of picture and breath.
+    let mut p = project();
+    p.takes[0].transcript = words(&[("um", 1000, 1300), ("dois", 1410, 1700), ("três", 1770, 2100)]);
+    ok(&mut p, cut_words(&[1]));
+    ok(&mut p, cut_words(&[2]));
+    assert_eq!(seen(&p, "a"), vec![(0, 1370), (2250, 20_000)]);
+}
+
+#[test]
 fn words_reach_every_clip_that_shows_them() {
     let mut p = project();
     ok(&mut p, EditOp::Split { at: 4 * SEC });
