@@ -16,7 +16,7 @@ use std::sync::atomic::AtomicUsize;
 use takeo_core::autoedit::LevelTrack;
 use takeo_core::model::{MediaRef, Project, Take};
 use takeo_core::telemetry::Telemetry;
-use takeo_core::time::{merge_ranges, TimeRange, MS, SEC};
+use takeo_core::time::{merge_ranges, TimeRange, MS};
 use takeo_core::timeline::TimelineMap;
 
 // ------------------------------------------------------------------------------------------------ pool
@@ -989,6 +989,7 @@ mod tests {
     use std::f32::consts::TAU;
     use takeo_core::model::{Card, Clip, Cut, CutReason, MusicTrack, Origin, Span, SpeedSpan};
     use takeo_core::telemetry::{Button, Click};
+    use takeo_core::time::SEC;
 
     const GO: AtomicBool = AtomicBool::new(false);
     struct Lab {
