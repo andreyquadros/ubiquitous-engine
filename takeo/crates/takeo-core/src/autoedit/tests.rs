@@ -1129,3 +1129,101 @@ fn one_hour_is_quick() {
     assert!(r.silences_cut > 100 && r.zooms > 50 && cues.len() > 500);
     assert!(edit.as_secs() < 20 && clock.elapsed().as_secs() < 20);
 }
+
+#[test]
+fn a_slide_show_takes_the_whole_canvas_and_drawings_become_elements() {
+    use crate::ink::{BoardSpan, BoardStyle, InkPoint, InkStroke};
+    use crate::telemetry::FullscreenChange;
+    let change = |t: f64, on| FullscreenChange { t: secs(t), on };
+    let stroke = |a: f64, b: f64| InkStroke {
+        points: [(a, 0.1), (b, 0.9)]
+            .map(|(t, x)| InkPoint {
+                t: secs(t),
+                x,
+                y: 0.5,
+            })
+            .to_vec(),
+        ..Default::default()
+    };
+    let tel = Telemetry {
+        fullscreen: vec![
+            change(5.0, true),
+            change(20.0, false),
+            change(21.0, true), // back at once: one moment
+            change(30.0, false),
+            change(40.0, true),
+            change(41.0, false), // passing by
+            change(55.0, true),  // until the end
+        ],
+        ink: vec![stroke(10.0, 12.0), stroke(46.0, 47.0)],
+        boards: vec![BoardSpan {
+            start: secs(45.0),
+            end: secs(50.0),
+            style: BoardStyle::White,
+        }],
+        ..hand(vec![click(3.0, 0.5, 0.5)])
+    };
+    let a = with(Some(tel), None);
+    let mut p = project("", vec![], 60.0);
+    auto_edit(&mut p, &a, &only_cuts());
+    let full: Vec<_> = p.full_spans.iter().map(|f| (f.span.start, f.span.end)).collect();
+    assert_eq!(full, [(secs(5.0), secs(30.0)), (secs(55.0), secs(60.0))]);
+    assert_eq!(p.overlays.len(), 3);
+    assert!(
+        crate::ops::validate(&p).is_empty(),
+        "{:?}",
+        crate::ops::validate(&p)
+    );
+
+    let again = p.clone();
+    auto_edit(&mut p, &a, &only_cuts());
+    assert_eq!(p, again);
+
+    // What the person changed is theirs: neither replaced nor doubled.
+    let mut mine = p
+        .overlays
+        .iter()
+        .find(|o| matches!(o.kind, OverlayKind::Ink { .. }))
+        .unwrap()
+        .clone();
+    mine.opacity = 0.5;
+    let mut p2 = p.clone();
+    let overlay = Box::new(mine.clone());
+    crate::ops::apply(&mut p2, &crate::ops::EditOp::PutOverlay { overlay }).unwrap();
+    auto_edit(&mut p2, &a, &only_cuts());
+    assert_eq!(p2.overlays.len(), 3);
+    assert_eq!(
+        p2.overlays
+            .iter()
+            .filter(|o| o.id == mine.id && o.opacity == 0.5)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_drawing_made_in_silence_is_not_cut() {
+    use crate::ink::{InkPoint, InkStroke};
+    let mut words = say("vou desenhar aqui o caminho que o pedido faz", 1.0);
+    words.extend(say("e agora continuamos daqui com a segunda parte da aula", 10.0));
+    let mut tel = hand(vec![]);
+    let ranges = |tel: &Telemetry| {
+        let mut p = project("pt", words.clone(), 14.0);
+        auto_edit(&mut p, &with(Some(tel.clone()), None), &only_cuts());
+        p.clips[0].cuts.iter().map(|c| c.range).collect::<Vec<_>>()
+    };
+    let during = TimeRange::new(secs(5.0), secs(9.0));
+    assert!(ranges(&tel).iter().any(|r| r.intersect(&during).is_some()));
+    tel.ink = vec![InkStroke {
+        points: (0..40)
+            .map(|i| InkPoint {
+                t: secs(5.0 + i as f64 * 0.1),
+                x: i as f32 / 40.0,
+                y: 0.5,
+            })
+            .collect(),
+        ..Default::default()
+    }];
+    let cuts = ranges(&tel);
+    assert!(cuts.iter().all(|r| r.intersect(&during).is_none()), "{cuts:?}");
+}

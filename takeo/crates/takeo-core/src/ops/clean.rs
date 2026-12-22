@@ -3,6 +3,7 @@
 
 use super::OpError;
 use crate::geom::{Color, Rect, Vec2};
+use crate::ink::InkStroke;
 use crate::model::*;
 use crate::motion::{Key, MotionLayer, MotionScene, MotionShape};
 use crate::time::{Us, MS, SEC};
@@ -32,6 +33,9 @@ pub const MAX_CARD: Us = 300 * SEC;
 pub const MAX_VOLUME: f32 = 4.0;
 
 const MAX_POINTS: usize = 256;
+const MAX_STROKES: usize = 5_000;
+/// Over all the strokes of a drawing; a hand drawing without a pause takes half an hour to get there.
+const MAX_INK_POINTS: usize = 200_000;
 const MAX_TAGS: usize = 50;
 const MAX_FADE: Us = 60 * SEC;
 /// Smallest side of an element, so that it can still be seen and grabbed.
@@ -377,6 +381,37 @@ impl Cleaner {
         }
         Ok(())
     }
+    pub fn full_span(&mut self, s: &mut FullSpan) -> R {
+        self.span(&mut s.span)
+    }
+    fn ink(&mut self, strokes: &mut Vec<InkStroke>) -> R {
+        self.limit(strokes, MAX_STROKES, "traços")?;
+        let mut left = MAX_INK_POINTS;
+        for s in strokes.iter_mut() {
+            self.color(&mut s.color)?;
+            self.num32(&mut s.width, 0.0005, 0.2, 0.006, "espessura")?;
+            self.limit(&mut s.points, left, "pontos do desenho")?;
+            left -= s.points.len();
+            for p in &mut s.points {
+                self.num32(&mut p.x, -1.0, 2.0, 0.5, "posição")?;
+                self.num32(&mut p.y, -1.0, 2.0, 0.5, "posição")?;
+                self.int(&mut p.t, 0, MAX_TIME, "tempo do desenho");
+            }
+            if let Some(e) = &mut s.erased {
+                self.int(e, 0, MAX_TIME, "tempo do desenho");
+            }
+            self.sort_by_time(&mut s.points, |p| (p.t, 0), "pontos do desenho");
+        }
+        let n = strokes.len();
+        strokes.retain(|s| !s.points.is_empty());
+        if strokes.is_empty() {
+            return Err(invalid("desenho vazio"));
+        }
+        if strokes.len() != n {
+            self.note("traços vazios");
+        }
+        Ok(())
+    }
     pub fn camera_span(&mut self, c: &mut CameraSpan) -> R {
         self.span(&mut c.span)?;
         self.layout(&mut c.layout)
@@ -454,6 +489,8 @@ impl Cleaner {
                 self.vec2(at, 0.0, 1.0, 0.5, "posição")
             }
             OverlayKind::ProgressBar { color, .. } => self.color_opt(color),
+            OverlayKind::Board { .. } => Ok(()),
+            OverlayKind::Ink { strokes } => self.ink(strokes),
             OverlayKind::Motion { rect, scene } => {
                 self.boxed(rect)?;
                 self.scene(scene)

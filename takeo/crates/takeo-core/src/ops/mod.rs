@@ -103,6 +103,9 @@ pub enum EditOp {
     PutCameraSpan {
         span: CameraSpan,
     },
+    PutFullSpan {
+        span: FullSpan,
+    },
     PutMusic {
         track: MusicTrack,
     },
@@ -249,6 +252,7 @@ fn apply_by(p: &mut Project, op: &EditOp, by: Origin) -> Result<(), OpError> {
         EditOp::PutZoom { zoom } => put(p, &mut c, zoom, by)?,
         EditOp::PutOverlay { overlay } => put(p, &mut c, &**overlay, by)?,
         EditOp::PutCameraSpan { span } => put(p, &mut c, span, by)?,
+        EditOp::PutFullSpan { span } => put(p, &mut c, span, by)?,
         EditOp::PutMusic { track } => put(p, &mut c, track, by)?,
         EditOp::PutChapter { chapter } => put(p, &mut c, chapter, by)?,
         EditOp::Remove { id } => {
@@ -260,6 +264,7 @@ fn apply_by(p: &mut Project, op: &EditOp, by: Origin) -> Result<(), OpError> {
             let removed = take_out::<Zoom>(p, id)
                 || take_out::<Overlay>(p, id)
                 || take_out::<CameraSpan>(p, id)
+                || take_out::<FullSpan>(p, id)
                 || take_out::<MusicTrack>(p, id)
                 || take_out::<Chapter>(p, id);
             if !removed {
@@ -397,6 +402,16 @@ element!(
     "camera",
     "trecho da câmera",
     "trechos da câmera"
+);
+element!(
+    FullSpan,
+    full_spans,
+    span,
+    full_span,
+    MAX_CAMERA_SPANS,
+    "full",
+    "trecho em tela cheia",
+    "trechos em tela cheia"
 );
 element!(MusicTrack, music, span, music, MAX_MUSIC, "music", "música", "músicas");
 element!(

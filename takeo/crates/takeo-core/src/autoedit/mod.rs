@@ -40,6 +40,8 @@ pub struct AutoEditOptions {
     pub opening_card: bool,
     pub closing_card: bool,
     pub camera_layouts: bool,
+    /// The recording takes the whole canvas while a slide show or a player covered the display.
+    pub full_screen: bool,
     pub music: bool,
 }
 impl Default for AutoEditOptions {
@@ -57,6 +59,7 @@ impl Default for AutoEditOptions {
             opening_card: true,
             closing_card: false,
             camera_layouts: true,
+            full_screen: true,
             music: false,
         }
     }
@@ -146,6 +149,10 @@ pub fn auto_edit(
     report.zooms = zooms.len();
 
     replace_auto(&mut project.camera_spans, layouts, |s| (&mut s.id, s.origin));
+    let full = full_spans(project, analyses, opts);
+    replace_auto(&mut project.full_spans, full, |s| (&mut s.id, s.origin));
+    let drawn = drawings(project, analyses);
+    replace_auto(&mut project.overlays, drawn, |o| (&mut o.id, o.origin));
     replace_auto(&mut project.zooms, zooms, |z| (&mut z.id, z.origin));
     replace_auto(&mut project.music, music, |m| (&mut m.id, m.origin));
     project.captions.enabled = opts.captions;
@@ -381,6 +388,81 @@ fn one_line(s: &str) -> String {
 fn reading_time(text: &str) -> Us {
     let letters = text.chars().take(200).count() as Us;
     (1800 * MS + letters * 50 * MS).clamp(2500 * MS, 5 * SEC)
+}
+
+// ----------------------------------------------------------------------- presentation and whiteboard
+
+/// A window that covers the display for less than this is passing by.
+const MIN_PRESENTATION: Us = 2 * SEC;
+
+fn full_spans(p: &Project, analyses: &HashMap<String, TakeAnalysis>, o: &AutoEditOptions) -> Vec<FullSpan> {
+    if !o.full_screen {
+        return vec![];
+    }
+    let mut out = vec![];
+    for t in &p.takes {
+        let Some(tel) = analyses.get(&t.id).and_then(|a| a.telemetry.as_ref()) else {
+            continue;
+        };
+        let mut changes = tel.fullscreen.clone();
+        changes.sort_by_key(|c| c.t);
+        let mut since = None;
+        let mut found = vec![];
+        for c in changes {
+            match (c.on, since) {
+                (true, None) => since = Some(c.t.clamp(0, t.duration)),
+                (false, Some(s)) => {
+                    found.push(TimeRange::new(s, c.t.clamp(s, t.duration)));
+                    since = None;
+                }
+                _ => {}
+            }
+        }
+        found.extend(since.map(|s| TimeRange::new(s, t.duration)));
+        // Leaving the slides for a second must not make the picture shrink and grow again.
+        for r in merge_ranges(found, MIN_PRESENTATION) {
+            let span = Span::take(&t.id, r.start, r.end);
+            let theirs = p
+                .full_spans
+                .iter()
+                .any(|f| f.origin != Origin::Auto && same_moment(&f.span, &span));
+            if r.len() >= MIN_PRESENTATION && !theirs {
+                out.push(FullSpan {
+                    id: new_id("full"),
+                    span,
+                    camera: true,
+                    origin: Origin::Auto,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// What was drawn during the takes. A drawing the person already changed is theirs and is not added again.
+fn drawings(p: &Project, analyses: &HashMap<String, TakeAnalysis>) -> Vec<Overlay> {
+    let mut out = vec![];
+    for t in &p.takes {
+        let Some(tel) = analyses.get(&t.id).and_then(|a| a.telemetry.as_ref()) else {
+            continue;
+        };
+        out.extend(
+            crate::ink::overlays(&t.id, t.duration, &speech::clean(tel, t.duration))
+                .into_iter()
+                .filter(|new| {
+                    !p.overlays.iter().any(|o| {
+                        o.origin != Origin::Auto
+                            && std::mem::discriminant(&o.kind) == std::mem::discriminant(&new.kind)
+                            && same_moment(&o.span, &new.span)
+                    })
+                }),
+        );
+    }
+    out
+}
+
+fn same_moment(a: &Span, b: &Span) -> bool {
+    a.anchor == b.anchor && a.range().intersect(&b.range()).is_some_and(|r| !r.is_empty())
 }
 
 // -------------------------------------------------------------------------------------------- camera

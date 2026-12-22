@@ -570,7 +570,7 @@ fn mark_retakes(words: &[Spoken], drop: &mut [Option<CutReason>]) {
 // ------------------------------------------------------------------------------------------- the hand
 
 /// A copy without what cannot be true: out of the take, out of order, not a number.
-fn clean(t: &Telemetry, duration: Us) -> Telemetry {
+pub(super) fn clean(t: &Telemetry, duration: Us) -> Telemetry {
     let ok = |t: Us| (0..=duration).contains(&t);
     let pos = |x: f32, y: f32| x.is_finite() && y.is_finite();
     let times = |v: &[Us]| {
@@ -602,6 +602,14 @@ fn clean(t: &Telemetry, duration: Us) -> Telemetry {
         marks: times(&t.marks),
         typing: times(&t.typing),
         scale: t.scale,
+        ink: t
+            .ink
+            .iter()
+            .filter(|s| !s.points.is_empty() && s.points.iter().all(|p| ok(p.t) && pos(p.x, p.y)))
+            .cloned()
+            .collect(),
+        boards: t.boards.clone(),
+        fullscreen: t.fullscreen.clone(),
     };
     c.cursor.sort_by_key(|s| s.t);
     c.clicks.sort_by_key(|c| c.t);
@@ -658,6 +666,12 @@ impl Activity {
                 .iter()
                 .filter(|c| c.up - c.t > 400 * MS)
                 .map(|c| TimeRange::new(c.t, c.up)),
+        );
+        // A drawing being made is the content itself, and what it says takes a moment to be read.
+        work.extend(
+            t.ink
+                .iter()
+                .map(|s| TimeRange::new(s.start() - 300 * MS, s.end() + 1200 * MS)),
         );
         let moves = movements(&t.cursor);
         let mut any = work.clone();

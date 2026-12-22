@@ -27,6 +27,7 @@ pub(super) fn has_id(p: &Project, id: &str) -> bool {
         || p.zooms.iter().any(|x| x.id == id)
         || p.overlays.iter().any(|x| x.id == id)
         || p.camera_spans.iter().any(|x| x.id == id)
+        || p.full_spans.iter().any(|x| x.id == id)
         || p.music.iter().any(|x| x.id == id)
         || p.chapters.iter().any(|x| x.id == id)
 }
@@ -75,6 +76,7 @@ fn fix(p: &mut Project) -> Vec<String> {
     elements::<Zoom>(p, &mut ids, &mut c);
     elements::<Overlay>(p, &mut ids, &mut c);
     elements::<CameraSpan>(p, &mut ids, &mut c);
+    elements::<FullSpan>(p, &mut ids, &mut c);
     elements::<MusicTrack>(p, &mut ids, &mut c);
     elements::<Chapter>(p, &mut ids, &mut c);
 
@@ -132,6 +134,7 @@ fn take_id(p: &mut Project, i: usize, ids: &mut HashSet<Id>, c: &mut Cleaner) {
     let spans = (p.zooms.iter_mut().map(|x| &mut x.span))
         .chain(p.overlays.iter_mut().map(|x| &mut x.span))
         .chain(p.camera_spans.iter_mut().map(|x| &mut x.span))
+        .chain(p.full_spans.iter_mut().map(|x| &mut x.span))
         .chain(p.music.iter_mut().map(|x| &mut x.span))
         .chain(p.chapters.iter_mut().map(|x| &mut x.at));
     for s in spans {

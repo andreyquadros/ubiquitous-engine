@@ -96,6 +96,7 @@ pub fn describe(op: &EditOp) -> String {
             format!("{}{}", overlay_name(&overlay.kind), when(&overlay.span))
         }
         EditOp::PutCameraSpan { span } => format!("{}{}", layout_name(&span.layout), when(&span.span)),
+        EditOp::PutFullSpan { span } => format!("Tela cheia{}", when(&span.span)),
         EditOp::PutMusic { track } => {
             // Only the file name: the folders say nothing to the person.
             let file = track.path.rsplit(['/', '\\', ':']).next().unwrap_or("");
@@ -149,6 +150,8 @@ fn overlay_name(k: &OverlayKind) -> String {
         OverlayKind::Step { number, .. } => format!("Passo {number}"),
         OverlayKind::ProgressBar { .. } => "Barra de progresso".into(),
         OverlayKind::Motion { .. } => "Animação".into(),
+        OverlayKind::Ink { .. } => "Desenho".into(),
+        OverlayKind::Board { .. } => "Quadro branco".into(),
     }
 }
 fn layout_name(l: &CameraLayout) -> &'static str {
