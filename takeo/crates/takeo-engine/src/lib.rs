@@ -1,163 +1,130 @@
 //! Puts the pieces together, without an interface: project folders, the preview player, the export and the
 //! one-click "record, and the video comes out finished" pipeline. The app and the CLI are thin layers over it.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
-use takeo_ai::{AiConfig, DirectorOptions};
-use takeo_core::autoedit::{AutoEditOptions, AutoEditReport};
-use takeo_core::model::{ExportSettings, Project, Take};
-use takeo_core::time::Us;
+mod decode;
+mod demo;
+mod export;
+mod pipeline;
+mod player;
+mod project;
+mod sound;
+mod still;
+mod waveform;
 
-pub type Result<T> = anyhow::Result<T>;
+pub use demo::demo_project;
+pub use export::{bitrate, video_codec, ExportJob, ExportProgress};
+pub use pipeline::{auto_edit, AutoOutcome, AutoRequest, Stage, Transcriber};
+pub use player::Player;
+pub use project::{finish_recording, NewProject, Opened, ProjectDir, DOCUMENT};
+pub use still::thumbnail;
+pub use waveform::waveform;
 
-// ------------------------------------------------------------------------------------ project folder
+use std::path::PathBuf;
 
-/// `Name.takeo/`. Saving writes to a temporary file and renames, so a crash never leaves half a project.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ProjectDir {
-    pub dir: PathBuf,
-}
-impl ProjectDir {
-    /// Creates `parent/<name>.takeo`, adding a number if it exists.
-    pub fn create(_parent: &Path, _name: &str) -> Result<Self> {
-        todo!()
-    }
-    /// Accepts the folder or its `project.json`. Repairs what it can and explains what is missing.
-    pub fn open(_path: &Path) -> Result<(Self, Project)> {
-        todo!()
-    }
-    pub fn save(&self, _p: &Project) -> Result<()> {
-        todo!()
-    }
-    pub fn resolve(&self, path: &str) -> PathBuf {
-        self.dir.join(path)
-    }
-    /// Copies a file into the project and returns its relative path.
-    pub fn import(&self, _file: &Path) -> Result<String> {
-        todo!()
-    }
-    /// Imports an existing video as a take.
-    pub fn import_video(&self, _file: &Path) -> Result<Take> {
-        todo!()
-    }
-}
+pub type Result<T, E = anyhow::Error> = std::result::Result<T, E>;
 
-// ------------------------------------------------------------------------------------------ pipeline
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub enum Transcriber {
-    #[default]
-    Off,
-    /// Model id of `takeo-speech`.
-    Local(String),
-    /// OpenAI or Groq, with the key in the config.
-    Cloud(AiConfig),
+/// The errors that a caller treats differently from "show the text". Find them with `err.downcast_ref::<Error>()`.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum Error {
+    #[error("cancelado")]
+    Cancelled,
+    #[error("este projeto foi feito numa versão mais nova do Takeo; atualize o programa para abri-lo")]
+    NewerProject,
+    #[error("faltam arquivos do projeto: {}", names(.0))]
+    MissingFiles(Vec<String>),
+    #[error("o disco está cheio: libere espaço e tente de novo")]
+    DiskFull,
 }
-#[derive(Debug, Clone, Default)]
-pub struct AutoRequest {
-    pub options: AutoEditOptions,
-    pub transcriber: Transcriber,
-    pub lang: Option<String>,
-    /// `None` skips the AI director; the video still comes out edited.
-    pub ai: Option<(AiConfig, DirectorOptions)>,
-    pub models_dir: PathBuf,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stage {
-    Analyzing,
-    Transcribing,
-    Editing,
-    Directing,
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct AutoOutcome {
-    pub project: Project,
-    pub report: AutoEditReport,
-    /// Steps that failed without stopping the others (no key, no connection...), ready to show.
-    pub warnings: Vec<String>,
-}
-/// Transcribes, edits and (with a key) directs. Never fails because of the AI or the transcription: those
-/// become warnings.
-pub fn auto_edit(
-    _dir: &ProjectDir,
-    _p: &Project,
-    _req: &AutoRequest,
-    _progress: &mut dyn FnMut(Stage, f32),
-    _cancel: &AtomicBool,
-) -> Result<AutoOutcome> {
-    todo!()
+fn names(v: &[String]) -> String {
+    let mut s = v.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    if v.len() > 5 {
+        s += &format!(" e mais {}", v.len() - 5);
+    }
+    s
 }
 
-// -------------------------------------------------------------------------------------------- export
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct ExportProgress {
-    pub frames: u64,
-    pub total: u64,
-    /// Frames per second of the export itself.
-    pub speed: f32,
-    pub encoder: String,
-    /// `Some` when it ended.
-    pub done: Option<std::result::Result<PathBuf, String>>,
-}
-/// Decoding, compositing, audio and encoding run on their own threads. Dropping the handle cancels.
-pub struct ExportJob {
-    _p: (),
-}
-impl ExportJob {
-    pub fn start(_dir: &ProjectDir, _p: Arc<Project>, _s: &ExportSettings, _out: &Path) -> Result<Self> {
-        todo!()
+/// The reason of a failure in terms that help the person: what a codec says when the disk fills up does not.
+pub(crate) fn explain(e: anyhow::Error, what: &str) -> anyhow::Error {
+    if e.is::<Error>() {
+        return e;
     }
-    pub fn progress(&self) -> ExportProgress {
-        todo!()
+    if matches!(
+        e.downcast_ref::<takeo_media::MediaError>(),
+        Some(takeo_media::MediaError::Cancelled)
+    ) {
+        return Error::Cancelled.into();
     }
-    pub fn cancel(&self) {}
-    /// Waits for the end.
-    pub fn wait(self) -> Result<PathBuf> {
-        todo!()
+    if is_disk_full(&e) {
+        return Error::DiskFull.into();
+    }
+    if what.is_empty() {
+        e
+    } else {
+        e.context(what.to_string())
     }
 }
-
-// ------------------------------------------------------------------------------------------- preview
-
-/// Plays a project in real time: decodes ahead on its own threads, plays the mixed sound and answers "which
-/// frame now?" without ever blocking the interface.
-pub struct Player {
-    _p: (),
-}
-impl Player {
-    pub fn new(_dir: ProjectDir, _p: Arc<Project>) -> Result<Self> {
-        todo!()
-    }
-    /// After an edit. Keeps the position and whatever was already decoded.
-    pub fn set_project(&mut self, _p: Arc<Project>) {}
-    pub fn play(&mut self) {}
-    pub fn pause(&mut self) {}
-    pub fn playing(&self) -> bool {
-        false
-    }
-    pub fn seek(&mut self, _t: Us) {}
-    /// Current timeline time; the sound card is the master clock while playing.
-    pub fn position(&self) -> Us {
-        0
-    }
-    pub fn duration(&self) -> Us {
-        0
-    }
-    /// Longest side of the preview, so decoding is no larger than what is shown.
-    pub fn set_preview_size(&mut self, _w: u32, _h: u32) {}
-    /// The picture for now, and where its video frames are (the newest decoded one when the exact one is late).
-    pub fn frame(&mut self) -> (takeo_core::scene::Frame, &mut dyn takeo_render::FrameSource) {
-        todo!()
-    }
-    /// True when a frame that was missing has arrived and the picture must be drawn again.
-    pub fn needs_repaint(&self) -> bool {
-        false
-    }
+fn is_disk_full(e: &anyhow::Error) -> bool {
+    let by_code = e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>()
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull)
+    });
+    // Codecs only hand over a text. ENOSPC as ffmpeg writes it, HRESULT 0x80070070, AVErrorDiskFull.
+    let text = format!("{e:#}").to_lowercase();
+    by_code
+        || [
+            "no space left",
+            "not enough space on the disk",
+            "disk full",
+            "0x80070070",
+            "-11807",
+        ]
+        .iter()
+        .any(|s| text.contains(s))
 }
 
-/// Peaks 0..1 of an audio file, `per_second` values per second, for the timeline. Cached in the project folder.
-pub fn waveform(_dir: &ProjectDir, _path: &str, _per_second: u32) -> Result<Vec<f32>> {
-    todo!()
+/// Name for a file of the cache, stable between runs and versions.
+pub(crate) fn cache_name(kind: &str, key: &str, ext: &str) -> PathBuf {
+    let h = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{kind}-{h:016x}.{ext}").into()
+}
+
+/// Where the decoded copy of a compressed sound goes. The same name that `takeo_media`'s mixer uses, so that a
+/// long file is only decoded once.
+pub(crate) fn sound_cache(dir: &ProjectDir, path: &str) -> PathBuf {
+    let full = dir.resolve(path);
+    dir.cache_dir()
+        .join(cache_name("audio", &full.to_string_lossy(), "wav"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::anyhow;
+
+    #[test]
+    fn a_full_disk_is_named_whatever_reports_it() {
+        for e in [
+            anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::StorageFull)).context("x"),
+            anyhow!("ffmpeg: av_interleaved_write_frame(): No space left on device"),
+            takeo_media::MediaError::Io(std::io::Error::from(std::io::ErrorKind::StorageFull)).into(),
+        ] {
+            assert_eq!(explain(e, "y").downcast_ref::<Error>(), Some(&Error::DiskFull));
+        }
+        let e = explain(anyhow!("codec"), "não deu");
+        assert_eq!(format!("{e:#}"), "não deu: codec");
+        assert_eq!(
+            explain(takeo_media::MediaError::Cancelled.into(), "x").downcast_ref(),
+            Some(&Error::Cancelled)
+        );
+    }
+    #[test]
+    fn a_long_list_of_missing_files_is_shortened() {
+        let e = Error::MissingFiles((0..8).map(|i| format!("{i}.png")).collect());
+        assert_eq!(
+            e.to_string(),
+            "faltam arquivos do projeto: 0.png, 1.png, 2.png, 3.png, 4.png e mais 3"
+        );
+    }
 }
