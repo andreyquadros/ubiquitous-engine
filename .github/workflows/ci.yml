@@ -6,11 +6,16 @@ on:
     # The launch film (video/) is not part of the app. Every pushed commit publishes the
     # continuous release below, which installed apps then offer as an update -- so a commit that
     # only touches the film must not build installers or ship a release with nothing new in it.
+    # Takeo (takeo/) is another product, with its own workspace and its own workflow (takeo.yml).
     paths-ignore:
       - "video/**"
+      - "takeo/**"
+      - ".github/workflows/takeo.yml"
   pull_request:
     paths-ignore:
       - "video/**"
+      - "takeo/**"
+      - ".github/workflows/takeo.yml"
 
 # A newer push on the same branch cancels the run still going, so the continuous release
 # always lands on the latest commit instead of racing an older build.

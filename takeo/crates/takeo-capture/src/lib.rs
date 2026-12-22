@@ -1,0 +1,146 @@
+//! Recording: screen, camera, microphone, system audio and what the hand does.
+//!
+//! Each track goes to its own file, straight from the operating system to its hardware encoder. Mixing nothing
+//! at this point is what makes everything editable afterwards, and keeps the recording light: no frame is ever
+//! composited while the person works.
+
+use std::path::PathBuf;
+use takeo_core::geom::Rect;
+use takeo_core::model::Take;
+use takeo_core::time::Us;
+
+#[derive(Debug, thiserror::Error)]
+pub enum CaptureError {
+    #[error("permissão necessária: {0:?}")]
+    Permission(Permission),
+    #[error("a janela ou o monitor escolhido não existe mais")]
+    SourceGone,
+    #[error("dispositivo indisponível: {0}")]
+    Device(String),
+    #[error("{0}")]
+    Backend(String),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+pub type Result<T, E = CaptureError> = std::result::Result<T, E>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Permission {
+    Screen,
+    Camera,
+    Microphone,
+    /// Global clicks and shortcuts (macOS: Accessibility/Input Monitoring).
+    Input,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionState {
+    Granted,
+    Denied,
+    /// Never asked.
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DisplayInfo {
+    pub id: u64,
+    pub name: String,
+    /// Physical pixels.
+    pub width: u32,
+    pub height: u32,
+    /// Position and size in the global desktop, in the units of the global cursor position.
+    pub bounds: Rect,
+    pub scale: f32,
+    pub primary: bool,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowInfo {
+    pub id: u64,
+    pub title: String,
+    pub app: String,
+    pub bounds: Rect,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceInfo {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Source {
+    Display(u64),
+    Window(u64),
+    /// Part of a display, 0..1 of it.
+    Region {
+        display: u64,
+        rect: Rect,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct RecordConfig {
+    pub source: Source,
+    pub fps: u32,
+    pub camera: Option<String>,
+    pub mic: Option<String>,
+    pub system_audio: bool,
+    /// Existing folder that receives the files; the returned `Take` refers to them by file name.
+    pub dir: PathBuf,
+    /// Prefix of the files (`take-1`).
+    pub prefix: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RecordStatus {
+    /// Take time: pauses do not count.
+    pub elapsed: Us,
+    pub paused: bool,
+    /// Peak level of the last moments, 0..1.
+    pub mic_level: f32,
+    pub system_level: f32,
+    pub frames: u64,
+    pub dropped: u64,
+    /// Set when the recording can no longer go on by itself (window closed, disk full); `stop` still returns
+    /// what was captured.
+    pub failure: Option<String>,
+    /// Things that went missing without stopping the recording (camera unplugged...).
+    pub warnings: Vec<String>,
+}
+
+/// A running recording. Dropping it stops and keeps the files.
+pub trait Recording: Send {
+    fn pause(&mut self) -> Result<()>;
+    fn resume(&mut self) -> Result<()>;
+    /// "Zoom here".
+    fn mark(&mut self);
+    fn status(&self) -> RecordStatus;
+    fn stop(self: Box<Self>) -> Result<Take>;
+}
+
+pub fn displays() -> Result<Vec<DisplayInfo>> {
+    todo!()
+}
+/// Visible, titled, not ours; front to back.
+pub fn windows() -> Result<Vec<WindowInfo>> {
+    todo!()
+}
+pub fn cameras() -> Result<Vec<DeviceInfo>> {
+    todo!()
+}
+pub fn microphones() -> Result<Vec<DeviceInfo>> {
+    todo!()
+}
+pub fn permission(_p: Permission) -> PermissionState {
+    todo!()
+}
+/// Shows the system prompt, or opens the settings page when the system no longer asks.
+pub fn request_permission(_p: Permission) {
+    todo!()
+}
+pub fn start(_cfg: RecordConfig) -> Result<Box<dyn Recording>> {
+    todo!()
+}
+/// Small RGBA picture of a source, for the picker: `(width, height, pixels)`.
+pub fn thumbnail(_source: &Source, _max_side: u32) -> Result<(u32, u32, Vec<u8>)> {
+    todo!()
+}

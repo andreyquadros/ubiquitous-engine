@@ -1,0 +1,18 @@
+[package]
+name = "takeo-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+takeo-core.workspace = true
+takeo-media.workspace = true
+takeo-capture.workspace = true
+takeo-render.workspace = true
+takeo-ai.workspace = true
+takeo-speech.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
