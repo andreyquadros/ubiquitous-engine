@@ -1,0 +1,1131 @@
+use super::*;
+use crate::captions;
+use crate::geom::{Rect, Vec2};
+use crate::telemetry::{Button, Click, CursorSample, KeyPress, Scroll};
+use crate::time::{secs, subtract_ranges};
+
+fn w(text: &str, a: f64, b: f64) -> Word {
+    Word::new(text, secs(a), secs(b))
+}
+/// 0.3 s per word, 0.05 s apart.
+fn say(text: &str, t0: f64) -> Vec<Word> {
+    text.split(' ')
+        .enumerate()
+        .map(|(i, x)| w(x, t0 + i as f64 * 0.35, t0 + i as f64 * 0.35 + 0.3))
+        .collect()
+}
+fn talk(t: &[(&str, f64)]) -> Vec<Word> {
+    t.iter().flat_map(|(s, at)| say(s, *at)).collect()
+}
+fn project(lang: &str, words: Vec<Word>, dur: f64) -> Project {
+    let take = Take {
+        id: "t".into(),
+        duration: secs(dur),
+        camera: Some(MediaRef::new("camera.mp4")),
+        transcript: (!lang.is_empty()).then(|| Transcript {
+            lang: lang.into(),
+            words,
+        }),
+        ..Default::default()
+    };
+    Project::from_take("Exportar um vídeo", take)
+}
+fn click(t: f64, x: f32, y: f32) -> Click {
+    Click {
+        t: secs(t),
+        x,
+        y,
+        button: Button::Left,
+        up: secs(t) + 80 * MS,
+    }
+}
+/// A pointer that jumps between clicks a moment before each, recorded only when it moves.
+fn hand(clicks: Vec<Click>) -> Telemetry {
+    let mut cursor = vec![CursorSample { t: 0, x: 0.5, y: 0.5 }];
+    for c in &clicks {
+        let from = cursor[cursor.len() - 1];
+        for k in 0..=10 {
+            let q = k as f32 / 10.0;
+            cursor.push(CursorSample {
+                t: c.t - 300 * MS + k * 20 * MS,
+                x: from.x + (c.x - from.x) * q,
+                y: from.y + (c.y - from.y) * q,
+            });
+        }
+    }
+    Telemetry {
+        cursor,
+        clicks,
+        ..Default::default()
+    }
+}
+fn with(telemetry: Option<Telemetry>, levels: Option<LevelTrack>) -> HashMap<String, TakeAnalysis> {
+    HashMap::from([("t".to_string(), TakeAnalysis { telemetry, levels })])
+}
+fn only_cuts() -> AutoEditOptions {
+    AutoEditOptions {
+        zooms: false,
+        opening_card: false,
+        camera_layouts: false,
+        ..Default::default()
+    }
+}
+fn only_zooms() -> AutoEditOptions {
+    AutoEditOptions {
+        opening_card: false,
+        camera_layouts: false,
+        cut_silences: false,
+        idle_speed: 1.0,
+        ..Default::default()
+    }
+}
+fn cuts(p: &Project) -> Vec<(f64, f64, CutReason)> {
+    let c = p.clips.iter().find(|c| c.take_id().is_some()).unwrap();
+    c.cuts
+        .iter()
+        .map(|c| (c.range.start as f64 / 1e6, c.range.end as f64 / 1e6, c.reason))
+        .collect()
+}
+fn left(p: &Project) -> String {
+    let mut p = p.clone();
+    p.captions.max_lines = 1;
+    let c = captions::cues(&p, &TimelineMap::new(&p));
+    c.iter().map(|c| c.text()).collect::<Vec<_>>().join(" ")
+}
+fn cut(lang: &str, words: Vec<Word>, dur: f64) -> Project {
+    let mut p = project(lang, words, dur);
+    auto_edit(&mut p, &HashMap::new(), &only_cuts());
+    p
+}
+
+// ------------------------------------------------------------------------------------------- cuts
+
+#[test]
+fn a_pause_is_shortened_not_erased() {
+    let words = talk(&[("Abrimos o arquivo agora.", 0.2), ("Depois a gente salva.", 5.0)]);
+    let mut p = project("pt", words, 7.0);
+    let r = auto_edit(&mut p, &HashMap::new(), &only_cuts());
+    let c = cuts(&p);
+    assert_eq!((c.len(), r.silences_cut), (1, 1), "{c:?}");
+    // 0.42 s of the 3.45 s stay, more of them after the sentence than before the next one
+    let (after, before) = (c[0].0 - 1.55, 5.0 - c[0].1);
+    assert!(
+        (after + before - 0.42).abs() < 1e-6 && after > before,
+        "{after} {before}"
+    );
+    assert_eq!(r.original, secs(7.0));
+    assert_eq!(r.edited, TimelineMap::new(&p).duration);
+}
+#[test]
+fn clicks_and_work_are_not_silence() {
+    let words = talk(&[("Clique aqui agora.", 0.0), ("Pronto pessoal terminou.", 16.0)]);
+    let mut p = project("pt", words, 17.2);
+    let mut t = hand(vec![click(4.0, 0.5, 0.5)]);
+    t.typing = (0..40).map(|i| secs(7.0) + i * 150 * MS).collect();
+    let r = auto_edit(&mut p, &with(Some(t), None), &only_cuts());
+    let gone = |t: f64| cuts(&p).iter().any(|c| t > c.0 && t < c.1);
+    assert!(!gone(3.7) && !gone(4.0) && !gone(4.8), "{:?}", cuts(&p));
+    assert!((7..13).all(|t| !gone(t as f64)), "{:?}", cuts(&p));
+    assert!(gone(2.5) && gone(14.5), "{:?}", cuts(&p));
+    assert_eq!(r.sped_up, 1);
+    let s = p.clips[0].speeds[0];
+    assert!(s.speed == 4.0 && s.origin == Origin::Auto && s.range.contains(secs(10.0)));
+}
+#[test]
+fn a_drag_is_never_cut() {
+    let words = talk(&[("Vou arrastar isto.", 0.0), ("Ficou muito melhor.", 9.0)]);
+    let mut p = project("pt", words, 10.2);
+    let mut c = click(3.0, 0.2, 0.2);
+    c.up = secs(5.5);
+    auto_edit(&mut p, &with(Some(hand(vec![c])), None), &only_cuts());
+    assert!(
+        cuts(&p).iter().all(|c| c.1 <= 2.6 || c.0 >= 6.4),
+        "{:?}",
+        cuts(&p)
+    );
+    assert!(!cuts(&p).is_empty());
+}
+#[test]
+fn hesitations_go_and_words_that_look_like_them_stay() {
+    let p = cut("en", talk(&[("Here uhhm, we um open uh the file.", 0.2)]), 3.2);
+    assert_eq!(left(&p), "Here we open the file.");
+    // "um" is an article in Portuguese and "é" a verb
+    let text = "Este é um botão e hum ele abre um menu.";
+    let p = cut("pt-BR", talk(&[(text, 0.2)]), 4.2);
+    assert_eq!(left(&p), "Este é um botão e ele abre um menu.");
+    // a filler word goes only when pauses isolate it
+    let mut words = talk(&[("O menu", 0.2)]);
+    words.extend([
+        w("tipo", 1.2, 1.5),
+        w("abre", 1.8, 2.1),
+        w("tipo", 2.15, 2.4),
+        w("isso.", 2.45, 2.8),
+    ]);
+    assert_eq!(left(&cut("pt", words, 3.0)), "O menu abre tipo isso.");
+    let p = cut("pt", vec![w("Hum?", 0.5, 0.9), w("Sim.", 1.0, 1.4)], 1.6);
+    assert_eq!(left(&p), "Hum? Sim.");
+}
+#[test]
+fn restarts_go_and_rhetoric_stays() {
+    let go = |lang: &str, t: &[(&str, f64)]| {
+        let words = talk(t);
+        let end = words[words.len() - 1].end as f64 / 1e6 + 0.2;
+        let mut p = project(lang, words, end);
+        let r = auto_edit(&mut p, &HashMap::new(), &only_cuts());
+        (left(&p), r.retakes_cut)
+    };
+    assert_eq!(
+        go("pt", &[("eu quero eu quero mostrar isso", 0.1)]),
+        ("eu quero mostrar isso".into(), 1)
+    );
+    // three attempts of a whole sentence
+    let s = "Hoje vamos exportar um vídeo.";
+    assert_eq!(go("pt", &[(s, 0.1), (s, 2.1), (s, 4.1)]).0, s);
+    // stopped in the middle of a word
+    assert_eq!(
+        go(
+            "pt",
+            &[
+                ("vamos exportar o ví", 0.1),
+                ("vamos exportar o vídeo agora", 2.5)
+            ]
+        )
+        .0,
+        "vamos exportar o vídeo agora"
+    );
+    for keep in [
+        "Isso é muito muito bom",
+        "Quero aprender mais. Quero aprender tudo.",
+        "Clique no botão azul. Clique no botão verde.",
+        "um dois três 10 10 quatro",
+        "Vamos lá, vamos lá, gente",
+    ] {
+        assert_eq!(go("pt", &[(keep, 0.1)]), (keep.into(), 0));
+    }
+}
+#[test]
+fn a_filler_said_during_a_click_stays() {
+    let words = talk(&[("Clique hum aqui agora.", 0.2)]);
+    let mut p = project("pt", words, 5.0);
+    auto_edit(
+        &mut p,
+        &with(Some(hand(vec![click(0.7, 0.5, 0.5)])), None),
+        &only_cuts(),
+    );
+    assert!(
+        cuts(&p).iter().all(|c| c.2 != CutReason::Filler),
+        "{:?}",
+        cuts(&p)
+    );
+}
+#[test]
+fn options_turn_each_thing_off() {
+    let words = talk(&[
+        ("eu quero eu quero hum mostrar isso.", 0.1),
+        ("Agora vamos continuar.", 9.0),
+    ]);
+    let mut p = project("pt", words, 10.5);
+    let mut o = only_cuts();
+    (o.remove_fillers, o.remove_retakes) = (false, false);
+    let r = auto_edit(&mut p, &HashMap::new(), &o);
+    assert_eq!((r.fillers_cut, r.retakes_cut, r.silences_cut), (0, 0, 1));
+    (o.remove_fillers, o.remove_retakes, o.cut_silences) = (true, true, false);
+    let r = auto_edit(&mut p, &HashMap::new(), &o);
+    assert_eq!(
+        (r.fillers_cut, r.retakes_cut, r.silences_cut, r.sped_up),
+        (1, 1, 0, 1)
+    );
+    (o.remove_fillers, o.remove_retakes, o.idle_speed) = (false, false, 1.0);
+    let r = auto_edit(&mut p, &HashMap::new(), &o);
+    assert_eq!(r.edited, r.original);
+    assert!(p.clips[0].cuts.is_empty() && p.clips[0].speeds.is_empty());
+}
+
+// ------------------------------------------------------------------------------- incomplete material
+
+#[test]
+fn without_speech_nothing_is_cut() {
+    // no analysis at all
+    let mut p = project("", vec![], 60.0);
+    let r = auto_edit(&mut p, &HashMap::new(), &only_cuts());
+    assert_eq!(r.edited, secs(60.0));
+    // a silent demo: only the waiting goes faster
+    let mut p = project("", vec![], 60.0);
+    let t = hand(vec![click(5.0, 0.5, 0.5), click(30.0, 0.2, 0.5)]);
+    let r = auto_edit(&mut p, &with(Some(t.clone()), None), &only_cuts());
+    assert!(p.clips[0].cuts.is_empty());
+    assert_eq!(r.sped_up, 3, "{:?}", p.clips[0].speeds);
+    assert!(p.clips[0]
+        .speeds
+        .iter()
+        .all(|s| !s.range.contains(secs(5.0)) && !s.range.contains(secs(30.0))));
+    // telemetry without permission is empty, and that does not mean that nothing happened
+    let mut p = project("", vec![], 60.0);
+    let r = auto_edit(&mut p, &with(Some(Telemetry::default()), None), &only_cuts());
+    assert_eq!(r.sped_up, 0);
+    // transcribed, and nobody spoke: noise in the microphone is not speech
+    let noise: Vec<f32> = (0..16000 * 60)
+        .map(|i| {
+            if (i / 16000) % 4 == 0 {
+                (i as f32 * 0.3).sin() * 0.3
+            } else {
+                0.001
+            }
+        })
+        .collect();
+    let levels = Some(levels_from_pcm(&noise, 16000));
+    let mut p = project("pt", vec![], 60.0);
+    auto_edit(&mut p, &with(None, levels), &only_cuts());
+    assert!(p.clips[0].cuts.is_empty());
+}
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn noise(&mut self) -> f32 {
+        (self.next() % 20_001) as f32 / 10_000.0 - 1.0
+    }
+}
+/// A buzz with the syllable rhythm of a voice.
+fn voice(rate: u32, dur: f64, said: &[(f64, f64)], noise: f32) -> Vec<f32> {
+    let mut rng = Rng(9);
+    (0..(dur * rate as f64) as usize)
+        .map(|i| {
+            let t = i as f64 / rate as f64;
+            let v = if said.iter().any(|s| t >= s.0 && t < s.1) {
+                let syllable = 0.35 + 0.65 * (t * 4.0 * std::f64::consts::PI).sin().abs();
+                let buzz: f64 = (1..6)
+                    .map(|h| (t * 140.0 * h as f64 * std::f64::consts::TAU).sin() / h as f64)
+                    .sum();
+                (buzz * syllable * 0.15) as f32
+            } else {
+                0.0
+            };
+            let hum = (t * 60.0 * std::f64::consts::TAU).sin() as f32 * noise;
+            v + hum + rng.noise() * noise
+        })
+        .collect()
+}
+#[test]
+fn levels_alone_find_the_pauses() {
+    let said = [(1.0, 3.0), (3.4, 5.0), (9.0, 12.0), (12.8, 15.0)];
+    for (rate, noise) in [(16000, 0.0005), (22050, 0.004), (48000, 0.012)] {
+        let l = levels_from_pcm(&voice(rate, 18.0, &said, noise), rate);
+        assert_eq!(l.db.len(), 1800);
+        let mut p = project("", vec![], 18.0);
+        let r = auto_edit(&mut p, &with(None, Some(l)), &only_cuts());
+        for c in &p.clips[0].cuts {
+            for s in said {
+                let hit = c.range.intersect(&TimeRange::new(secs(s.0), secs(s.1)));
+                assert!(
+                    hit.map_or(0, |h| h.len()) <= 30 * MS,
+                    "{rate} {noise}: {:?} eats {s:?}",
+                    c.range
+                );
+            }
+        }
+        assert!(
+            r.silences_cut >= 3 && r.edited < secs(12.5),
+            "{rate} {noise}: {r:?}"
+        );
+        assert!(r.edited > secs(9.0));
+    }
+}
+#[test]
+fn the_offset_of_the_microphone_is_applied() {
+    let l = levels_from_pcm(&voice(16000, 10.0, &[(1.0, 3.0), (6.0, 9.0)], 0.001), 16000);
+    let mut p = project("", vec![], 12.0);
+    p.takes[0].mic = Some(MediaRef {
+        offset: secs(1.5),
+        ..MediaRef::new("mic.wav")
+    });
+    auto_edit(&mut p, &with(None, Some(l)), &only_cuts());
+    let middle = cuts(&p).into_iter().find(|c| c.0 > 3.0).unwrap();
+    assert!(
+        middle.0 > 4.5 && middle.0 < 4.8 && middle.1 > 7.2 && middle.1 < 7.5,
+        "{middle:?}"
+    );
+}
+#[test]
+fn keyboard_noise_is_not_a_voice() {
+    // every key is a loud tap; with no words nothing says that this is not speech, except the telemetry
+    let taps: Vec<Us> = (0..12)
+        .flat_map(|b| (0..15).map(move |k| secs(b as f64 * 5.0 + 1.0) + k * 130 * MS))
+        .collect();
+    let mut rng = Rng(3);
+    let mut pcm: Vec<f32> = (0..16000 * 60).map(|_| rng.noise() * 0.0005).collect();
+    for t in &taps {
+        let at = (*t * 16 / 1000) as usize;
+        for x in &mut pcm[at..at + 1200] {
+            *x += rng.noise() * 0.3;
+        }
+    }
+    let t = Telemetry {
+        typing: taps,
+        ..hand(vec![])
+    };
+    let levels = levels_from_pcm(&pcm, 16000);
+    let mut p = project("", vec![], 60.0);
+    auto_edit(&mut p, &with(Some(t), Some(levels)), &only_cuts());
+    assert!(p.clips[0].cuts.is_empty(), "{:?}", cuts(&p));
+}
+#[test]
+fn an_unusable_microphone_is_reported() {
+    let mut rng = Rng(5);
+    let pcm: Vec<f32> = (0..16000 * 20).map(|_| rng.noise() * 0.1).collect();
+    let mut p = project("", vec![], 20.0);
+    let r = auto_edit(
+        &mut p,
+        &with(None, Some(levels_from_pcm(&pcm, 16000))),
+        &only_cuts(),
+    );
+    assert_eq!((r.edited, r.warnings.len()), (secs(20.0), 1));
+}
+#[test]
+fn strange_audio_gives_finite_levels() {
+    for (pcm, rate) in [
+        (vec![], 16000),
+        (vec![0.0; 16000], 16000),
+        (vec![f32::NAN; 500], 48000),
+        (vec![f32::INFINITY, f32::MIN, f32::MAX], 44100),
+        (vec![0.5; 100], 0),
+        (vec![0.5; 100], 7),
+        (vec![0.1; 1], u32::MAX),
+    ] {
+        let l = levels_from_pcm(&pcm, rate);
+        assert!(l.hop == LevelTrack::HOP && l.db.iter().all(|d| d.is_finite() && *d >= -90.0));
+        let mut p = project("", vec![], 1.0);
+        auto_edit(&mut p, &with(None, Some(l)), &AutoEditOptions::default());
+    }
+}
+#[test]
+fn it_refuses_to_throw_almost_everything_away() {
+    let words = talk(&[("Vou deixar rodando aqui.", 0.2)]);
+    let mut p = project("pt", words, 120.0);
+    let r = auto_edit(&mut p, &HashMap::new(), &only_cuts());
+    assert!(p.clips[0].cuts.is_empty() && r.warnings.len() == 1);
+    // but the wait is still made shorter
+    assert_eq!(r.sped_up, 1);
+    assert!(r.edited < secs(35.0) && r.edited > secs(25.0), "{}", r.edited);
+}
+
+// ------------------------------------------------------------------------------- respect for the person
+
+fn rich() -> (Project, HashMap<String, TakeAnalysis>) {
+    let words = talk(&[
+        ("Olá pessoal hoje vou mostrar como exportar.", 0.3),
+        ("Vamos hum clicar aqui.", 6.0),
+        ("E agora salvar salvar o arquivo.", 14.0),
+        ("Depois escolha a pasta.", 26.0),
+        ("Muito obrigado e até a próxima aula pessoal.", 34.0),
+    ]);
+    let mut t = hand(vec![
+        click(8.0, 0.2, 0.3),
+        click(9.0, 0.25, 0.35),
+        click(17.0, 0.8, 0.7),
+        click(28.0, 0.3, 0.8),
+    ]);
+    t.typing = (0..30).map(|i| secs(18.0) + i * 180 * MS).collect();
+    (project("pt", words, 38.0), with(Some(t), None))
+}
+fn everything() -> AutoEditOptions {
+    AutoEditOptions {
+        closing_card: true,
+        music: true,
+        ..Default::default()
+    }
+}
+#[test]
+fn running_twice_changes_nothing() {
+    let (mut p, a) = rich();
+    let first = auto_edit(&mut p, &a, &everything());
+    assert!(first.zooms >= 1 && first.silences_cut >= 3 && first.fillers_cut == 1 && first.retakes_cut == 1);
+    assert!(
+        p.camera_spans.len() == 2 && p.music.len() == 1 && p.clips.len() == 3,
+        "{first:?}"
+    );
+    let once = p.clone();
+    assert_eq!(auto_edit(&mut p, &a, &everything()), first);
+    assert_eq!(p, once, "ids included");
+    // turned off, everything automatic disappears
+    let off = AutoEditOptions {
+        cut_silences: false,
+        remove_fillers: false,
+        remove_retakes: false,
+        idle_speed: 1.0,
+        zooms: false,
+        opening_card: false,
+        camera_layouts: false,
+        ..Default::default()
+    };
+    auto_edit(&mut p, &a, &off);
+    let (fresh, _) = rich();
+    assert_eq!((&p.zooms, &p.camera_spans, &p.music), (&vec![], &vec![], &vec![]));
+    assert_eq!(p.clips.len(), 1);
+    assert!(p.clips[0].cuts.is_empty() && p.clips[0].speeds.is_empty() && p.clips[0].transition.is_none());
+    assert_eq!(p.clips[0].range, fresh.clips[0].range);
+}
+#[test]
+fn what_the_person_decided_stays() {
+    let (mut p, a) = rich();
+    auto_edit(&mut p, &a, &everything());
+    let i = 1;
+    let restored = p.clips[i].cuts[1].clone();
+    p.clips[i].cuts[1].dismissed = true;
+    let mine = Cut::new(secs(30.0), secs(31.0), CutReason::Manual);
+    p.clips[i].cuts.push(mine.clone());
+    p.clips[i].speeds.push(SpeedSpan {
+        range: TimeRange::new(secs(18.0), secs(23.0)),
+        speed: 1.0,
+        origin: Origin::Manual,
+    });
+    let zoom = Zoom {
+        span: Span::take("t", secs(7.0), secs(10.0)),
+        ..Default::default()
+    };
+    p.zooms.push(zoom.clone());
+    let song = MusicTrack {
+        path: "minha.mp3".into(),
+        ..Default::default()
+    };
+    p.music.push(song.clone());
+    auto_edit(&mut p, &a, &everything());
+
+    let c = &p.clips[i];
+    assert!(c.cuts.contains(&mine) && c.cuts.iter().any(|c| c.id == restored.id && c.dismissed));
+    let active = |c: &&Cut| !c.dismissed && c.range.overlaps(&restored.range);
+    assert!(c.cuts.iter().find(active).is_none(), "cut again");
+    let on = |s: &&SpeedSpan| s.range.overlaps(&TimeRange::new(secs(18.0), secs(23.0)));
+    assert_eq!(c.speeds.iter().filter(on).count(), 1);
+    assert_eq!(p.music, [song]);
+    assert!(p.zooms.contains(&zoom));
+    let map = TimelineMap::new(&p);
+    let theirs = map.resolve(&zoom.span)[0];
+    for z in p.zooms.iter().filter(|z| z.origin == Origin::Auto) {
+        let r = map.resolve(&z.span)[0];
+        assert!(
+            r.end + SEC <= theirs.start || theirs.end + SEC <= r.start,
+            "{r:?} {theirs:?}"
+        );
+    }
+}
+#[test]
+fn cards_say_only_what_was_written() {
+    let o = AutoEditOptions {
+        closing_card: true,
+        ..Default::default()
+    };
+    let card = |p: &Project, i: usize| match &p.clips[i].source {
+        ClipSource::Card { card } => card.clone(),
+        ClipSource::Take { .. } => panic!("{i} is not a card"),
+    };
+    let (mut p, a) = rich();
+    auto_edit(&mut p, &a, &o);
+    assert_eq!(card(&p, 0).title, "Exportar um vídeo");
+    assert_eq!(p.clips[1].transition, Some(CARD_TRANSITION));
+    // the AI director names the video afterwards: the untouched card follows
+    p.meta.title = "Exportar em 1 minuto".into();
+    p.brand.name = "Canal do Zé".into();
+    p.clips[1].transition = None;
+    auto_edit(&mut p, &a, &o);
+    assert_eq!(p.clips.len(), 3);
+    assert_eq!(
+        (card(&p, 0).title.as_str(), card(&p, 0).kicker.as_str()),
+        ("Exportar em 1 minuto", "Canal do Zé")
+    );
+    assert_eq!(
+        (card(&p, 2).title.as_str(), card(&p, 2).subtitle.as_str()),
+        ("Canal do Zé", "Exportar em 1 minuto")
+    );
+    assert_eq!(p.clips[1].transition, None, "removed by the person");
+    // edited by hand: never replaced, never doubled, even with the option off
+    let ClipSource::Card { card: c } = &mut p.clips[0].source else {
+        panic!()
+    };
+    c.title = "Do meu jeito".into();
+    p.meta.title = "Outro".into();
+    for on in [true, false] {
+        auto_edit(
+            &mut p,
+            &a,
+            &AutoEditOptions {
+                opening_card: on,
+                ..o.clone()
+            },
+        );
+        assert_eq!((card(&p, 0).title.as_str(), p.clips.len()), ("Do meu jeito", 3));
+    }
+    // nobody named it: no card rather than an invented title
+    let (mut p, a) = rich();
+    p.name = Project::default().name;
+    auto_edit(&mut p, &a, &o);
+    assert_eq!(p.clips.len(), 1);
+}
+
+// --------------------------------------------------------------------------------------------- camera
+
+#[test]
+fn the_camera_opens_and_closes_the_video() {
+    let (mut p, a) = rich();
+    auto_edit(&mut p, &a, &AutoEditOptions::default());
+    let map = TimelineMap::new(&p);
+    let [hello, bye] = &p.camera_spans[..] else {
+        panic!("{:?}", p.camera_spans)
+    };
+    assert!(hello.layout == CameraLayout::Full && bye.layout == CameraLayout::Full);
+    let (h, b) = (map.resolve(&hello.span)[0], map.resolve(&bye.span)[0]);
+    assert_eq!(h.start, map.clip_range(1).unwrap().start);
+    assert!(
+        hello.span.end <= secs(8.0) - 400 * MS,
+        "back before the first action"
+    );
+    assert!(bye.span.start >= secs(29.0) && b.end == map.duration);
+    for z in &p.zooms {
+        let z = map.resolve(&z.span)[0];
+        assert!(
+            z.start >= h.end + 800 * MS && z.end <= b.start,
+            "zoom under a full screen camera"
+        );
+    }
+    // no camera, no telemetry, or a hand that works from the start: nothing to do
+    let spans = |edit: &dyn Fn(&mut Project, &mut HashMap<String, TakeAnalysis>)| {
+        let (mut p, mut a) = rich();
+        edit(&mut p, &mut a);
+        auto_edit(&mut p, &a, &AutoEditOptions::default());
+        p.camera_spans.len()
+    };
+    assert_eq!(spans(&|p, _| p.takes[0].camera = None), 0);
+    assert_eq!(spans(&|_, a| a.clear()), 0);
+    assert_eq!(
+        spans(&|_, a| {
+            let t = a.get_mut("t").unwrap().telemetry.as_mut().unwrap();
+            t.typing = (0..380).map(|i| i * 100 * MS).collect();
+        }),
+        0
+    );
+    // a layout chosen by the person at the start is not covered
+    let taken = |p: &mut Project, _: &mut _| {
+        p.camera_spans.push(CameraSpan {
+            id: "mine".into(),
+            span: Span::take("t", 0, secs(3.0)),
+            layout: CameraLayout::Hidden,
+            origin: Origin::Manual,
+        })
+    };
+    assert_eq!(spans(&taken), 2);
+}
+
+// ---------------------------------------------------------------------------------------------- zooms
+
+fn zooms(clicks: Vec<Click>, dur: f64) -> Vec<Zoom> {
+    let mut p = project("", vec![], dur);
+    auto_edit(&mut p, &with(Some(hand(clicks)), None), &only_zooms());
+    p.zooms
+}
+fn at(z: &Zoom) -> Vec2 {
+    match z.focus {
+        ZoomFocus::Fixed { at } => at,
+        ZoomFocus::FollowCursor => panic!("follows the cursor: {z:?}"),
+    }
+}
+#[test]
+fn a_zoom_arrives_before_the_click_and_can_be_read() {
+    let z = &zooms(vec![click(10.0, 0.3, 0.4)], 30.0)[..];
+    let [z] = z else { panic!("{z:?}") };
+    assert!((z.scale - 1.8).abs() < 1e-4 && at(z).dist(Vec2::new(0.3, 0.4)) < 0.01);
+    assert!(z.span.start + z.ease_in <= secs(10.0) - 300 * MS);
+    assert!(z.span.end - z.ease_out >= secs(10.0) + SEC);
+    assert_eq!(z.origin, Origin::Auto);
+    let z = zooms(vec![click(10.0, 0.98, 0.02)], 30.0);
+    assert!(at(&z[0]).dist(Vec2::new(0.98, 0.02)) < 0.01);
+}
+#[test]
+fn the_scale_comes_from_how_spread_the_action_is() {
+    let near = zooms(vec![click(10.0, 0.5, 0.5), click(11.0, 0.55, 0.52)], 30.0);
+    let wide = zooms(vec![click(10.0, 0.3, 0.5), click(11.0, 0.75, 0.55)], 30.0);
+    assert_eq!((near.len(), wide.len()), (1, 1));
+    assert!((near[0].scale - 1.8).abs() < 1e-4);
+    assert!(wide[0].scale < 1.5 && wide[0].scale >= 1.25, "{}", wide[0].scale);
+    let half = 0.5 / wide[0].scale;
+    if let ZoomFocus::Fixed { at } = wide[0].focus {
+        assert!(at.x - half < 0.3 && at.x + half > 0.75);
+    }
+    // all over the screen without a rest
+    let corners = [(0.05, 0.05), (0.95, 0.9), (0.1, 0.9), (0.9, 0.1)];
+    let all = (0..16)
+        .map(|i| click(8.0 + i as f64 * 1.2, corners[i % 4].0, corners[i % 4].1))
+        .collect();
+    assert_eq!(zooms(all, 40.0), []);
+}
+#[test]
+fn it_leaves_before_the_action_moves_elsewhere() {
+    let z = zooms(
+        vec![
+            click(10.0, 0.1, 0.1),
+            click(13.2, 0.9, 0.9),
+            click(24.0, 0.9, 0.9),
+        ],
+        40.0,
+    );
+    assert!(z.iter().all(|z| {
+        let covers = |t: f64| z.span.range().contains(secs(t));
+        !(covers(10.0) && covers(13.2))
+    }));
+    assert!(z[0].span.end <= secs(13.2), "{:?}", z[0].span);
+    for w in z.windows(2) {
+        assert!(w[1].span.start - w[0].span.end >= 1500 * MS);
+    }
+}
+#[test]
+fn close_zooms_become_one() {
+    // 4 s apart in the same place: out and in again would be a yo-yo
+    let z = zooms(
+        (0..5).map(|i| click(8.0 + i as f64 * 4.0, 0.4, 0.4)).collect(),
+        40.0,
+    );
+    assert_eq!(z.len(), 1);
+    assert!(z[0].span.range().contains(secs(8.0)) && z[0].span.range().contains(secs(24.0)));
+}
+#[test]
+fn the_ends_of_the_video_are_wide_and_the_stop_click_is_ignored() {
+    let z = zooms(vec![click(3.5, 0.5, 0.5), click(29.6, 0.9, 0.05)], 30.0);
+    assert!(z
+        .iter()
+        .all(|z| z.span.start >= secs(2.5) && z.span.end <= secs(29.0)));
+    assert!(z.iter().all(|z| z.span.end < secs(20.0)), "{z:?}");
+}
+#[test]
+fn typing_is_framed_where_the_person_clicked() {
+    let mut p = project("", vec![], 40.0);
+    let mut t = hand(vec![click(10.0, 0.25, 0.3)]);
+    // the pointer gets out of the way
+    t.cursor.push(CursorSample {
+        t: secs(10.5),
+        x: 0.9,
+        y: 0.9,
+    });
+    t.typing = (0..40).map(|i| secs(11.0) + i * 200 * MS).collect();
+    t.marks = vec![secs(30.0)];
+    auto_edit(&mut p, &with(Some(t), None), &only_zooms());
+    assert_eq!(p.zooms.len(), 2, "{:?}", p.zooms);
+    let z = &p.zooms[0];
+    assert!(z.span.range().contains(secs(18.8)), "{z:?}");
+    assert!(at(z).dist(Vec2::new(0.25, 0.3)) < 0.01, "{z:?}");
+    // a mark is an order, wherever the pointer is
+    assert!(p.zooms[1].span.range().contains(secs(30.0)));
+}
+#[test]
+fn zooms_are_measured_on_the_timeline() {
+    // Between the click and the next sentence there is a pause that is cut and work that is sped up: in take
+    // time the zoom lasts much longer than what the viewer sees, and what the viewer sees must be readable.
+    let words = talk(&[
+        ("Vamos preencher este campo aqui agora.", 0.2),
+        (
+            "Primeiro escolha com calma o campo que interessa e depois veja o que acontece.",
+            3.0,
+        ),
+        ("E pronto acabou por aqui.", 40.0),
+    ]);
+    let mut p = project("pt", words, 60.0);
+    let mut t = hand(vec![click(12.0, 0.3, 0.3)]);
+    t.typing = (0..90).map(|i| secs(14.0) + i * 200 * MS).collect();
+    let mut o = only_zooms();
+    (o.cut_silences, o.idle_speed) = (true, 4.0);
+    auto_edit(&mut p, &with(Some(t), None), &o);
+    assert!(!p.clips[0].cuts.is_empty() && !p.clips[0].speeds.is_empty());
+    let map = TimelineMap::new(&p);
+    let [z] = &p.zooms[..] else {
+        panic!("{:?}", p.zooms)
+    };
+    let seen = map.resolve(&z.span)[0];
+    assert!(z.span.range().len() > 2 * seen.len(), "{seen:?} {:?}", z.span);
+    assert!(seen.len() - z.ease_in - z.ease_out >= 1800 * MS - 10);
+    let click = map.source_to_timeline("t", secs(12.0))[0];
+    assert!(seen.start + z.ease_in + 390 * MS <= click);
+}
+#[test]
+fn it_follows_the_pointer_only_when_it_leaves() {
+    let mut p = project("", vec![], 40.0);
+    let mut t = hand(vec![click(10.0, 0.2, 0.5), click(20.0, 0.2, 0.5)]);
+    // around the second click the pointer explores the rest of the screen
+    t.cursor.extend((0..80).map(|i| CursorSample {
+        t: secs(20.1) + i * 20 * MS,
+        x: 0.2 + (i as f32 / 10.0).min(1.0) * 0.7,
+        y: 0.5,
+    }));
+    auto_edit(&mut p, &with(Some(t), None), &only_zooms());
+    assert_eq!(p.zooms.len(), 2);
+    assert!(matches!(p.zooms[0].focus, ZoomFocus::Fixed { .. }));
+    assert_eq!(p.zooms[1].focus, ZoomFocus::FollowCursor);
+}
+#[test]
+fn a_cropped_recording_is_framed_inside_the_crop() {
+    let mut p = project("", vec![], 40.0);
+    p.takes[0].crop = Rect::new(0.5, 0.5, 0.5, 0.5);
+    let t = hand(vec![click(10.0, 0.1, 0.1), click(20.0, 0.98, 0.98)]);
+    auto_edit(&mut p, &with(Some(t), None), &only_zooms());
+    let [z] = &p.zooms[..] else {
+        panic!("{:?}", p.zooms)
+    };
+    assert!(z.span.range().contains(secs(20.0)));
+    assert!(at(z).dist(Vec2::new(0.98, 0.98)) < 0.01);
+}
+#[test]
+fn a_stretch_used_twice_gets_its_zoom_once() {
+    let mut p = project("", vec![], 40.0);
+    let copy = Clip::take("t", 0, secs(40.0));
+    p.clips.push(copy);
+    let t = hand(vec![click(10.0, 0.3, 0.3)]);
+    auto_edit(&mut p, &with(Some(t), None), &only_zooms());
+    assert_eq!(p.zooms.len(), 1);
+    assert_eq!(TimelineMap::new(&p).resolve(&p.zooms[0].span).len(), 2);
+}
+
+// -------------------------------------------------------------------------------------- hostile, large
+
+#[test]
+fn hostile_input_cannot_break_the_document() {
+    let mut rng = Rng(77);
+    let texts = [
+        "",
+        "um",
+        "hum",
+        "é",
+        "vamos",
+        "vamos",
+        "lá.",
+        "\u{202E}\n\t",
+        "🎬",
+        "10",
+        "a b\nc",
+        "...",
+        "tipo",
+        "ví",
+        "vídeo",
+        "日本語のテキスト。",
+    ];
+    let (mut cut_some, mut zoomed, mut refused) = (0, 0, 0);
+    for round in 0..1500 {
+        let dur = [0, 1, SEC, 20 * SEC, 60 * SEC, 300 * SEC][rng.below(6) as usize];
+        // mostly plausible, sometimes absurd
+        let time = |r: &mut Rng| match r.below(30) {
+            0 => i64::MIN,
+            1 => i64::MAX,
+            2 => -SEC,
+            3 => dur + SEC,
+            _ => r.below(dur.max(1) as u64) as i64,
+        };
+        let coord = |r: &mut Rng| match r.below(25) {
+            0 => f32::NAN,
+            1 => f32::INFINITY,
+            2 => -3.0,
+            _ => r.below(1000) as f32 / 1000.0,
+        };
+        let mut p = project("pt", vec![], 1.0);
+        p.takes[0].duration = dur;
+        if rng.below(5) == 0 {
+            p.takes[0].crop = Rect::new(coord(&mut rng), 0.0, coord(&mut rng), 1.0);
+        }
+        p.takes[0].mic = Some(MediaRef {
+            offset: time(&mut rng),
+            ..Default::default()
+        });
+        let words: Vec<Word> = (0..rng.below(60))
+            .map(|_| {
+                let a = time(&mut rng);
+                let len = rng.below(600) as i64 * MS;
+                let b = if rng.below(20) == 0 {
+                    time(&mut rng)
+                } else {
+                    a.saturating_add(len)
+                };
+                Word::new(texts[rng.below(texts.len() as u64) as usize], a, b)
+            })
+            .collect();
+        p.takes[0].transcript = (rng.below(4) > 0).then(|| Transcript {
+            lang: ["pt", "en-US", "", "??"][rng.below(4) as usize].into(),
+            words,
+        });
+        // several pieces of the same take, some reversed or out of it
+        p.clips = (0..rng.below(4))
+            .map(|_| {
+                let (a, b) = (
+                    rng.below(dur.max(1) as u64) as i64,
+                    rng.below(2 * dur.max(1) as u64) as i64,
+                );
+                let mut c = Clip::take(if rng.below(9) == 0 { "none" } else { "t" }, a, b);
+                for _ in 0..rng.below(3) {
+                    let (a, b) = (
+                        rng.below(dur.max(1) as u64) as i64,
+                        rng.below(dur.max(1) as u64) as i64,
+                    );
+                    c.cuts.push(Cut {
+                        dismissed: rng.below(2) == 0,
+                        ..Cut::new(
+                            a,
+                            b,
+                            [CutReason::Manual, CutReason::Silence, CutReason::Ai][rng.below(3) as usize],
+                        )
+                    });
+                }
+                if rng.below(3) == 0 {
+                    c.speeds.push(SpeedSpan {
+                        range: TimeRange::new(a, a + 2 * SEC),
+                        speed: [0.0, f64::NAN, -1.0, 1e300, 2.0][rng.below(5) as usize],
+                        origin: Origin::Manual,
+                    });
+                }
+                c
+            })
+            .collect();
+        let telemetry = (rng.below(4) > 0).then(|| Telemetry {
+            cursor: (0..rng.below(200))
+                .map(|_| CursorSample {
+                    t: time(&mut rng),
+                    x: coord(&mut rng),
+                    y: coord(&mut rng),
+                })
+                .collect(),
+            clicks: (0..rng.below(12))
+                .map(|_| Click {
+                    t: time(&mut rng),
+                    x: coord(&mut rng),
+                    y: coord(&mut rng),
+                    button: Button::Right,
+                    up: time(&mut rng),
+                })
+                .collect(),
+            scrolls: (0..rng.below(5))
+                .map(|_| Scroll {
+                    t: time(&mut rng),
+                    dy: coord(&mut rng),
+                })
+                .collect(),
+            keys: (0..rng.below(5))
+                .map(|_| KeyPress {
+                    t: time(&mut rng),
+                    keys: vec![],
+                })
+                .collect(),
+            marks: (0..rng.below(3)).map(|_| time(&mut rng)).collect(),
+            typing: (0..rng.below(40)).map(|_| time(&mut rng)).collect(),
+            ..Default::default()
+        });
+        let levels = (rng.below(3) == 0).then(|| {
+            let db: Vec<f32> = (0..rng.below(3000))
+                .map(|i| match rng.below(40) {
+                    0 => f32::NAN,
+                    1 => f32::INFINITY,
+                    _ if (i / 200) % 2 == 0 => -70.0 + rng.noise(),
+                    _ => -20.0 + rng.noise(),
+                })
+                .collect();
+            LevelTrack {
+                hop: [0, -5, 10 * MS, i64::MAX][rng.below(4) as usize],
+                voice: if rng.below(3) == 0 {
+                    vec![0.9; db.len()]
+                } else {
+                    vec![0.1; 3]
+                },
+                db,
+            }
+        });
+        let o = AutoEditOptions {
+            min_silence: [0, -SEC, 700 * MS, i64::MAX, i64::MIN][rng.below(5) as usize],
+            padding: [140 * MS, 0, i64::MIN, i64::MAX][rng.below(4) as usize],
+            idle_speed: [4.0, f64::NAN, 1e300, -1.0][rng.below(4) as usize],
+            zoom_scale: [1.8, f32::NAN, 0.0, 1e30, 1.07][rng.below(5) as usize],
+            closing_card: rng.below(2) == 0,
+            music: rng.below(2) == 0,
+            ..Default::default()
+        };
+        let before = p.clone();
+        let a = with(telemetry.clone(), levels);
+        let r = auto_edit(&mut p, &a, &o);
+        let map = TimelineMap::new(&p);
+        cut_some += usize::from(r.silences_cut + r.fillers_cut + r.retakes_cut > 0);
+        zoomed += usize::from(r.zooms > 0);
+        refused += usize::from(!r.warnings.is_empty());
+
+        let takes = |p: &Project| -> Vec<Clip> {
+            p.clips
+                .iter()
+                .filter(|c| c.take_id().is_some())
+                .cloned()
+                .collect()
+        };
+        for (c, old) in takes(&p).iter().zip(takes(&before)) {
+            assert_eq!(c.range, old.range);
+            if c.take_id() == Some("none") {
+                assert!(format!("{c:?}") == format!("{old:?}") || c.transition.is_some());
+                continue;
+            }
+            for k in old
+                .cuts
+                .iter()
+                .filter(|k| k.dismissed || k.reason.origin() != Origin::Auto)
+            {
+                assert!(c.cuts.contains(k), "round {round}");
+            }
+            let auto: Vec<&Cut> = c
+                .cuts
+                .iter()
+                .filter(|k| !k.dismissed && k.reason.origin() == Origin::Auto)
+                .collect();
+            for w in auto.windows(2) {
+                assert!(w[0].range.end <= w[1].range.start);
+            }
+            // of what the person's own cuts had left
+            let theirs: Vec<TimeRange> = old
+                .cuts
+                .iter()
+                .filter(|k| !k.dismissed && k.reason.origin() != Origin::Auto)
+                .map(|k| k.range)
+                .collect();
+            let length = |v: Vec<TimeRange>| v.iter().map(|r| r.len()).sum::<Us>();
+            let before = length(subtract_ranges(c.range, &theirs));
+            let gone = auto
+                .iter()
+                .map(|k| length(subtract_ranges(k.range, &theirs)))
+                .sum::<Us>();
+            assert!(gone * 100 <= before * 75, "round {round}: {gone} of {before}");
+            for k in &auto {
+                assert!(!k.range.is_empty() && k.range.start >= c.range.start && k.range.end <= c.range.end);
+                assert!(!old
+                    .cuts
+                    .iter()
+                    .any(|d| d.dismissed && d.range.intersect(&k.range).is_some()));
+                for q in telemetry.iter().flat_map(|t| &t.clicks) {
+                    let real = q.x.is_finite() && q.y.is_finite() && q.t < dur - SEC;
+                    assert!(
+                        !(real && k.range.contains(q.t)),
+                        "round {round}: {:?} cuts a click",
+                        k.range
+                    );
+                }
+            }
+            for s in c.speeds.iter().filter(|s| s.origin == Origin::Auto) {
+                assert!(s.speed > 1.0 && s.speed <= Clip::MAX_SPEED && !s.range.is_empty());
+                assert!(!auto.iter().any(|k| k.range.overlaps(&s.range)));
+            }
+        }
+        let last = p.zooms.iter().filter(|z| z.origin == Origin::Auto);
+        for z in last {
+            assert!(z.scale.is_finite() && (1.0..=6.0).contains(&z.scale), "{z:?}");
+            assert!(z.span.start < z.span.end && z.span.start >= 0);
+            assert!(!map.resolve(&z.span).is_empty());
+            if let ZoomFocus::Fixed { at } = z.focus {
+                assert!(
+                    (0.0..=1.0).contains(&at.x) && (0.0..=1.0).contains(&at.y),
+                    "{z:?}"
+                );
+            }
+        }
+        let mut ids: Vec<&Id> = p.clips.iter().map(|c| &c.id).collect();
+        ids.extend(p.zooms.iter().map(|z| &z.id));
+        ids.extend(p.clips.iter().flat_map(|c| &c.cuts).map(|c| &c.id));
+        let n = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), n);
+        let cues = captions::cues(&p, &map);
+        assert!(cues.iter().all(|c| c.start < c.end && c.end <= map.duration));
+        assert!(
+            cues.windows(2).all(|c| c[0].end <= c[1].start),
+            "round {round}: {cues:#?}"
+        );
+        let once = p.clone();
+        assert_eq!(auto_edit(&mut p, &a, &o), r, "round {round}");
+        // through text, because a NaN written by hand differs from itself
+        assert!(format!("{p:?}") == format!("{once:?}"), "round {round}");
+    }
+    assert!(
+        cut_some > 200 && zoomed > 100 && refused > 20,
+        "{cut_some} {zoomed} {refused}"
+    );
+}
+
+/// Prints the times of one hour; run with `--release -- --nocapture one_hour` to measure. The limit is loose
+/// because this also runs without optimisation on a busy machine.
+#[test]
+fn one_hour_is_quick() {
+    let mut rng = Rng(1);
+    let (mut words, mut at) = (vec![], 0.5);
+    while at < 3590.0 {
+        for i in 0..rng.below(14) + 3 {
+            let len = 0.15 + rng.below(30) as f64 / 100.0;
+            let text = [
+                "vamos", "abrir", "o", "arquivo", "hum", "de", "vídeo", "e", "salvar",
+            ][rng.below(9) as usize];
+            words.push(w(
+                &if i % 9 == 8 {
+                    format!("{text}.")
+                } else {
+                    text.into()
+                },
+                at,
+                at + len,
+            ));
+            at += len + 0.05;
+        }
+        at += rng.below(30) as f64 / 10.0;
+    }
+    let mut t = Telemetry {
+        cursor: (0..3600 * 120)
+            .map(|i| {
+                let k = i as f32 / 900.0;
+                let still = (i / 1200) % 2 == 0;
+                CursorSample {
+                    t: i * SEC / 120,
+                    x: if still { 0.4 } else { 0.5 + 0.4 * k.sin() },
+                    y: if still { 0.4 } else { 0.5 + 0.4 * (k * 1.3).cos() },
+                }
+            })
+            .collect(),
+        ..Default::default()
+    };
+    t.clicks = (0..1500)
+        .map(|i| {
+            click(
+                1.0 + i as f64 * 2.4,
+                rng.below(100) as f32 / 100.0,
+                rng.below(100) as f32 / 100.0,
+            )
+        })
+        .collect();
+    t.typing = (0..12_000)
+        .map(|i| (i / 40) * 12 * SEC + (i % 40) * 150 * MS)
+        .collect();
+    let mut db = vec![-65.0f32; 360_000];
+    for w in &words {
+        db[(w.start / 10_000) as usize..(w.end / 10_000) as usize].fill(-20.0);
+    }
+    let levels = LevelTrack {
+        hop: LevelTrack::HOP,
+        db,
+        voice: vec![],
+    };
+    let mut p = project("pt", words, 3600.0);
+    let a = with(Some(t), Some(levels));
+    let clock = std::time::Instant::now();
+    let r = auto_edit(&mut p, &a, &everything());
+    let edit = clock.elapsed();
+    let map = TimelineMap::new(&p);
+    let clock = std::time::Instant::now();
+    let cues = captions::cues(&p, &map);
+    println!(
+        "auto_edit {edit:?}, cues {:?} ({}), {r:?}",
+        clock.elapsed(),
+        cues.len()
+    );
+    assert!(r.silences_cut > 100 && r.zooms > 50 && cues.len() > 500);
+    assert!(edit.as_secs() < 20 && clock.elapsed().as_secs() < 20);
+}
