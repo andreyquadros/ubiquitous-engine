@@ -109,9 +109,16 @@ pub trait Encoder: Send {
 #[cfg(target_os = "macos")]
 #[path = "macos/mod.rs"]
 mod os;
+/// Shared with the recorder of `takeo-capture`; not part of the portable interface.
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use os::apple;
 #[cfg(target_os = "windows")]
 #[path = "windows/mod.rs"]
 mod os;
+#[cfg(any(target_os = "macos", test))]
+#[path = "macos/planes.rs"]
+mod planes;
 
 /// Reads duration, size and tracks without decoding.
 pub fn probe(_path: &Path) -> Result<MediaInfo> {
