@@ -98,6 +98,8 @@ fn a_recording_with_a_pause_and_a_still_screen() {
     play(&sink, Track::Camera, 200, 3);
     assert!(sink.has_camera());
     play(&sink, Track::Screen, 60, 10);
+    // Measured and not assumed: opening the encoder takes a second on a virtual machine.
+    let camera_from = s.status().elapsed;
     play(&sink, Track::Camera, 180, 5);
     // Nothing moves for 1.5 s. The ticker must write a picture by itself.
     std::thread::sleep(Duration::from_millis(1500));
@@ -136,7 +138,12 @@ fn a_recording_with_a_pause_and_a_still_screen() {
     let camera = take.camera.unwrap();
     let i = probe(&dir.path().join(&camera.path)).unwrap();
     assert_eq!((i.width, i.height), (320, 240));
-    assert!((200_000..1_000_000).contains(&camera.offset), "{}", camera.offset);
+    assert!(camera_from >= 300_000, "{camera_from}");
+    assert!(
+        (camera.offset - camera_from).abs() < 50_000,
+        "{} {camera_from}",
+        camera.offset
+    );
     assert!((camera.offset + i.duration - take.duration).abs() < 100_000);
     // Tracks that never got a sample leave no file behind.
     assert!(take.mic.is_none() && take.system.is_none());
