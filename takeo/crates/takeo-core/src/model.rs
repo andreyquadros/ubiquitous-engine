@@ -261,9 +261,11 @@ pub struct Clip {
     pub range: TimeRange,
     /// Parts of `range` that are not shown. Cuts are data instead of clip splits: two hundred silences stay
     /// one clip on the timeline, each can be brought back, and running the automatic edit again replaces only
-    /// its own.
+    /// its own. After a trim some may lie outside `range`: they are kept so that dragging the edge back finds
+    /// them again, and whoever draws them intersects them with `range`.
     pub cuts: Vec<Cut>,
-    /// Stretches that do not play at normal speed. They never overlap; if they do, the last one wins.
+    /// Stretches that do not play at normal speed (may also exceed `range`). They never overlap; if they do,
+    /// the last one wins.
     pub speeds: Vec<SpeedSpan>,
     /// Linear gain of the clip's own audio.
     pub volume: f32,
