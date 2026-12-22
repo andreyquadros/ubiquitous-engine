@@ -1098,3 +1098,78 @@ fn pack(f: &Nv12Frame, w: usize, h: usize, out: &mut Vec<u8>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn versions() {
+        for (v, new) in [
+            ("ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright", false),
+            ("ffmpeg version 5.0.1", false),
+            ("ffmpeg version 5.1", true),
+            ("ffmpeg version n7.1-3-gabc", true),
+            ("ffmpeg version 8.0-full_build-www.gyan.dev", true),
+            ("ffmpeg version N-113007-g8d24a28d06", true),
+            ("ffmpeg version 2024-01-01-git-abc", true),
+            ("", true),
+        ] {
+            assert_eq!(modern_version(v), new, "{v}");
+        }
+    }
+    #[test]
+    fn what_ffprobe_says_is_not_trusted() {
+        for v in [
+            json!(null),
+            json!([]),
+            json!({}),
+            json!({"streams": []}),
+            json!({"streams": 3}),
+            json!({"streams": [{"codec_type": "video"}]}),
+            json!({"streams": [{"codec_type": "video", "width": 0, "height": 5}]}),
+            json!({"streams": [{"codec_type": "video", "width": 99_999_999, "height": 99_999_999}]}),
+            json!({"streams": [{"codec_type": "video", "width": -4, "height": 10}]}),
+            json!({"streams": [{"codec_type": "subtitle"}]}),
+        ] {
+            assert!(parse_probe(&v).is_none(), "{v}");
+        }
+        let odd = json!({
+            "streams": [{
+                "codec_type": "video", "index": 0, "width": 641, "height": 1, "avg_frame_rate": "0/0",
+                "r_frame_rate": "1e400/1", "sample_aspect_ratio": "0:1", "duration": "nan",
+                "side_data_list": [{"rotation": "inf"}], "pix_fmt": 7
+            }],
+            "format": {"duration": "-12", "start_time": "N/A"}
+        });
+        let p = parse_probe(&odd).unwrap();
+        assert_eq!((p.info.width, p.info.height, p.info.duration), (640, 2, 0));
+        assert_eq!(p.info.fps, 30.0);
+    }
+    #[test]
+    fn cover_art_is_not_a_video() {
+        let v = json!({
+            "streams": [
+                {"codec_type": "audio", "index": 0, "duration": "3.5"},
+                {"codec_type": "video", "index": 1, "width": 600, "height": 600, "disposition": {"attached_pic": 1}}
+            ],
+            "format": {"duration": "3.6"}
+        });
+        let p = parse_probe(&v).unwrap();
+        assert!(p.video.is_none() && p.info.has_audio);
+        assert_eq!(p.info.duration, 3_500_000);
+    }
+    #[test]
+    fn squeezed_pixels_and_sizes() {
+        let v = json!({"streams": [{
+            "codec_type": "video", "index": 0, "width": 720, "height": 576, "sample_aspect_ratio": "64:45"
+        }]});
+        let p = parse_probe(&v).unwrap();
+        assert_eq!((p.info.width, p.info.height), (1024, 576));
+        assert_eq!(fit(1920, 1080, Some(960)), (960, 540));
+        assert_eq!(fit(100, 50, Some(960)), (100, 50));
+        let (w, h) = fit(32_000, 2, Some(100));
+        assert!(w == 100 && h == 2, "{w}x{h}");
+    }
+}

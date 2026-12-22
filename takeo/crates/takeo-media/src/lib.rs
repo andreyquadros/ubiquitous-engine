@@ -225,7 +225,7 @@ pub fn open_video(path: &Path, opts: DecodeOptions) -> Result<Box<dyn VideoDecod
     )
 }
 pub fn create_encoder(cfg: &EncoderConfig) -> Result<Box<dyn Encoder>> {
-    if cfg.width < 2 || cfg.height < 2 || cfg.width % 2 != 0 || cfg.height % 2 != 0 {
+    if cfg.width < 2 || cfg.height < 2 || !cfg.width.is_multiple_of(2) || !cfg.height.is_multiple_of(2) {
         return Err(MediaError::Unsupported(format!(
             "tamanho de vídeo {}x{} (precisa ser par)",
             cfg.width, cfg.height
