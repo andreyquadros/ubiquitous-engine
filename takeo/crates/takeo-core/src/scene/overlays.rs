@@ -3,12 +3,16 @@
 use super::draw::*;
 use super::ease;
 use super::graphics;
+use super::ink;
 use super::screen::redact;
 use super::text::{fit, Fitted, Type};
+use super::view::View;
 use super::xform::*;
 use super::SceneContext;
 use crate::geom::{Color, Rect, Vec2};
-use crate::model::{Align, AnimationKind, BrandKit, FontFamily, Overlay, OverlayKind, Space, TextStyle};
+use crate::model::{
+    Align, Anchor, AnimationKind, BrandKit, FontFamily, Overlay, OverlayKind, Space, TextStyle,
+};
 use crate::motion::progress;
 use crate::time::{TimeRange, Us};
 
@@ -122,8 +126,44 @@ fn on_canvas(o: &Overlay) -> bool {
         )
 }
 
-pub fn screen_overlays(ctx: &SceneContext, t: Us, place: &Place, out: &mut Vec<Draw>) {
+/// Time since the start of the drawing, in its own clock: the recording's when it was drawn there, so a cut in the
+/// middle takes the same part from both.
+fn drawing_time(ctx: &SceneContext, o: &Overlay, r: TimeRange, t: Us) -> Us {
+    match &o.span.anchor {
+        Anchor::Take { take } => ctx
+            .map
+            .at(t)
+            .filter(|s| s.take.as_ref() == Some(take))
+            .map_or(t - r.start, |s| s.to_source(t) - o.span.start),
+        Anchor::Timeline => t - o.span.start,
+        Anchor::TakePoint { .. } => t - r.start,
+    }
+}
+
+/// Whiteboards lie right over the recording, under every other element, and end where it ends.
+pub fn screen_boards(ctx: &SceneContext, t: Us, view: &View, out: &mut Vec<Draw>) {
     for (o, r) in active(ctx, t).filter(|(o, _)| !on_canvas(o)) {
+        if let OverlayKind::Board { style } = o.kind {
+            let opacity = anim(o, r, t, view.unit).opacity;
+            if opacity > 0.001 {
+                let under_bar = view.bar > 0.0;
+                ink::board(
+                    style,
+                    view.full,
+                    view.visible,
+                    view.radius,
+                    under_bar,
+                    opacity,
+                    out,
+                );
+            }
+        }
+    }
+}
+pub fn screen_overlays(ctx: &SceneContext, t: Us, place: &Place, out: &mut Vec<Draw>) {
+    for (o, r) in
+        active(ctx, t).filter(|(o, _)| !on_canvas(o) && !matches!(o.kind, OverlayKind::Board { .. }))
+    {
         overlay(ctx, o, r, t, place, out);
     }
 }
@@ -245,6 +285,14 @@ fn overlay(ctx: &SceneContext, o: &Overlay, r: TimeRange, t: Us, place: &Place, 
             }));
             fade_all(&mut v, a.opacity);
             out.append(&mut v);
+            return;
+        }
+        OverlayKind::Ink { strokes } => {
+            pivot = place.area.center();
+            ink::strokes(strokes, drawing_time(ctx, o, r, t), place.area, &mut v);
+        }
+        OverlayKind::Board { style } => {
+            ink::board(*style, place.area, place.area, 0.0, false, a.opacity, out);
             return;
         }
         // Kept apart, with no animation (`SceneContext::redactions`).

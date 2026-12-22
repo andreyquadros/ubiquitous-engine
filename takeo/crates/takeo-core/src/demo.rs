@@ -4,10 +4,13 @@
 //! The files it names do not exist; whoever draws it supplies the pictures.
 
 use crate::geom::{Color, Rect, Vec2};
+use crate::ink::{BoardSpan, BoardStyle, InkPoint, InkStroke, InkTool};
 use crate::model::*;
 use crate::motion::{Ease, Key, MotionLayer, MotionScene, MotionShape};
 use crate::scene::TelemetryMap;
-use crate::telemetry::{Button, Click, CursorSample, CursorShape, KeyPress, Scroll, ShapeChange, Telemetry};
+use crate::telemetry::{
+    Button, Click, CursorSample, CursorShape, FullscreenChange, KeyPress, Scroll, ShapeChange, Telemetry,
+};
 use crate::time::{secs, TimeRange, Us, MS, SEC};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -104,8 +107,100 @@ pub fn telemetry() -> TelemetryMap {
         marks: vec![secs(30.0)],
         typing: (0..12).map(|i| secs(24.4) + i * 160 * MS).collect(),
         scale: 2.0,
+        ..Default::default()
     };
     HashMap::from([(RECORDED.to_string(), Arc::new(tele))])
+}
+
+/// A lesson: slides in full screen from 5 to 14 s, marks made over the screen, a whiteboard from 20 to 30 s. As
+/// the automatic edit leaves it, without cuts.
+pub fn lesson() -> (Project, TelemetryMap) {
+    let stroke = |tool, color, width: f32, from: f64, points: &[(f32, f32)]| InkStroke {
+        tool,
+        color: Color::hex(color),
+        width,
+        points: points
+            .iter()
+            .enumerate()
+            .map(|(i, (x, y))| InkPoint {
+                t: secs(from) + i as Us * 25 * MS,
+                x: *x,
+                y: *y,
+            })
+            .collect(),
+        erased: None,
+    };
+    let curve = |n: usize, f: &dyn Fn(f32) -> (f32, f32)| -> Vec<(f32, f32)> {
+        (0..n).map(|i| f(i as f32 / (n - 1) as f32)).collect()
+    };
+    let around = curve(40, &|k| {
+        let a = k * 6.6 - 1.2;
+        (0.42 + 0.12 * a.cos(), 0.4 + 0.11 * a.sin())
+    });
+    let wave = curve(60, &|k| {
+        (0.16 + 0.6 * k, 0.62 - 0.3 * k - 0.05 * (k * 19.0).sin())
+    });
+    let mut takes = telemetry();
+    if let Some(t) = takes.get_mut(RECORDED) {
+        let t = Arc::make_mut(t);
+        t.fullscreen = vec![
+            FullscreenChange {
+                t: secs(5.0),
+                on: true,
+            },
+            FullscreenChange {
+                t: secs(14.0),
+                on: false,
+            },
+        ];
+        t.boards = vec![BoardSpan {
+            start: secs(20.0),
+            end: secs(30.0),
+            style: BoardStyle::Grid,
+        }];
+        let coral = 0xFF5A36;
+        t.ink = vec![
+            stroke(InkTool::Pen, coral, 0.007, 15.0, &around),
+            stroke(
+                InkTool::Highlighter,
+                0xFFD23F,
+                0.035,
+                16.4,
+                &curve(20, &|k| (0.3 + 0.3 * k, 0.62)),
+            ),
+            stroke(InkTool::Arrow, coral, 0.008, 17.0, &[(0.75, 0.2), (0.56, 0.36)]),
+            // The board: axes, a curve, a mark on it.
+            stroke(
+                InkTool::Arrow,
+                0x171B45,
+                0.007,
+                21.0,
+                &[(0.14, 0.8), (0.14, 0.16)],
+            ),
+            stroke(InkTool::Arrow, 0x171B45, 0.007, 21.8, &[(0.14, 0.8), (0.84, 0.8)]),
+            stroke(InkTool::Pen, 0x4650E5, 0.009, 22.6, &wave),
+            stroke(InkTool::Ellipse, coral, 0.007, 25.0, &[(0.66, 0.22), (0.8, 0.44)]),
+            stroke(InkTool::Rect, 0x1E9E6A, 0.006, 26.0, &[(0.2, 0.2), (0.36, 0.32)]),
+        ];
+    }
+    let mut p = project();
+    p.clips = vec![Clip::take(RECORDED, 0, 40 * SEC)];
+    p.camera_spans.clear();
+    p.zooms.clear();
+    p.overlays = takes
+        .get(RECORDED)
+        .map(|t| crate::ink::overlays(&RECORDED.to_string(), 40 * SEC, t))
+        .unwrap_or_default();
+    for (i, o) in p.overlays.iter_mut().enumerate() {
+        o.id = format!("ink-{i}");
+    }
+    p.full_spans = vec![FullSpan {
+        id: "slides".into(),
+        span: Span::take(RECORDED, secs(5.0), secs(14.0)),
+        camera: true,
+        origin: Origin::Auto,
+    }];
+    (p, takes)
 }
 
 fn transcript() -> Transcript {
