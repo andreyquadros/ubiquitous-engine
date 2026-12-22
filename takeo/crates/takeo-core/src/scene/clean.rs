@@ -116,7 +116,6 @@ fn overlay(o: &mut Overlay) {
     }
     let boxed = Rect::new(0.3, 0.3, 0.4, 0.4);
     match &mut o.kind {
-        OverlayKind::Ink { .. } | OverlayKind::Board { .. } => {}
         OverlayKind::Text {
             rect: r,
             text: t,
