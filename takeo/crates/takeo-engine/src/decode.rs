@@ -425,6 +425,7 @@ pub(crate) mod tests {
         // One microsecond short is the same frame, not the previous.
         assert_eq!(pts(&mut r, 33_332), 33_333);
         assert_eq!(pts(&mut r, 90_000), 66_667);
+        assert_eq!(pts(&mut r, 120_000), 100_000);
         assert_eq!(pts(&mut r, 4 * SEC), 100_000);
         assert_eq!(pts(&mut r, 5 * SEC), 5 * SEC);
         assert_eq!(seeks.load(Ordering::Relaxed), 0);

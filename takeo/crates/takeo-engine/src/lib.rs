@@ -65,8 +65,12 @@ pub(crate) fn explain(e: anyhow::Error, what: &str) -> anyhow::Error {
 }
 fn is_disk_full(e: &anyhow::Error) -> bool {
     let by_code = e.chain().any(|c| {
-        c.downcast_ref::<std::io::Error>()
-            .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull)
+        let io = match c.downcast_ref::<takeo_media::MediaError>() {
+            // Transparent, so it hides from the chain.
+            Some(takeo_media::MediaError::Io(io)) => Some(io),
+            _ => c.downcast_ref::<std::io::Error>(),
+        };
+        io.is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull)
     });
     // Codecs only hand over a text. ENOSPC as ffmpeg writes it, HRESULT 0x80070070, AVErrorDiskFull.
     let text = format!("{e:#}").to_lowercase();
