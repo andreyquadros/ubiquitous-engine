@@ -145,7 +145,11 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
             shared.health.warn("a câmera ainda não enviou nenhuma imagem");
         }
     }
-    let input = Input::start(shared.telemetry.clone())?;
+    let whole = match cfg.source {
+        Source::Display(id) => u32::try_from(id).ok(),
+        _ => None,
+    };
+    let input = Input::start(shared.telemetry.clone(), whole)?;
     if !input.keys {
         shared
             .health

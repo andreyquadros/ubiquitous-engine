@@ -358,7 +358,7 @@ fn the_tap_and_the_polling_start_and_stop() {
     clock.anchor(host_now_ns());
     let tel = Arc::new(crate::common::TelemetryBuilder::new(clock, area, 1.0));
     for _ in 0..3 {
-        let i = Input::start(tel.clone()).unwrap();
+        let i = Input::start(tel.clone(), Some(objc2_core_graphics::CGMainDisplayID())).unwrap();
         std::thread::sleep(Duration::from_millis(50));
         drop(i);
     }

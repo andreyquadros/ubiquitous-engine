@@ -183,6 +183,39 @@ fn foreign_windows() -> Vec<(Retained<Dict>, CGRect)> {
         })
         .collect()
 }
+/// Whether a window of another program fills the display right now.
+pub fn presenting(display: u32) -> bool {
+    autoreleasepool(|_| {
+        let Some(area) = display_bounds(display) else {
+            return false;
+        };
+        let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+        let me = std::process::id();
+        let windows: Vec<_> = window_list(options, 0)
+            .into_iter()
+            .filter_map(|d| {
+                let e = Entry(&d);
+                // SAFETY: constants of CoreGraphics.
+                let (layer, pid, alpha) = unsafe {
+                    (
+                        e.number(kCGWindowLayer)?,
+                        e.number(kCGWindowOwnerPID)?,
+                        e.number(kCGWindowAlpha).unwrap_or(1.0),
+                    )
+                };
+                Some(rules::Front {
+                    pid: pid as u32,
+                    layer: layer as i32,
+                    alpha: alpha as f32,
+                    rect: rect(e.bounds()?),
+                })
+            })
+            // Our drawing overlay covers the display too.
+            .filter(|w| w.pid != me)
+            .collect();
+        rules::presenting(rect(area), &windows)
+    })
+}
 pub fn sees_foreign_titles() -> bool {
     autoreleasepool(|_| {
         foreign_windows().iter().any(|(d, _)| {

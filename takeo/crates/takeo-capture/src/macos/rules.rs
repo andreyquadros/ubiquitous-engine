@@ -43,6 +43,52 @@ pub fn window_area(window: Rect, content: Rect) -> Rect {
     Rect::new(window.x - content.x * w, window.y - content.y * h, w, h)
 }
 
+// ----------------------------------------------------------------------------------------- presentation
+
+/// A window of another program, as the window server lists them (front to back).
+#[derive(Debug, Clone, Copy)]
+pub struct Front {
+    pub pid: u32,
+    pub layer: i32,
+    pub alpha: f32,
+    pub rect: Rect,
+}
+/// The menu bar's window layer; panels, the Dock and status items are at this one or below.
+const MENU_BAR: i32 = 24;
+const SYSTEM: std::ops::RangeInclusive<i32> = 1..=MENU_BAR + 1;
+
+/// Whether what is in front fills the display: slides, a video or a program in full screen.
+pub fn presenting(display: Rect, windows: &[Front]) -> bool {
+    let near = |a: f32, b: f32, by: f32| (a - b).abs() <= by;
+    let end = |r: &Rect| (r.x + r.w, r.y + r.h);
+    let menu_bar = windows
+        .iter()
+        .any(|w| w.layer == MENU_BAR && near(w.rect.x, display.x, 2.0) && near(w.rect.w, display.w, 2.0));
+    // Below a notch a program in full screen starts lower, but so does a maximised one under the menu bar.
+    let top = if menu_bar { 2.0 } else { 40.0 };
+    let covers = |r: &Rect| {
+        near(r.x, display.x, 2.0)
+            && near(end(r).0, end(&display).0, 2.0)
+            && near(end(r).1, end(&display).1, 2.0)
+            && near(r.y, display.y, top)
+    };
+    let on_display = |r: &Rect| {
+        let w = end(r).0.min(end(&display).0) - r.x.max(display.x);
+        let h = end(r).1.min(end(&display).1) - r.y.max(display.y);
+        w > 0.0 && h > 0.0 && w * h > 0.5 * r.w * r.h
+    };
+    let seen = || windows.iter().filter(|w| w.alpha >= 0.5 && on_display(&w.rect));
+    let first = seen().find(|w| w.layer == 0 && w.rect.w >= 80.0 && w.rect.h >= 60.0);
+    if first.is_some_and(|w| covers(&w.rect)) {
+        return true;
+    }
+    // Slide shows may play far above ordinary windows, and so do the invisible sheets of drawing and dimming
+    // tools. Only the program that is also in front below them is presenting.
+    seen()
+        .filter(|w| w.layer > 0 && !SYSTEM.contains(&w.layer) && covers(&w.rect))
+        .any(|w| first.is_none_or(|f| f.pid == w.pid))
+}
+
 // ------------------------------------------------------------------------------------------------ sound
 
 /// Any rate and number of channels to 48 kHz stereo. Linear interpolation: both sources are asked for 48 kHz,
@@ -251,6 +297,43 @@ mod tests {
         assert_eq!(window_area(win, Rect::new(f32::NAN, 0.0, 1.0, 1.0)), win);
     }
 
+    #[test]
+    fn a_presentation_is_told_from_ordinary_windows() {
+        let display = Rect::new(1440.0, 0.0, 1512.0, 982.0);
+        let w = |pid, layer, x: f32, y, w, h| Front {
+            pid,
+            layer,
+            alpha: 1.0,
+            rect: Rect::new(1440.0 + x, y, w, h),
+        };
+        let menu = w(1, 24, 0.0, 0.0, 1512.0, 38.0);
+        let dock = w(2, 20, 0.0, 0.0, 1512.0, 982.0);
+        let full = w(9, 0, 0.0, 0.0, 1512.0, 982.0);
+        let below_notch = w(9, 0, 0.0, 38.0, 1512.0, 944.0);
+        let small = w(9, 0, 100.0, 100.0, 800.0, 600.0);
+        let slides = w(9, 1000, 0.0, 0.0, 1512.0, 982.0);
+        let elsewhere = w(9, 0, -1440.0, 0.0, 1440.0, 900.0);
+        let bubble = w(5, 3, 20.0, 700.0, 200.0, 200.0);
+        for (windows, expected) in [
+            (vec![], false),
+            (vec![menu, dock, small], false),
+            (vec![menu, dock, small, full], false),
+            (vec![dock, full], true),
+            (vec![bubble, full, small], true),
+            // Maximised under the menu bar, against full screen on a display with a notch.
+            (vec![menu, below_notch], false),
+            (vec![below_notch], true),
+            // Slides above everything; the presenter's window on another display does not matter.
+            (vec![slides, menu, small], true),
+            (vec![slides, menu, elsewhere], true),
+            (vec![elsewhere, menu, small], false),
+            // The sheet of a drawing tool over someone else's window.
+            (vec![Front { pid: 5, ..slides }, menu, small], false),
+            (vec![Front { alpha: 0.0, ..full }, menu, small], false),
+        ] {
+            assert_eq!(presenting(display, &windows), expected, "{windows:?}");
+        }
+    }
     #[test]
     fn resampling_has_no_seams_between_chunks() {
         let mut r = ToStereo::default();

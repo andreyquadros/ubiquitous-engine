@@ -29,7 +29,8 @@ pub struct Input {
     pub keys: bool,
 }
 impl Input {
-    pub fn start(telemetry: Arc<TelemetryBuilder>) -> std::io::Result<Self> {
+    /// `display` is the one being recorded whole, to notice when a presentation fills it.
+    pub fn start(telemetry: Arc<TelemetryBuilder>, display: Option<u32>) -> std::io::Result<Self> {
         let mut this = Self {
             stop: Arc::default(),
             threads: vec![],
@@ -44,6 +45,13 @@ impl Input {
                 .spawn(move || autoreleasepool(|_| run_tap(tel, &stop, &tx)))?;
             this.threads.push(t);
             this.keys = rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false);
+        }
+        if let Some(id) = display {
+            let (stop, tel) = (this.stop.clone(), telemetry.clone());
+            let t = std::thread::Builder::new()
+                .name("takeo-front".into())
+                .spawn(move || run_front(&tel, id, &stop))?;
+            this.threads.push(t);
         }
         let (stop, buttons) = (this.stop.clone(), !this.keys);
         let t = std::thread::Builder::new()
@@ -230,6 +238,19 @@ fn run_poll(telemetry: &Arc<TelemetryBuilder>, stop: &Arc<AtomicBool>, buttons: 
             Some(d) => std::thread::sleep(d),
             None => next = Instant::now(),
         }
+    }
+}
+
+/// Apart from the pointer, whose rhythm it would disturb: the list of windows takes a few milliseconds.
+fn run_front(telemetry: &TelemetryBuilder, display: u32, stop: &AtomicBool) {
+    let mut tick = 0u32;
+    while !stop.load(Relaxed) {
+        if tick.is_multiple_of(8) {
+            let now = host_now_ns();
+            telemetry.push(now, InputEvent::Fullscreen(super::sources::presenting(display)));
+        }
+        tick = tick.wrapping_add(1);
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
