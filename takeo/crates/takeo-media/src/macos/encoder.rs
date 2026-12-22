@@ -11,8 +11,14 @@ use std::time::{Duration, Instant};
 
 /// Without any progress for this long the export is stuck, not slow.
 const STALL: Duration = Duration::from_secs(30);
+/// How long the writer may take over one frame before it is believed to be waiting for sound.
+const PATIENCE: Duration = Duration::from_millis(100);
 /// Audio frames per sample buffer.
 const CHUNK: usize = 4096;
+
+fn sound_ns(frames: i64) -> i64 {
+    (frames as i128 * NS as i128 / RATE as i128) as i64
+}
 
 pub struct ExportEncoder {
     core: Core,
@@ -25,6 +31,9 @@ pub struct ExportEncoder {
     head: usize,
     /// Stereo frames given to the writer.
     sent: i64,
+    /// How far ahead of the picture (ns) the sound was when the writer still wanted more of it. It is not
+    /// documented, and it changes along the file.
+    lead: i64,
     finished: bool,
 }
 
@@ -47,6 +56,7 @@ impl ExportEncoder {
             pcm: vec![],
             head: 0,
             sent: 0,
+            lead: 0,
             finished: false,
         })
     }
@@ -54,6 +64,19 @@ impl ExportEncoder {
     /// Stereo frames received so far.
     fn received(&self) -> i64 {
         self.sent + ((self.pcm.len() - self.head) / 2) as i64
+    }
+
+    fn stuck(&self, why: &str) -> MediaError {
+        let ready = |r| if r { "pronto" } else { "ocupado" };
+        backend(format!(
+            "a exportação parou: {why} (som {} em {} ms, faltam {} ms; imagem {} em {} ms, faltam {} quadros)",
+            ready(self.core.audio_ready()),
+            sound_ns(self.sent) / 1_000_000,
+            sound_ns(self.received() - self.sent) / 1_000_000,
+            ready(self.core.video_ready()),
+            self.core.last_video.unwrap_or(-1) / 1_000_000,
+            self.video.len(),
+        ))
     }
 
     /// Hands the writer everything it accepts now. `true` if it took something.
@@ -73,6 +96,7 @@ impl ExportEncoder {
             if self.core.video_ready() {
                 if let Some((buf, ns)) = self.video.pop_front() {
                     self.core.append_video(&buf.0, ns)?;
+                    self.lead = self.lead.min((sound_ns(self.sent) - ns).max(0));
                     step = true;
                 }
             }
@@ -98,19 +122,22 @@ impl ExportEncoder {
             let Some(&(_, next)) = self.video.front() else {
                 return Ok(());
             };
-            let heard = (self.received() as i128 * NS as i128 / RATE as i128) as i64;
-            let starved = self.cfg.audio
-                && (heard <= next
-                    || (heard < next + NS / 2 && progress.elapsed() > Duration::from_millis(250)));
+            // It has taken all the sound there is and still refuses the picture: more sound is what it needs.
+            let ahead = sound_ns(self.received()) - next;
+            let hungry = self.cfg.audio && self.head == self.pcm.len();
+            if hungry && progress.elapsed() > PATIENCE {
+                self.lead = self.lead.max(ahead + NS / 4);
+            }
+            let starved = hungry && ahead <= self.lead;
             // Two seconds of frames: twice the largest chunk callers are asked for.
             if starved && self.video.len() <= self.cfg.fps as usize * 2 {
                 return Ok(());
             }
             if progress.elapsed() > STALL {
-                return Err(backend(if starved {
-                    "a exportação parou: o som ficou mais de dois segundos atrás da imagem"
+                return Err(self.stuck(if starved {
+                    "o som ficou mais de dois segundos atrás da imagem"
                 } else {
-                    "a exportação parou: o codificador não responde"
+                    "o codificador não responde"
                 }));
             }
             std::thread::sleep(Duration::from_micros(300));
@@ -127,7 +154,7 @@ impl ExportEncoder {
             let want = ((end as i128 * RATE as i128 + NS as i128 / 2) / NS as i128) as i64;
             let missing = (want - self.received()).max(0) as usize;
             self.pcm.resize(self.pcm.len() + missing * 2, 0.0);
-            end = end.max((self.received() as i128 * NS as i128 / RATE as i128) as i64);
+            end = end.max(sound_ns(self.received()));
         }
         let (mut audio_open, mut video_open) = (self.cfg.audio, true);
         let mut progress = Instant::now();
@@ -147,7 +174,7 @@ impl ExportEncoder {
                 break;
             }
             if progress.elapsed() > STALL {
-                return Err(backend("a exportação parou: o codificador não responde"));
+                return Err(self.stuck("o codificador não responde"));
             }
             std::thread::sleep(Duration::from_micros(300));
         }

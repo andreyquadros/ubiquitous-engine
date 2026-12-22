@@ -370,6 +370,65 @@ fn any_order_of_delivery_inside_a_chunk_works() {
     }
 }
 
+/// What the export relies on: with the sound far enough ahead the writer never refuses both tracks for good. How
+/// far that is, is undocumented; the measures go to the log of CI.
+#[test]
+fn the_writer_moves_on_when_the_sound_is_ahead() {
+    use super::apple::NS;
+    use super::writer::{Core, Tags, VideoSpec, RATE};
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+    let run = |lead_ms: i64| {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = VideoSpec {
+            path: dir.path().join("a.mp4"),
+            width: W,
+            height: H,
+            fps: 30,
+            codec: VideoCodec::H264,
+            bitrate: 6_000_000,
+            tags: Tags::Bt709,
+        };
+        let mut core = Core::create(spec, false, true).unwrap();
+        let (mut sent, mut n) = (0i64, 0i64);
+        let (start, mut last) = (Instant::now(), Instant::now());
+        while n < 180 && last.elapsed() < Duration::from_millis(1500) {
+            let at = n * NS / 30;
+            let mut step = false;
+            if sent * NS / RATE < at + lead_ms * 1_000_000 && core.audio_ready() {
+                core.append_audio(&sound(sent as usize, 1024), sent).unwrap();
+                sent += 1024;
+                step = true;
+            }
+            if core.video_ready() {
+                let b = core.buffer().unwrap();
+                super::pixels::fill(&b, &picture(n as u32, at / 1000, W, H, 0)).unwrap();
+                core.append_video(&b, at).unwrap();
+                n += 1;
+                step = true;
+            }
+            if step {
+                last = Instant::now();
+            } else {
+                std::thread::sleep(Duration::from_micros(300));
+            }
+        }
+        // Not `println`: a test that passes would keep it to itself.
+        let _ = writeln!(
+            std::io::stderr(),
+            "writer: sound {lead_ms} ms ahead: {n} frames and {} ms of sound in {:?}, ready: video {} audio {}",
+            sent * 1000 / RATE,
+            start.elapsed(),
+            core.video_ready(),
+            core.audio_ready(),
+        );
+        core.cancel();
+        n
+    };
+    let reached: Vec<i64> = [50, 250, 500, 1000, 2000, 4000].into_iter().map(run).collect();
+    assert_eq!(reached[4..], [180, 180], "{reached:?}");
+}
+
 #[test]
 fn missing_sound_is_silence_until_the_end() {
     let dir = tempfile::tempdir().unwrap();
