@@ -1,0 +1,366 @@
+//! The whole path from a sample to the files, fed by hand: what a real stream would deliver, on machines without
+//! a camera and without permission to see the screen.
+
+use super::sink::Voice;
+use super::*;
+use objc2_core_audio_types::*;
+use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
+use objc2_core_media::*;
+use objc2_core_video::*;
+use std::f32::consts::TAU;
+use std::ptr::{null, null_mut, NonNull};
+use takeo_media::apple::{cm, new_buffer, new_pool, NS};
+use takeo_media::{open_video, probe, DecodeOptions};
+
+const W: u32 = 640;
+const H: u32 = 360;
+
+fn flat(w: u32, h: u32, luma: u8) -> CFRetained<CVPixelBuffer> {
+    let b = new_buffer(&new_pool(w, h).unwrap()).unwrap();
+    // SAFETY: the planes are written only while locked, inside the sizes the buffer itself reports.
+    unsafe {
+        assert_eq!(CVPixelBufferLockBaseAddress(&b, CVPixelBufferLockFlags(0)), 0);
+        for (plane, v) in [(0, luma), (1, 128)] {
+            let p = CVPixelBufferGetBaseAddressOfPlane(&b, plane).cast::<u8>();
+            let n = CVPixelBufferGetBytesPerRowOfPlane(&b, plane) * CVPixelBufferGetHeightOfPlane(&b, plane);
+            assert!(!p.is_null());
+            p.write_bytes(v, n);
+        }
+        assert_eq!(CVPixelBufferUnlockBaseAddress(&b, CVPixelBufferLockFlags(0)), 0);
+    }
+    b
+}
+
+fn config(dir: &std::path::Path) -> RecordConfig {
+    RecordConfig {
+        source: Source::Display(0),
+        fps: 30,
+        camera: Some("camera".into()),
+        mic: Some("mic".into()),
+        system_audio: true,
+        dir: dir.into(),
+        prefix: "take-1".into(),
+    }
+}
+/// A session with every part but the devices.
+fn session(cfg: RecordConfig) -> (Session, Arc<Sink>) {
+    let shared = Session::shared(&cfg, Rect::new(100.0, 50.0, 320.0, 180.0), 2.0).unwrap();
+    let files = Files::new(&cfg);
+    let writer = LiveWriter::create(VideoSpec {
+        path: files.screen.clone(),
+        width: W,
+        height: H,
+        fps: cfg.fps,
+        codec: VideoCodec::H264,
+        bitrate: 4_000_000,
+        tags: Tags::Bt709,
+    })
+    .unwrap();
+    let sink = Arc::new(Sink::new(&shared, writer, files.camera.clone()));
+    let mac = Mac {
+        sink: sink.clone(),
+        size: (W, H),
+        files: (files.screen, files.camera),
+        devices: vec![],
+        streams: None,
+        input: None,
+        ticker: Some(Ticker::start(sink.clone(), None, vec![]).unwrap()),
+        _awake: Awake::new(),
+        done: false,
+    };
+    (Session::new(cfg, shared, Box::new(mac)), sink)
+}
+/// Sends `n` frames in real time, 30 a second.
+fn play(sink: &Sink, track: Track, luma: u8, n: u32) {
+    let b = if track == Track::Camera {
+        flat(320, 240, luma)
+    } else {
+        flat(W, H, luma)
+    };
+    for _ in 0..n {
+        sink.video(track, &b, host_now_ns());
+        std::thread::sleep(Duration::from_millis(33));
+    }
+}
+fn luma_at(path: &std::path::Path, t: Us) -> i32 {
+    let mut d = open_video(path, DecodeOptions::default()).unwrap();
+    d.seek(t).unwrap();
+    let f = d.next_frame().unwrap().unwrap();
+    f.y[(f.y_stride * f.height / 2 + f.width / 2) as usize] as i32
+}
+
+#[test]
+fn a_recording_with_a_pause_and_a_still_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = config(dir.path());
+    let (mut s, sink) = session(cfg.clone());
+    // The camera wakes up first: those frames are not part of the take.
+    play(&sink, Track::Camera, 200, 3);
+    assert!(sink.has_camera());
+    play(&sink, Track::Screen, 60, 10);
+    play(&sink, Track::Camera, 180, 5);
+    // Nothing moves for 1.5 s. The ticker must write a picture by itself.
+    std::thread::sleep(Duration::from_millis(1500));
+    s.pause().unwrap();
+    let paused = s.status().elapsed;
+    play(&sink, Track::Screen, 140, 10); // changes during the pause...
+    assert_eq!(s.status().elapsed, paused);
+    s.resume().unwrap(); // ...and is still afterwards
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(s.status().failure, None);
+    assert_eq!(s.status().warnings, Vec::<String>::new());
+    let take = Box::new(s).stop().unwrap();
+
+    let screen = dir.path().join(&take.screen.path);
+    let i = probe(&screen).unwrap();
+    assert_eq!((i.width, i.height, i.has_audio), (W, H, false));
+    assert!(
+        (i.duration - take.duration).abs() < 50_000,
+        "{} {}",
+        i.duration,
+        take.duration
+    );
+    assert!(
+        (take.duration - paused - 600_000).abs() < 300_000,
+        "{} {paused}",
+        take.duration
+    );
+    assert!((luma_at(&screen, 0) - 60).abs() <= 3);
+    assert!((luma_at(&screen, paused - 50_000) - 60).abs() <= 3);
+    assert!(
+        (luma_at(&screen, paused + 200_000) - 140).abs() <= 3,
+        "the picture after the pause"
+    );
+    assert!((luma_at(&screen, take.duration - 1000) - 140).abs() <= 3);
+
+    let camera = take.camera.unwrap();
+    let i = probe(&dir.path().join(&camera.path)).unwrap();
+    assert_eq!((i.width, i.height), (320, 240));
+    assert!((200_000..1_000_000).contains(&camera.offset), "{}", camera.offset);
+    assert!((camera.offset + i.duration - take.duration).abs() < 100_000);
+    // Tracks that never got a sample leave no file behind.
+    assert!(take.mic.is_none() && take.system.is_none());
+    assert!(!dir.path().join("take-1-mic.wav").exists());
+}
+
+#[test]
+fn a_dead_source_ends_the_take_where_it_died() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, sink) = session(config(dir.path()));
+    play(&sink, Track::Screen, 90, 20);
+    sink.die("a janela gravada foi fechada");
+    let end = s.status().elapsed;
+    std::thread::sleep(Duration::from_millis(300));
+    s.resume().unwrap(); // must not bring it back
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        s.status().failure.as_deref(),
+        Some("a janela gravada foi fechada")
+    );
+    assert!(s.status().elapsed - end < 50_000);
+    let take = Box::new(s).stop().unwrap();
+    let i = probe(&dir.path().join(&take.screen.path)).unwrap();
+    assert!((i.duration - end).abs() < 100_000 && take.camera.is_none());
+}
+
+struct Nothing;
+impl Backend for Nothing {
+    fn now_ns(&self) -> i64 {
+        0
+    }
+    fn stop(&mut self, _: Us) -> Result<BackendFiles> {
+        Ok(BackendFiles::default())
+    }
+}
+#[test]
+fn a_start_that_fails_leaves_no_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = config(dir.path());
+    let files = Files::new(&cfg);
+    let (mut s, sink) = session(cfg);
+    play(&sink, Track::Camera, 100, 2);
+    assert!(files.screen.exists());
+    // `run` gives up before there is a session: the backend is dropped without `stop`.
+    let mac = std::mem::replace(&mut s.backend, Box::new(Nothing));
+    drop(mac);
+    files.remove();
+    std::thread::sleep(Duration::from_millis(200));
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// What a device or ScreenCaptureKit would hand over.
+fn sample(
+    rate: f64,
+    ch: u32,
+    planar: bool,
+    planes: &[Vec<u8>],
+    frames: usize,
+    at: i64,
+) -> CFRetained<CMSampleBuffer> {
+    let bytes = (planes[0].len() / frames) as u32;
+    let bits = if planar { bytes * 8 } else { bytes * 8 / ch };
+    let mut asbd = AudioStreamBasicDescription {
+        mSampleRate: rate,
+        mFormatID: kAudioFormatLinearPCM,
+        mFormatFlags: kAudioFormatFlagIsPacked
+            | if bits == 32 {
+                kAudioFormatFlagIsFloat
+            } else {
+                kAudioFormatFlagIsSignedInteger
+            }
+            | if planar {
+                kAudioFormatFlagIsNonInterleaved
+            } else {
+                0
+            },
+        mBytesPerPacket: bytes,
+        mFramesPerPacket: 1,
+        mBytesPerFrame: bytes,
+        mChannelsPerFrame: ch,
+        mBitsPerChannel: bits,
+        mReserved: 0,
+    };
+    // A list of up to two buffers: the header takes 8 bytes and each entry 16.
+    let mut list = [0u64; 5];
+    let head = list.as_mut_ptr().cast::<AudioBufferList>();
+    assert!(planes.len() <= 2);
+    // SAFETY: the list has room for two entries, CoreMedia copies the planes, which outlive the call, and
+    // "Create" functions hand over one reference.
+    unsafe {
+        (*head).mNumberBuffers = planes.len() as u32;
+        let first = (&raw mut (*head).mBuffers).cast::<AudioBuffer>();
+        for (i, p) in planes.iter().enumerate() {
+            first.add(i).write(AudioBuffer {
+                mNumberChannels: if planar { 1 } else { ch },
+                mDataByteSize: p.len() as u32,
+                mData: p.as_ptr().cast_mut().cast(),
+            });
+        }
+        let mut fmt = null();
+        let r = CMAudioFormatDescriptionCreate(
+            None,
+            NonNull::from(&mut asbd),
+            0,
+            null(),
+            0,
+            null(),
+            None,
+            NonNull::from(&mut fmt),
+        );
+        assert_eq!(r, 0);
+        let fmt = CFRetained::from_raw(NonNull::new(fmt.cast_mut()).unwrap());
+        let mut out = null_mut();
+        let r = CMAudioSampleBufferCreateWithPacketDescriptions(
+            None,
+            None,
+            false,
+            None,
+            null_mut(),
+            &fmt,
+            frames as isize,
+            cm(at, NS as i32),
+            null(),
+            NonNull::from(&mut out),
+        );
+        assert_eq!(r, 0);
+        let out = CFRetained::from_raw(NonNull::new(out).unwrap());
+        let r = out.set_data_buffer_from_audio_buffer_list(None, None, 0, NonNull::new(head).unwrap());
+        assert_eq!(r, 0);
+        assert_eq!(out.set_data_ready(), 0);
+        out
+    }
+}
+fn wav(path: &std::path::Path) -> Vec<[i16; 2]> {
+    let b = std::fs::read(path).unwrap();
+    b[44..]
+        .chunks_exact(4)
+        .map(|c| [i16::from_le_bytes([c[0], c[1]]), i16::from_le_bytes([c[2], c[3]])])
+        .collect()
+}
+
+#[test]
+fn both_layouts_of_sound_reach_their_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, sink) = session(config(dir.path()));
+    let t0 = host_now_ns();
+    sink.video(Track::Screen, &flat(W, H, 50), t0);
+    let f32s =
+        |f: &dyn Fn(usize) -> f32, n: usize| -> Vec<u8> { (0..n).flat_map(|i| f(i).to_ne_bytes()).collect() };
+    let mut last = t0;
+    for c in 0..50usize {
+        let at = t0 + c as i64 * NS / 50;
+        // The system: one buffer per channel, 48 kHz.
+        let tone = |i: usize| ((c * 960 + i) as f32 / 48_000.0 * 440.0 * TAU).sin() * 0.5;
+        let planes = [f32s(&tone, 960), f32s(&|_| 0.25, 960)];
+        sink.sound(Voice::System, &sample(48_000.0, 2, true, &planes, 960, at), at);
+        // A microphone that insists on 16-bit mono at 44.1 kHz.
+        let mono: Vec<u8> = (0..882).flat_map(|_| 8192i16.to_ne_bytes()).collect();
+        sink.sound(Voice::Mic, &sample(44_100.0, 1, false, &[mono], 882, at), at);
+        last = at;
+    }
+    while host_now_ns() < last + NS / 10 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(s.status().warnings, Vec::<String>::new());
+    assert!(s.status().mic_level > 0.2 && s.status().system_level > 0.4);
+    let take = Box::new(s).stop().unwrap();
+    let system = wav(&dir.path().join(take.system.unwrap().path));
+    assert_eq!(system.len(), 48_000);
+    for (i, f) in system.iter().enumerate() {
+        let want = (i as f32 / 48_000.0 * 440.0 * TAU).sin() * 0.5 * 32_767.0;
+        assert!(
+            (f[0] as f32 - want).abs() < 2.0 && f[1] == 8192,
+            "{i}: {f:?} {want}"
+        );
+    }
+    let mic = wav(&dir.path().join(take.mic.unwrap().path));
+    assert!((mic.len() as i64 - 48_000).abs() < 100, "{}", mic.len());
+    assert!(mic.iter().all(|f| f[0] == f[1] && (f[0] - 8192).abs() <= 1));
+}
+
+#[test]
+fn the_cursor_follows_a_window_that_moves_and_grows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, sink) = session(config(dir.path()));
+    sink.video(Track::Screen, &flat(W, H, 50), host_now_ns());
+    let r = |x, y, width, height| CGRect {
+        origin: CGPoint { x, y },
+        size: CGSize { width, height },
+    };
+    let centre = |b: Rect| {
+        sink.window_at(b);
+        let c = takeo_core::geom::Vec2::new(b.x + b.w / 2.0, b.y + b.h / 2.0);
+        sink.telemetry
+            .push(host_now_ns(), crate::common::InputEvent::Move(c));
+        std::thread::sleep(Duration::from_millis(120));
+    };
+    sink.content_rect(r(0.0, 0.0, 320.0, 180.0));
+    centre(Rect::new(700.0, 400.0, 320.0, 180.0));
+    // Twice as tall: ScreenCaptureKit draws it at half the size, against the left side.
+    sink.content_rect(r(0.0, 0.0, 160.0, 180.0));
+    centre(Rect::new(700.0, 400.0, 320.0, 360.0));
+    let take = Box::new(s).stop().unwrap();
+    let json = std::fs::read(dir.path().join(take.telemetry.unwrap())).unwrap();
+    let t: takeo_core::telemetry::Telemetry = serde_json::from_slice(&json).unwrap();
+    let at: Vec<_> = t.cursor.iter().map(|c| (c.x, c.y)).collect();
+    assert_eq!(at, [(0.5, 0.5), (0.25, 0.5)]);
+}
+
+#[test]
+fn the_tap_and_the_polling_start_and_stop() {
+    let clock = Arc::new(crate::common::SessionClock::default());
+    let area = Rect::new(0.0, 0.0, 1000.0, 1000.0);
+    clock.anchor(host_now_ns());
+    let tel = Arc::new(crate::common::TelemetryBuilder::new(clock, area, 1.0));
+    for _ in 0..3 {
+        let i = Input::start(tel.clone()).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        drop(i);
+    }
+    assert!(!tel.finish().cursor.is_empty());
+}
