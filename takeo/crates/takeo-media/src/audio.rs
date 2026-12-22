@@ -129,10 +129,7 @@ fn decode_file(path: &Path, to: &Path, stamp: Stamp, cancel: &AtomicBool) -> Res
         let mut frames = 0u64;
         let r = m(path, cancel, &mut |s| {
             frames += s.len() as u64 / 2;
-            w.write(s).map_err(|e| {
-                disk = Some(e.to_string());
-                e
-            })
+            w.write(s).inspect_err(|e| disk = Some(e.to_string()))
         });
         match r {
             Ok(()) if frames > 0 => return w.finish(),
@@ -544,7 +541,7 @@ pub fn levels_track(src: &mut dyn AudioSource, voice: bool, cancel: &AtomicBool)
 #[cfg(test)]
 mod tests {
     use super::*;
-    const GO: AtomicBool = AtomicBool::new(false);
+    static GO: AtomicBool = AtomicBool::new(false);
 
     fn tone(hz: f32, amp: f32, secs: f32) -> Vec<f32> {
         (0..(secs * RATE as f32) as usize)

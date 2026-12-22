@@ -17,9 +17,11 @@ pub const BEDS: [(&str, &str); 3] = [
 /// Loudness of every bed; `MusicTrack::volume` starts from here.
 pub const BED_LUFS: f32 = -16.0;
 
+type Made = HashMap<&'static str, Weak<Vec<f32>>>;
+
 /// One whole loop, interleaved stereo at 48 kHz. Takes about a second to make; kept while someone uses it.
 pub fn bed(path: &str) -> Option<Arc<Vec<f32>>> {
-    static MADE: OnceLock<Mutex<HashMap<&'static str, Weak<Vec<f32>>>>> = OnceLock::new();
+    static MADE: OnceLock<Mutex<Made>> = OnceLock::new();
     let (name, _) = BEDS.iter().find(|b| b.0 == path)?;
     // Held while making it: two callers that want the same bed must not both do the work.
     let mut made = MADE.get_or_init(Default::default).lock();
@@ -411,7 +413,7 @@ fn focus() -> Vec<f32> {
     for (i, (root, notes)) in chords.iter().enumerate() {
         let start = i * 8 * beat;
         pad(&mut dry, start, 8 * beat, notes, &p);
-        for bar in 0..2 {
+        for (bar, steps) in steps.iter().enumerate() {
             let at = start + bar * 4 * beat;
             bass(&mut dry, at, beat * 5 / 2, *root, 0.55);
             bass(
@@ -423,7 +425,7 @@ fn focus() -> Vec<f32> {
             );
             kick(&mut dry, at, 0.32);
             kick(&mut dry, at + 2 * beat + half, 0.18);
-            for (s, k) in steps[bar].iter().enumerate() {
+            for (s, k) in steps.iter().enumerate() {
                 // Up an octave, and a human's uneven touch.
                 let vel = accents[s] * (0.5 + 0.05 * rng.next());
                 let late = (rng.next().abs() * 260.0) as usize;

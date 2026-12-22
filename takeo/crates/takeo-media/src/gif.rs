@@ -304,8 +304,8 @@ impl Histogram {
             let mut sum = vec![[0f32; 4]; centers.len()];
             for p in &points {
                 let s = &mut sum[nearest(&centers, p.c).0];
-                for k in 0..3 {
-                    s[k] += p.c[k] * p.n;
+                for (s, c) in s.iter_mut().zip(&p.c) {
+                    *s += c * p.n;
                 }
                 s[3] += p.n;
             }
@@ -325,8 +325,8 @@ impl Histogram {
 fn mean_of<'a>(p: impl Iterator<Item = &'a Point>) -> [f32; 3] {
     let mut s = [0f32; 4];
     for p in p {
-        for k in 0..3 {
-            s[k] += p.c[k] * p.n;
+        for (s, c) in s.iter_mut().zip(&p.c) {
+            *s += c * p.n;
         }
         s[3] += p.n;
     }

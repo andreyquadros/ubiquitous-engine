@@ -991,7 +991,7 @@ mod tests {
     use takeo_core::telemetry::{Button, Click};
     use takeo_core::time::SEC;
 
-    const GO: AtomicBool = AtomicBool::new(false);
+    static GO: AtomicBool = AtomicBool::new(false);
     struct Lab {
         dir: tempfile::TempDir,
         p: Project,
