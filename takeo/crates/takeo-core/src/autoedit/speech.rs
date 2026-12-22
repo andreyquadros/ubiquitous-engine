@@ -1,0 +1,768 @@
+//! What to do with each stretch of one take: which words go, which pauses go, what may be fast-forwarded.
+//!
+//! Everything is relative to the recording itself (percentiles of its own level, its own words): a fixed level
+//! in dB falls under the noise of a loud room, and then the whole take reads as speech.
+
+use super::{AutoEditOptions, LevelTrack, TakeAnalysis};
+use crate::geom::Vec2;
+use crate::model::{Clip, CutReason, Take, Word};
+use crate::telemetry::{Click, CursorSample, Telemetry};
+use crate::time::{merge_ranges, TimeRange, Us, MS, SEC};
+use std::cmp::Ordering;
+
+/// Longest take that is analysed. Keeps every sum far from overflow whatever the file says.
+const MAX_TAKE: Us = 100 * 3600 * SEC;
+/// A shorter cut is a jump of the picture for nothing.
+pub(super) const MIN_CUT: Us = 200 * MS;
+/// A dropped word alone may be shorter than that.
+pub(super) const MIN_WORD_CUT: Us = 80 * MS;
+/// Kept, wordless, inactive media between two cuts that is shorter than this goes with them.
+const MIN_ISLAND: Us = 250 * MS;
+const HEAD_KEEP: Us = 300 * MS;
+const TAIL_KEEP: Us = 600 * MS;
+/// The viewer has to see the pointer arrive and what the click did.
+const CLICK_BEFORE: Us = 400 * MS;
+const CLICK_AFTER: Us = 900 * MS;
+/// Around a filler less room is enough: the pause next to it is what protects the click.
+const CLICK_BEFORE_WORD: Us = 100 * MS;
+const CLICK_AFTER_WORD: Us = 300 * MS;
+/// A click this close to the end of the recording is the one that stopped it.
+pub(super) const STOP_CLICK: Us = SEC;
+/// Only longer stretches are fast-forwarded; on a shorter one the change of speed is more noticeable than the wait.
+pub(super) const MIN_SPEED_SPAN: Us = 3 * SEC;
+/// Normal speed left on each side of a fast-forward in a demo without voice.
+const IDLE_MARGIN: Us = 500 * MS;
+
+pub(super) struct TakePlan {
+    /// Sorted and disjoint.
+    pub cuts: Vec<(TimeRange, CutReason)>,
+    /// Silent but busy: worth seeing, not worth waiting for.
+    pub busy: Vec<TimeRange>,
+    /// Pauses as a whole (clicks excluded), fast-forwarded when they are not cut.
+    pub quiet: Vec<TimeRange>,
+    /// Speech that stays.
+    pub speech: Vec<TimeRange>,
+    /// Ends of the sentences that stay.
+    pub sentence_ends: Vec<Us>,
+    pub activity: Activity,
+    pub telemetry: Telemetry,
+    pub warning: Option<&'static str>,
+}
+
+pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePlan {
+    let duration = take.duration.clamp(0, MAX_TAKE);
+    let whole = TimeRange::new(0, duration);
+    let telemetry = a
+        .telemetry
+        .as_ref()
+        .map(|t| clean(t, duration))
+        .unwrap_or_default();
+    let activity = Activity::of(&telemetry, duration);
+    let mut plan = TakePlan {
+        cuts: vec![],
+        busy: vec![],
+        quiet: vec![],
+        speech: vec![],
+        sentence_ends: vec![],
+        activity,
+        telemetry,
+        warning: None,
+    };
+    let words = spoken_words(take, duration);
+    let lang = take.transcript.as_ref().map_or("", |t| t.lang.as_str());
+    let lang = lang.split(['-', '_']).next().unwrap_or("").to_lowercase();
+    // Someone transcribed the take and heard nobody: whatever the microphone picked up is not speech.
+    let nobody = take.transcript.is_some() && words.is_empty();
+    let offset = take
+        .mic
+        .as_ref()
+        .map_or(0, |m| m.offset.clamp(-duration, duration));
+    let voice = match a.levels.as_ref().filter(|_| !nobody) {
+        None => vec![],
+        Some(l) => match voiced(l, offset, whole) {
+            Some(v) if words.is_empty() && l.voice.len() != l.db.len() => {
+                only_voice(v, &plan.telemetry, duration)
+            }
+            Some(v) => v,
+            None => {
+                if words.is_empty() && l.db.iter().any(|d| *d > FLOOR_DB + 1.0) {
+                    plan.warning = Some(
+                        "O som do microfone não permite distinguir voz de ruído: nenhuma pausa foi cortada.",
+                    );
+                }
+                vec![]
+            }
+        },
+    };
+    if words.is_empty() && voice.is_empty() {
+        plan.quiet = idle_stretches(&plan.activity, whole);
+        return plan;
+    }
+
+    // ---- words to drop, unless a click happens on them
+    let mut drop = words_to_drop(&words, &lang, o);
+    let near_word = click_windows(&plan.telemetry, duration, CLICK_BEFORE_WORD, CLICK_AFTER_WORD);
+    let dropped = {
+        let mut v: Vec<(TimeRange, CutReason)> = vec![];
+        let mut i = 0;
+        while i < words.len() {
+            let Some(reason) = drop[i] else {
+                i += 1;
+                continue;
+            };
+            let mut j = i;
+            let mut r = words[i].at;
+            while j + 1 < words.len() && drop[j + 1] == Some(reason) {
+                j += 1;
+                r.end = r.end.max(words[j].at.end);
+            }
+            if overlaps_any(&near_word, r) {
+                drop[i..=j].fill(None);
+            } else {
+                v.push((r, reason));
+            }
+            i = j + 1;
+        }
+        v
+    };
+    let holes = merge_ranges(dropped.iter().map(|d| d.0).collect(), 0);
+
+    // ---- speech to keep: the words, stretched to the edge of their own sound, and voice nobody transcribed
+    let mut keep: Vec<TimeRange> = vec![];
+    for (w, _) in words.iter().zip(&drop).filter(|(_, d)| d.is_none()) {
+        keep.push(w.at);
+        for v in overlapping(&voice, w.at) {
+            keep.push(TimeRange::new(
+                v.start.max(w.at.start - 200 * MS),
+                v.end.min(w.at.end + 200 * MS),
+            ));
+        }
+    }
+    let covered = merge_ranges(
+        words
+            .iter()
+            .map(|w| TimeRange::new(w.at.start - 80 * MS, w.at.end + 120 * MS))
+            .collect(),
+        0,
+    );
+    for v in &voice {
+        keep.extend(subtract(*v, &covered).into_iter().filter(|s| s.len() >= 180 * MS));
+    }
+    let keep: Vec<TimeRange> = merge_ranges(keep, 0)
+        .into_iter()
+        .flat_map(|r| subtract(r, &holes))
+        .collect();
+    plan.sentence_ends = words
+        .iter()
+        .zip(&drop)
+        .filter(|(w, d)| d.is_none() && w.ends)
+        .map(|(w, _)| w.at.end)
+        .collect();
+
+    // ---- the gaps between kept speech
+    let clicks = click_windows(&plan.telemetry, duration, CLICK_BEFORE, CLICK_AFTER);
+    let breath = 2 * o.padding.clamp(0, 2 * SEC);
+    let min_silence = o.min_silence.max(MIN_CUT);
+    let mut raw: Vec<(TimeRange, CutReason)> = vec![];
+    for i in 0..=keep.len() {
+        let gap = TimeRange::new(
+            i.checked_sub(1).and_then(|i| keep.get(i)).map_or(0, |r| r.end),
+            keep.get(i).map_or(duration, |r| r.start),
+        );
+        if gap.is_empty() {
+            continue;
+        }
+        let first = dropped.partition_point(|d| d.0.end <= gap.start);
+        let inside: Vec<(TimeRange, CutReason)> = dropped[first..]
+            .iter()
+            .take_while(|d| d.0.start < gap.end)
+            .copied()
+            .collect();
+        let (head, tail) = (i == 0, i == keep.len());
+        let long = gap.len()
+            >= if head || tail {
+                HEAD_KEEP + TAIL_KEEP
+            } else {
+                min_silence
+            };
+        if inside.is_empty() && !long {
+            continue;
+        }
+        // Air left next to speech: a sentence end breathes more than the middle of one.
+        let ended = near(&plan.sentence_ends, gap.start, 250 * MS);
+        let budget = if ended { breath * 3 / 2 } else { breath };
+        let (mut before, mut after) = (budget * 55 / 100, budget * 45 / 100);
+        if let (Some(a), Some(b)) = (inside.first(), inside.last()) {
+            // Never more than what was really there around the word that goes.
+            before = before.min(a.0.start - gap.start).max(0);
+            after = after.min(gap.end - b.0.end).max(0);
+        }
+        if head {
+            (before, after) = (0, HEAD_KEEP.min(gap.len()));
+        }
+        if tail {
+            (before, after) = (TAIL_KEEP.min(gap.len()), 0);
+        }
+        let span = TimeRange::new(gap.start + before, gap.end - after);
+        for d in &inside {
+            raw.extend(d.0.intersect(&gap).map(|r| (r, d.1)));
+        }
+        let words_inside: Vec<TimeRange> = inside.iter().map(|d| d.0).collect();
+        for pause in subtract(span, &words_inside) {
+            for idle in subtract(pause, &clicks) {
+                plan.quiet.push(idle);
+                let (busy, still) = plan.activity.split(idle);
+                plan.busy
+                    .extend(busy.into_iter().filter(|b| b.len() >= MIN_SPEED_SPAN));
+                if o.cut_silences {
+                    raw.extend(still.into_iter().map(|r| (r, CutReason::Silence)));
+                }
+            }
+        }
+    }
+    plan.cuts = join_cuts(raw, |island| {
+        overlaps_any(&keep, island) || overlaps_any(&clicks, island) || plan.activity.is_busy(island)
+    });
+    plan.speech = keep;
+    plan
+}
+
+/// Joins cuts separated by nothing worth seeing. A joined cut takes the name of the word in it.
+fn join_cuts(
+    mut raw: Vec<(TimeRange, CutReason)>,
+    matters: impl Fn(TimeRange) -> bool,
+) -> Vec<(TimeRange, CutReason)> {
+    raw.sort_by_key(|r| (r.0.start, r.0.end));
+    let mut out: Vec<(TimeRange, CutReason)> = vec![];
+    for (r, reason) in raw {
+        if let Some((l, lr)) = out.last_mut() {
+            let island = TimeRange::new(l.end, r.start);
+            if island.is_empty() || (island.len() < MIN_ISLAND && !matters(island)) {
+                l.end = l.end.max(r.end);
+                *lr = stronger(*lr, reason);
+                continue;
+            }
+        }
+        out.push((r, reason));
+    }
+    out.retain(|(r, why)| r.len() >= least(*why));
+    out
+}
+pub(super) fn least(why: CutReason) -> Us {
+    if why == CutReason::Silence {
+        MIN_CUT
+    } else {
+        MIN_WORD_CUT
+    }
+}
+fn stronger(a: CutReason, b: CutReason) -> CutReason {
+    let rank = |r| match r {
+        CutReason::Retake => 2,
+        CutReason::Filler => 1,
+        _ => 0,
+    };
+    if rank(b) > rank(a) {
+        b
+    } else {
+        a
+    }
+}
+
+// ------------------------------------------------------------------------------------------- the levels
+
+const FLOOR_DB: f32 = -90.0;
+
+/// Level of the MICROPHONE alone (in the mix, the computer's own sound hides every pause): RMS over 20 ms every
+/// 10 ms, after a 100 Hz high-pass that removes rumble and mains hum.
+pub fn levels_from_pcm(samples: &[f32], rate: u32) -> LevelTrack {
+    let hop = LevelTrack::HOP;
+    if rate < 1000 {
+        return LevelTrack {
+            hop,
+            ..Default::default()
+        };
+    }
+    let (s, c) = (2.0 * std::f32::consts::PI * 100.0 / rate as f32).sin_cos();
+    let alpha = s * std::f32::consts::FRAC_1_SQRT_2;
+    let a0 = 1.0 + alpha;
+    let (b0, b1, b2) = ((1.0 + c) / 2.0 / a0, -(1.0 + c) / a0, (1.0 + c) / 2.0 / a0);
+    let (a1, a2) = (-2.0 * c / a0, (1.0 - alpha) / a0);
+    let (mut x1, mut x2, mut y1, mut y2) = (0f32, 0f32, 0f32, 0f32);
+    let mut filter = |x: f32| {
+        let x = if x.is_finite() { x.clamp(-8.0, 8.0) } else { 0.0 };
+        let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        // Digital silence decays into denormals, which cost some twenty times more per sample.
+        let y = if y.abs() < 1e-12 { 0.0 } else { y };
+        (x2, x1, y2, y1) = (x1, x, y1, y);
+        y * y
+    };
+    // Block edges come from the absolute index: 10 ms is not a whole number of samples at 22 050 Hz.
+    let edge = |i: usize| ((i as u64 * rate as u64 / 100) as usize).min(samples.len());
+    let blocks = (samples.len() as u64 * 100).div_ceil(rate as u64) as usize;
+    let mut energy = Vec::with_capacity(blocks);
+    for i in 0..blocks {
+        let part = &samples[edge(i)..edge(i + 1)];
+        energy.push((part.iter().map(|x| filter(*x)).sum::<f32>(), part.len()));
+    }
+    let db = (0..energy.len())
+        .map(|i| {
+            let (e, n) = energy[i];
+            let (e2, n2) = energy.get(i + 1).copied().unwrap_or((0.0, 0));
+            let p = (e + e2) / (n + n2).max(1) as f32;
+            (10.0 * p.max(1e-12).log10()).max(FLOOR_DB)
+        })
+        .collect();
+    LevelTrack {
+        hop,
+        db,
+        voice: vec![],
+    }
+}
+
+/// Stretches with voice, in take time. `None` when voice and room cannot be told apart.
+fn voiced(l: &LevelTrack, offset: Us, whole: TimeRange) -> Option<Vec<TimeRange>> {
+    if !(MS..=SEC).contains(&l.hop) || l.db.is_empty() {
+        return None;
+    }
+    let level = |d: f32| {
+        if d.is_finite() {
+            d.max(FLOOR_DB)
+        } else {
+            FLOOR_DB
+        }
+    };
+    let (values, open, close): (&[f32], f32, f32) = if l.voice.len() == l.db.len() {
+        (&l.voice, 0.5, 0.35)
+    } else {
+        // Digital zeros (muted or gated microphone) say nothing about the room.
+        let mut live: Vec<f32> =
+            l.db.iter()
+                .map(|d| level(*d))
+                .filter(|d| *d > FLOOR_DB + 1.0)
+                .collect();
+        let mut percentile = |p: f32| {
+            let i = (live.len().max(1) - 1) as f32 * p;
+            (!live.is_empty()).then(|| *live.select_nth_unstable_by(i as usize, f32::total_cmp).1)
+        };
+        let (noise, speech) = (percentile(0.10)?, percentile(0.95)?);
+        let distance = speech - noise;
+        if distance < 12.0 {
+            return None;
+        }
+        let open = noise + (0.35 * distance).max(4.0);
+        (&l.db, open, open - (0.1 * distance).clamp(1.0, 4.0))
+    };
+    let at = |i: usize| offset + i as Us * l.hop;
+    let (mut from, mut v) = (None, vec![]);
+    for (i, d) in values.iter().enumerate() {
+        match from {
+            None if *d >= open => from = Some(i),
+            // Written so that a NaN also closes.
+            Some(a) if d.partial_cmp(&close).is_none_or(Ordering::is_lt) => {
+                v.push(TimeRange::new(at(a), at(i)));
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(a) = from {
+        v.push(TimeRange::new(at(a), at(values.len())));
+    }
+    // A stop consonant is up to 120 ms of silence inside a word; a blip under 60 ms is a tap on the desk.
+    let mut v = merge_ranges(v, 150 * MS);
+    v.retain(|r| r.len() >= 60 * MS);
+    Some(v.iter().filter_map(|r| r.intersect(&whole)).collect())
+}
+
+/// With no words to confirm it, energy is speech only if there is enough of it away from the keyboard and the
+/// mouse button. Otherwise a silent demo would be cut to the rhythm of its typing.
+fn only_voice(v: Vec<TimeRange>, t: &Telemetry, duration: Us) -> Vec<TimeRange> {
+    let mut taps: Vec<TimeRange> = t
+        .typing
+        .iter()
+        .chain(t.keys.iter().map(|k| &k.t))
+        .map(|t| TimeRange::new(t - 80 * MS, t + 160 * MS))
+        .collect();
+    taps.extend(
+        t.clicks
+            .iter()
+            .flat_map(|c| [c.t, c.up].map(|t| TimeRange::new(t - 40 * MS, t + 120 * MS))),
+    );
+    let taps = merge_ranges(taps, 0);
+    let clear: Us = v
+        .iter()
+        .flat_map(|r| subtract(*r, &taps))
+        .map(|r| r.len())
+        .filter(|l| *l >= 300 * MS)
+        .sum();
+    if clear >= (duration / 10).clamp(300 * MS, 2 * SEC) {
+        v
+    } else {
+        vec![]
+    }
+}
+
+// -------------------------------------------------------------------------------------------- the words
+
+struct Spoken {
+    at: TimeRange,
+    text: String,
+    /// Lower case, letters and digits only.
+    key: String,
+    ends: bool,
+}
+
+fn spoken_words(take: &Take, duration: Us) -> Vec<Spoken> {
+    let Some(t) = &take.transcript else { return vec![] };
+    let mut v: Vec<Spoken> = t
+        .words
+        .iter()
+        .filter_map(|w| {
+            let at = plausible(w, duration)?;
+            let key: String = w
+                .text
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect();
+            (!key.is_empty()).then(|| Spoken {
+                at,
+                key,
+                ends: ends_sentence(&w.text),
+                text: w.text.trim().to_string(),
+            })
+        })
+        .collect();
+    v.sort_by_key(|w| w.at.start);
+    v
+}
+/// Recognisers stretch a word over the pause that follows it: capped by a generous speaking rate.
+fn plausible(w: &Word, duration: Us) -> Option<TimeRange> {
+    let letters = w.text.chars().filter(|c| c.is_alphanumeric()).take(60).count() as Us;
+    let start = w.start.clamp(0, duration);
+    let end = w.end.clamp(0, duration).min(start + 350 * MS + 90 * MS * letters);
+    (end > start).then(|| TimeRange::new(start, end))
+}
+pub(crate) fn ends_sentence(s: &str) -> bool {
+    s.trim_end_matches(['"', '\'', ')', '”', '’', '»'])
+        .ends_with(['.', '!', '?', '…', '。', '？', '！'])
+}
+fn is_pausing(s: &str) -> bool {
+    ends_sentence(s) || s.ends_with([',', ';', ':'])
+}
+
+fn words_to_drop(words: &[Spoken], lang: &str, o: &AutoEditOptions) -> Vec<Option<CutReason>> {
+    let mut drop = vec![None; words.len()];
+    if o.remove_fillers {
+        for (i, w) in words.iter().enumerate() {
+            let before = i.checked_sub(1).map_or(Us::MAX, |j| w.at.start - words[j].at.end);
+            let after = words.get(i + 1).map_or(Us::MAX, |n| n.at.start - w.at.end);
+            // "So." alone is an answer, and an opening "So" is the speaker's style.
+            let isolated = [before, after].iter().all(|g| *g >= 150 * MS && *g < Us::MAX);
+            let soft = isolated && !w.ends && is_soft_filler(&w.key, lang);
+            let hard = is_hesitation(&w.key, lang) && !w.text.ends_with('?') && w.at.len() >= MIN_WORD_CUT;
+            if soft || hard {
+                drop[i] = Some(CutReason::Filler);
+            }
+        }
+    }
+    if o.remove_retakes {
+        mark_retakes(words, &mut drop);
+    }
+    drop
+}
+
+/// Sounds that are never words of that language. Portuguese and German have a word spelled "um", Spanish says
+/// "hum"... so each list was checked against the dictionary of its own language.
+fn is_hesitation(key: &str, lang: &str) -> bool {
+    // "uhhhm" -> "uhm"
+    let mut c = String::with_capacity(key.len());
+    for ch in key.chars() {
+        if !c.ends_with(ch) {
+            c.push(ch);
+        }
+    }
+    let own: &[&str] = match lang {
+        "en" => &["um", "er", "ah"],
+        "pt" => &[
+            "ahn", "ahm", "hum", "ã", "ãh", "ãhn", "ãhm", "hã", "eh", "ehn", "ehm",
+        ],
+        "es" => &["eh", "ehm", "em"],
+        "fr" => &["euh", "heu"],
+        "de" => &["äh", "ähm", "öh", "öhm"],
+        "it" => &["ehm", "eh"],
+        _ => &[],
+    };
+    ["uh", "uhm", "erm", "hm"].contains(&c.as_str())
+        || own.contains(&c.as_str())
+        // A held "ééé" is a hesitation; "é" is a verb.
+        || (lang == "pt" && c == "é" && key.chars().count() >= 2)
+}
+/// Real words, fillers only when a pause isolates them.
+fn is_soft_filler(key: &str, lang: &str) -> bool {
+    let list: &[&str] = match lang {
+        "en" => &["like", "so", "well", "right", "okay", "basically"],
+        "pt" => &["é", "tipo", "né", "então", "bom", "assim", "aí"],
+        "es" => &["bueno", "pues", "este"],
+        _ => &[],
+    };
+    list.contains(&key)
+}
+/// Doubling that means something, or that grammar allows.
+fn is_emphatic(key: &str) -> bool {
+    const T: &[&str] = &[
+        "very", "really", "no", "yes", "bye", "ha", "had", "that", "muito", "não", "sim", "bem", "tchau",
+        "já", "mais", "oi", "logo", "quase", "muy", "sí", "très", "oui", "non", "sehr", "ja", "nein",
+    ];
+    T.contains(&key)
+}
+
+/// The same words said again: the first attempt goes.
+///
+/// Only what is certainly a restart: the attempt is repeated in full (at once when it is short, after a pause
+/// when it is a whole sentence), or stopped in the middle of a word. Two sentences that merely begin alike
+/// ("Quero aprender. Quero crescer.") are rhetoric and stay.
+fn mark_retakes(words: &[Spoken], drop: &mut [Option<CutReason>]) {
+    const LONGEST: usize = 25;
+    let live: Vec<usize> = (0..words.len()).filter(|i| drop[*i].is_none()).collect();
+    let word = |k: usize| &words[live[k]];
+    let mut k = 0;
+    while k < live.len() {
+        let restart = |n: usize| -> bool {
+            if k + 2 * n > live.len() {
+                return false;
+            }
+            let (last, next) = (word(k + n - 1), word(k + n));
+            let gap = next.at.start - last.at.end;
+            let same = (0..n)
+                .take_while(|j| word(k + j).key == word(k + n + j).key)
+                .count();
+            if same == n {
+                let numbers = (0..n).all(|j| word(k + j).key.chars().all(char::is_numeric));
+                return !numbers
+                    && match n {
+                        1 => gap < 1500 * MS && !is_pausing(&last.text) && !is_emphatic(&last.key),
+                        2 | 3 => gap < 1500 * MS && !is_pausing(&last.text),
+                        _ => gap < 8 * SEC,
+                    };
+            }
+            // "vamos exportar o ví- vamos exportar o vídeo"
+            let whole = &word(k + 2 * n - 1).key;
+            n >= 3
+                && same == n - 1
+                && gap < 8 * SEC
+                && !ends_sentence(&last.text)
+                && whole.len() > last.key.len()
+                && whole.starts_with(&last.key)
+        };
+        match (1..=LONGEST).rev().find(|n| restart(*n)) {
+            Some(n) => {
+                for j in 0..n {
+                    drop[live[k + j]] = Some(CutReason::Retake);
+                }
+                k += n;
+            }
+            None => k += 1,
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------- the hand
+
+/// A copy without what cannot be true: out of the take, out of order, not a number.
+fn clean(t: &Telemetry, duration: Us) -> Telemetry {
+    let ok = |t: Us| (0..=duration).contains(&t);
+    let pos = |x: f32, y: f32| x.is_finite() && y.is_finite();
+    let times = |v: &[Us]| {
+        let mut v: Vec<Us> = v.iter().copied().filter(|t| ok(*t)).collect();
+        v.sort_unstable();
+        v
+    };
+    let mut c = Telemetry {
+        cursor: t
+            .cursor
+            .iter()
+            .copied()
+            .filter(|s| ok(s.t) && pos(s.x, s.y))
+            .collect(),
+        clicks: t
+            .clicks
+            .iter()
+            .copied()
+            .filter(|c| ok(c.t) && pos(c.x, c.y))
+            // A release that was never recorded must not turn a click into an endless drag.
+            .map(|c| Click {
+                up: c.up.clamp(c.t, duration.min(c.t + 30 * SEC)),
+                ..c
+            })
+            .collect(),
+        scrolls: t.scrolls.iter().copied().filter(|s| ok(s.t)).collect(),
+        keys: t.keys.iter().filter(|k| ok(k.t)).cloned().collect(),
+        shapes: vec![],
+        marks: times(&t.marks),
+        typing: times(&t.typing),
+        scale: t.scale,
+    };
+    c.cursor.sort_by_key(|s| s.t);
+    c.clicks.sort_by_key(|c| c.t);
+    c.scrolls.sort_by_key(|s| s.t);
+    c.keys.sort_by_key(|k| k.t);
+    c
+}
+
+fn click_windows(t: &Telemetry, duration: Us, before: Us, after: Us) -> Vec<TimeRange> {
+    merge_ranges(
+        t.clicks
+            .iter()
+            .filter(|c| c.t < duration - STOP_CLICK)
+            .map(|c| TimeRange::new(c.t - before, c.up + after))
+            .collect(),
+        0,
+    )
+}
+
+/// When something was being done on the screen, as far as the hand tells.
+pub(super) struct Activity {
+    /// There is telemetry: no activity means nothing was done, and not that nobody was looking.
+    pub known: bool,
+    /// Typing, scrolling, shortcuts, dragging.
+    work: Vec<TimeRange>,
+    /// The pointer travelling with nothing else happening.
+    moves: Vec<TimeRange>,
+    /// Both, and the clicks.
+    pub any: Vec<TimeRange>,
+}
+impl Activity {
+    /// The hand that rests on the mouse trembles; a shorter path than this is not a movement.
+    const TRAVEL: f32 = 0.03;
+
+    fn of(t: &Telemetry, duration: Us) -> Self {
+        let mut work: Vec<TimeRange> = vec![];
+        work.extend(
+            t.typing
+                .iter()
+                .map(|t| TimeRange::new(t - 300 * MS, t + 600 * MS)),
+        );
+        work.extend(
+            t.keys
+                .iter()
+                .map(|k| TimeRange::new(k.t - 300 * MS, k.t + 900 * MS)),
+        );
+        work.extend(
+            t.scrolls
+                .iter()
+                .map(|s| TimeRange::new(s.t - 200 * MS, s.t + 600 * MS)),
+        );
+        work.extend(
+            t.clicks
+                .iter()
+                .filter(|c| c.up - c.t > 400 * MS)
+                .map(|c| TimeRange::new(c.t, c.up)),
+        );
+        let moves = movements(&t.cursor);
+        let mut any = work.clone();
+        any.extend(&moves);
+        any.extend(click_windows(t, duration, CLICK_BEFORE, CLICK_AFTER));
+        Self {
+            known: t.cursor.len() > 1 || !any.is_empty(),
+            work: merge_ranges(work, 700 * MS),
+            moves,
+            any: merge_ranges(any, 0),
+        }
+    }
+    /// Splits a silent stretch into what must be seen and what may go. The pointer wandering for a second while
+    /// the person thinks is not worth keeping; if it wanders for long, something is being shown.
+    fn split(&self, idle: TimeRange) -> (Vec<TimeRange>, Vec<TimeRange>) {
+        let mut busy: Vec<TimeRange> = overlapping(&self.work, idle)
+            .iter()
+            .filter_map(|r| r.intersect(&idle))
+            .collect();
+        busy.extend(
+            overlapping(&self.moves, idle)
+                .iter()
+                .filter_map(|r| r.intersect(&idle))
+                .filter(|r| r.len() >= MIN_SPEED_SPAN),
+        );
+        let busy = merge_ranges(busy, 0);
+        let still = subtract(idle, &busy);
+        (busy, still)
+    }
+    fn is_busy(&self, r: TimeRange) -> bool {
+        overlaps_any(&self.work, r)
+    }
+}
+
+fn movements(cursor: &[CursorSample]) -> Vec<TimeRange> {
+    let mut v: Vec<(TimeRange, f32)> = vec![];
+    for w in cursor.windows(2) {
+        let d = Vec2::new(w[0].x, w[0].y).dist(Vec2::new(w[1].x, w[1].y));
+        if d < 0.001 {
+            continue;
+        }
+        // Some recorders write a sample only when the pointer moves: the wait before it is not movement.
+        let r = TimeRange::new(w[0].t.max(w[1].t - 200 * MS), w[1].t + 1);
+        match v.last_mut() {
+            Some((l, path)) if r.start - l.end <= 700 * MS => {
+                l.end = r.end;
+                *path += d;
+            }
+            _ => v.push((r, d)),
+        }
+    }
+    v.retain(|(_, path)| *path >= Activity::TRAVEL);
+    v.into_iter().map(|m| m.0).collect()
+}
+
+/// A demo without voice: silence is its normal state, so nothing is cut and only the waiting goes faster.
+fn idle_stretches(a: &Activity, whole: TimeRange) -> Vec<TimeRange> {
+    if !a.known {
+        return vec![];
+    }
+    subtract(whole, &a.any)
+        .into_iter()
+        .map(|r| TimeRange::new(r.start + IDLE_MARGIN, r.end - IDLE_MARGIN))
+        .filter(|r| r.len() >= MIN_SPEED_SPAN)
+        .collect()
+}
+
+// ------------------------------------------------------------------ sorted, disjoint lists of ranges
+
+/// The ones that touch `r`.
+pub(super) fn overlapping(v: &[TimeRange], r: TimeRange) -> &[TimeRange] {
+    let a = v.partition_point(|x| x.end <= r.start);
+    let b = v.partition_point(|x| x.start < r.end);
+    &v[a.min(b)..b]
+}
+pub(super) fn overlaps_any(v: &[TimeRange], r: TimeRange) -> bool {
+    !overlapping(v, r).is_empty()
+}
+pub(super) fn covered(v: &[TimeRange], r: TimeRange) -> Us {
+    overlapping(v, r)
+        .iter()
+        .filter_map(|x| x.intersect(&r))
+        .map(|x| x.len())
+        .sum()
+}
+/// `time::subtract_ranges` for a list already in order: an hour of speech has thousands of ranges and sorting
+/// them for each one would be quadratic.
+pub(super) fn subtract(r: TimeRange, holes: &[TimeRange]) -> Vec<TimeRange> {
+    let (mut at, mut out) = (r.start, vec![]);
+    for h in overlapping(holes, r) {
+        if h.start > at {
+            out.push(TimeRange::new(at, h.start));
+        }
+        at = at.max(h.end);
+    }
+    if at < r.end {
+        out.push(TimeRange::new(at, r.end));
+    }
+    out
+}
+fn near(sorted: &[Us], t: Us, within: Us) -> bool {
+    let i = sorted.partition_point(|x| *x < t - within);
+    sorted.get(i).is_some_and(|x| *x <= t + within)
+}
+
+pub(super) fn usable_speed(speed: f64) -> Option<f64> {
+    (speed.is_finite() && speed > 1.01).then(|| speed.min(Clip::MAX_SPEED))
+}
