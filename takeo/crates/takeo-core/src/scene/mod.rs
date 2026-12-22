@@ -14,6 +14,7 @@ mod clean;
 mod draw;
 mod ease;
 mod graphics;
+mod ink;
 mod keys;
 mod overlays;
 mod pointer;
@@ -38,7 +39,7 @@ use crate::telemetry::Telemetry;
 use crate::time::{merge_ranges, to_secs, TimeRange, Us, MS};
 use crate::timeline::TimelineMap;
 use pointer::Pointer;
-use stage::{Schedule, Stage, Subject};
+use stage::{Look, Schedule, Stage, Subject};
 use std::collections::HashMap;
 use std::sync::Arc;
 use view::View;
@@ -56,7 +57,7 @@ pub struct SceneContext {
     /// Clips of which something is left, in order.
     clips: Vec<ClipScene>,
     pointer: Pointer,
-    schedule: Schedule,
+    schedule: Schedule<Look>,
     /// Elements with the moments they are on screen, in the order of the document.
     overlays: Vec<(Overlay, Vec<TimeRange>)>,
     /// `OverlayKind::Redact`, apart because nothing about them is animated.
@@ -99,8 +100,17 @@ impl SceneContext {
             .iter()
             .flat_map(|s| map.resolve(&s.span).into_iter().map(|r| (r, s.layout)))
             .collect();
+        let full: Vec<(TimeRange, Option<bool>)> = project
+            .full_spans
+            .iter()
+            .flat_map(|s| map.resolve(&s.span).into_iter().map(|r| (r, Some(s.camera))))
+            .collect();
+        let schedule = Schedule::both(
+            &Schedule::new(project.camera.layout, &spans),
+            &Schedule::new(None, &full),
+        );
         let mut ctx = Self {
-            schedule: Schedule::new(project.camera.layout, &spans),
+            schedule,
             overlays: vec![],
             redactions: vec![],
             cues: vec![],

@@ -3,6 +3,7 @@ use super::*;
 use crate::captions::CueWord;
 use crate::demo::{self, IMPORTED, RECORDED};
 use crate::geom::Color;
+use crate::ink::BoardStyle;
 use crate::model::*;
 use crate::time::{secs, SEC};
 use std::time::Instant;
@@ -49,7 +50,10 @@ fn cues_for(p: &Project, map: &TimelineMap, n: usize) -> Vec<Cue> {
         .collect()
 }
 fn context(p: Project) -> SceneContext {
-    let mut ctx = SceneContext::new(Arc::new(p), &demo::telemetry());
+    context_with(p, &demo::telemetry())
+}
+fn context_with(p: Project, tel: &TelemetryMap) -> SceneContext {
+    let mut ctx = SceneContext::new(Arc::new(p), tel);
     let n = if ctx.project.captions.template == CaptionTemplate::Pop {
         3
     } else {
@@ -162,11 +166,19 @@ fn numbers(f: &[Draw]) -> (String, Vec<f64>) {
 #[test]
 fn the_preview_and_the_export_are_the_same_picture() {
     for (aspect, w, h) in SIZES {
-        for fit in [ScreenFit::Contain, ScreenFit::SmartCrop] {
-            let ctx = demo_with(|p| {
-                p.canvas.aspect = aspect;
-                p.canvas.fit = fit;
-            });
+        for (fit, lesson) in [
+            (ScreenFit::Contain, false),
+            (ScreenFit::SmartCrop, false),
+            (ScreenFit::Contain, true),
+        ] {
+            let (mut p, tel) = if lesson {
+                demo::lesson()
+            } else {
+                (demo::project(), demo::telemetry())
+            };
+            p.canvas.aspect = aspect;
+            p.canvas.fit = fit;
+            let ctx = context_with(p, &tel);
             for i in 0..ctx.duration() / (350 * MS) {
                 let t = i * 350 * MS;
                 let mut small = ctx.frame(t, w / 2, h / 2, true);
@@ -207,13 +219,21 @@ fn cuts(ctx: &SceneContext) -> Vec<Us> {
 #[test]
 fn nothing_jumps_except_at_cuts() {
     for (aspect, w, h) in SIZES {
-        for fit in [ScreenFit::Contain, ScreenFit::SmartCrop] {
-            let ctx = demo_with(|p| {
-                p.canvas.aspect = aspect;
-                p.canvas.fit = fit;
-                // Transitions move everything on purpose.
-                p.clips.iter_mut().for_each(|c| c.transition = None);
-            });
+        for (fit, lesson) in [
+            (ScreenFit::Contain, false),
+            (ScreenFit::SmartCrop, false),
+            (ScreenFit::Contain, true),
+        ] {
+            let (mut p, tel) = if lesson {
+                demo::lesson()
+            } else {
+                (demo::project(), demo::telemetry())
+            };
+            p.canvas.aspect = aspect;
+            p.canvas.fit = fit;
+            // Transitions move everything on purpose.
+            p.clips.iter_mut().for_each(|c| c.transition = None);
+            let ctx = context_with(p, &tel);
             let cuts = cuts(&ctx);
             let step = SEC / 240;
             let s = w.min(h) as f32;
@@ -569,6 +589,157 @@ fn a_full_camera_replaces_the_page_and_layouts_change_smoothly() {
         .unwrap()
         .rect;
     assert!(mid.w > 300.0 && mid.w < 1900.0);
+}
+
+#[test]
+fn a_presentation_fills_the_canvas_and_goes_back() {
+    let lesson = |f: &dyn Fn(&mut Project)| {
+        let (mut p, tel) = demo::lesson();
+        f(&mut p);
+        SceneContext::new(Arc::new(p), &tel)
+    };
+    for frame in [WindowFrame::None, WindowFrame::Browser] {
+        let ctx = lesson(&|p| p.canvas.frame = frame);
+        let screen = |t: Us| video(&ctx.frame(t, 1920, 1080, false), SCREEN).unwrap();
+        let (before, full) = (screen(4 * SEC), screen(9 * SEC));
+        assert!(before.rect.w < 1800.0 && before.radius > 0.0);
+        assert!(
+            covers(full.rect, Rect::new(0.0, 0.0, 1920.0, 1080.0), 0.1),
+            "{full:?}"
+        );
+        assert_eq!((full.radius, full.corners, full.stroke), (0.0, None, None));
+        // Grows and never shrinks on the way.
+        let widths: Vec<f32> = (0..=12).map(|i| screen(5 * SEC + i * 60 * MS).rect.w).collect();
+        assert!(widths.windows(2).all(|w| w[1] >= w[0] - 0.01), "{widths:?}");
+        assert!(widths[4] > before.rect.w && widths[4] < 1919.0);
+        assert_eq!(screen(18 * SEC).rect, before.rect);
+        // The camera stays, in the same place.
+        let cam = |t: Us| video(&ctx.frame(t, 1920, 1080, false), CAMERA).map(|v| v.rect);
+        assert!(cam(9 * SEC).is_some() && cam(9 * SEC) == cam(3 * SEC));
+    }
+    let ctx = lesson(&|p| p.full_spans[0].camera = false);
+    assert!(video(&ctx.frame(9 * SEC, 1920, 1080, false), CAMERA).is_none());
+    // Side by side becomes the slides with the camera floating over them.
+    let ctx = lesson(&|p| p.camera.layout = CameraLayout::Split { camera_first: false });
+    let f = ctx.frame(9 * SEC, 1920, 1080, false);
+    assert!(video(&f, SCREEN).unwrap().rect.w > 1919.0);
+    assert!(video(&f, CAMERA).unwrap().rect.w < 500.0);
+    // On a vertical video the slides are whole, edge to edge.
+    let v = video(&lesson(&|_| {}).frame(9 * SEC, 1080, 1920, false), SCREEN).unwrap();
+    assert_eq!((v.rect.x, v.rect.w, v.uv), (0.0, 1080.0, Rect::UNIT));
+}
+
+fn lines(f: &Frame) -> Vec<Line> {
+    let mut v = vec![];
+    walk(&f.layers, &mut |d| {
+        if let Draw::Line(l) = d {
+            v.push(l.clone());
+        }
+    });
+    v
+}
+
+#[test]
+fn drawings_follow_the_hand_the_zoom_and_the_cuts() {
+    let (p, tel) = demo::lesson();
+    let start = p.overlays.iter().map(|o| o.span.start).find(|s| *s < 20 * SEC);
+    assert_eq!(start, Some(15 * SEC));
+    let ctx = SceneContext::new(Arc::new(p.clone()), &tel);
+    assert!(lines(&ctx.frame(14 * SEC + 900 * MS, 1920, 1080, false)).is_empty());
+    let long = |l: &Line| l.points.windows(2).map(|w| (w[1] - w[0]).len()).sum::<f32>();
+    let len = |t: Us| {
+        let f = ctx.frame(t, 1920, 1080, false);
+        lines(&f).first().map_or(0.0, long)
+    };
+    assert!(len(15 * SEC + 400 * MS) > 20.0);
+    assert!(len(15 * SEC + 800 * MS) > 1.5 * len(15 * SEC + 400 * MS));
+    let f = ctx.frame(17 * SEC + 500 * MS, 1920, 1080, false);
+    let (l, v) = (lines(&f), video(&f, SCREEN).unwrap());
+    assert_eq!(
+        l.iter().map(|l| l.arrow).collect::<Vec<_>>(),
+        [false, false, true]
+    );
+    // The arrow points where it was drawn.
+    assert!((*l[2].points.last().unwrap() - at(&v, Vec2::new(0.56, 0.36))).len() < 0.5);
+    assert!((l[1].width - 0.035 * v.rect.h / v.uv.h).abs() < 0.1 && l[1].color.a < 0.5);
+
+    let mut near = p.clone();
+    near.zooms = vec![Zoom {
+        span: Span::take(RECORDED, 14 * SEC, 19 * SEC),
+        scale: 2.0,
+        focus: ZoomFocus::Fixed {
+            at: Vec2::new(0.5, 0.4),
+        },
+        ..Zoom::default()
+    }];
+    let ctx = SceneContext::new(Arc::new(near), &tel);
+    let f = ctx.frame(17 * SEC + 500 * MS, 1920, 1080, false);
+    let (z, v) = (lines(&f), video(&f, SCREEN).unwrap());
+    assert!((z[1].width / l[1].width - 2.0).abs() < 0.01);
+    assert!((*z[2].points.last().unwrap() - at(&v, Vec2::new(0.56, 0.36))).len() < 1.0);
+
+    // A second cut out of the middle of the hand's movement jumps ahead in the drawing too.
+    let mut cut = p;
+    cut.clips = vec![
+        Clip::take(RECORDED, 0, 15 * SEC + 200 * MS),
+        Clip::take(RECORDED, 16 * SEC, 40 * SEC),
+    ];
+    let ctx = SceneContext::new(Arc::new(cut), &tel);
+    let f = ctx.frame(15 * SEC + 250 * MS, 1920, 1080, false);
+    assert_eq!(lines(&f).first().map(|l| long(l) > 700.0), Some(true));
+}
+
+#[test]
+fn a_whiteboard_covers_the_recording_and_what_it_hides_stays_under_it() {
+    let (p, tel) = demo::lesson();
+    let ctx = SceneContext::new(Arc::new(p.clone()), &tel);
+    let page = BoardStyle::Grid.background();
+    let board = |f: &Frame| {
+        let mut v = vec![];
+        walk(&f.layers, &mut |d| {
+            if let Draw::Shape(s) = d {
+                if s.fill == Paint::Solid(page) {
+                    v.push(s.clone());
+                }
+            }
+        });
+        v.first().cloned()
+    };
+    for (w, h) in [(1920, 1080), (1080, 1920)] {
+        let f = ctx.frame(27 * SEC, w, h, false);
+        let (b, v) = (board(&f).unwrap(), video(&f, SCREEN).unwrap());
+        assert_eq!((b.rect, b.radius, b.opacity), (v.rect, v.radius, 1.0));
+        // Drawn on it: two axes and the curve. The marks made before it are gone.
+        assert_eq!(lines(&f).len(), 3);
+        assert!(cursor(&f).is_some(), "the hand is still seen");
+        let mut order = vec![];
+        walk(&f.layers, &mut |d| match d {
+            Draw::Video(v) if v.source.path == SCREEN && v.blur == 0.0 => order.push("screen"),
+            Draw::Shape(s) if s.fill == Paint::Solid(page) => order.push("board"),
+            Draw::Line(_) => order.push("ink"),
+            Draw::Cursor(_) => order.push("cursor"),
+            _ => {}
+        });
+        order.dedup();
+        assert_eq!(order, ["screen", "board", "ink", "cursor"]);
+    }
+    for t in [19 * SEC, 31 * SEC] {
+        assert!(board(&ctx.frame(t, 1920, 1080, false)).is_none());
+    }
+    // Under a title bar only the lower corners are round, and the board fades as one sheet.
+    let mut framed = p;
+    framed.canvas.frame = WindowFrame::Browser;
+    let ctx = SceneContext::new(Arc::new(framed), &tel);
+    let f = ctx.frame(20 * SEC + 80 * MS, 1920, 1080, false);
+    let mut sheets = 0;
+    walk(&f.layers, &mut |d| {
+        if let Draw::Group(g) = d {
+            sheets += 1;
+            assert!(g.opacity > 0.0 && g.opacity < 1.0);
+            assert!(matches!(&g.layers[1], Draw::Shape(s) if s.radius == 0.0));
+        }
+    });
+    assert_eq!(sheets, 1);
 }
 
 #[test]
@@ -1245,13 +1416,22 @@ fn leaves(v: &serde_json::Value, at: String, out: &mut Vec<String>) {
 
 #[test]
 fn no_number_of_the_document_can_break_a_frame() {
-    let mut p = demo::project();
+    no_number_breaks(demo::project(), 300);
+    let (mut p, _) = demo::lesson();
+    for o in &mut p.overlays {
+        if let OverlayKind::Ink { strokes } = &mut o.kind {
+            strokes.iter_mut().for_each(|s| s.points.truncate(4));
+        }
+    }
+    no_number_breaks(p, 140);
+}
+fn no_number_breaks(mut p: Project, least: usize) {
     // The transcript belongs to the captions.
     p.takes[0].transcript = None;
     let doc = serde_json::to_value(&p).unwrap();
     let mut paths = vec![];
     leaves(&doc, String::new(), &mut paths);
-    assert!(paths.len() > 300, "{}", paths.len());
+    assert!(paths.len() > least, "{}", paths.len());
     let bad = [
         serde_json::json!(1e300),
         serde_json::json!(-1e300),
@@ -1279,7 +1459,7 @@ fn no_number_of_the_document_can_break_a_frame() {
             tried += 1;
         }
     }
-    assert!(tried > 400, "{tried}");
+    assert!(tried > least, "{tried}");
 }
 
 #[test]

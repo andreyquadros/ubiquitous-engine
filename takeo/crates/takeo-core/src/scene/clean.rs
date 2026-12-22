@@ -167,6 +167,23 @@ fn overlay(o: &mut Overlay) {
             rect(r, boxed);
             num(dim, 0.0, 1.0, 0.6);
         }
+        OverlayKind::Board { .. } => {}
+        OverlayKind::Ink { strokes } => {
+            for s in strokes {
+                color(&mut s.color);
+                num(&mut s.width, 0.0005, 0.2, 0.006);
+                for p in &mut s.points {
+                    time(&mut p.t);
+                    for v in [&mut p.x, &mut p.y] {
+                        num(v, -5.0, 5.0, 0.5);
+                    }
+                }
+                s.points.sort_by_key(|p| p.t);
+                if let Some(e) = &mut s.erased {
+                    time(e);
+                }
+            }
+        }
         // Not knowing what had to be hidden, everything is.
         OverlayKind::Redact { rect: r, .. } => rect(r, Rect::new(-1.0, -1.0, 3.0, 3.0)),
         OverlayKind::Image { rect: r, radius, .. } => {
@@ -301,6 +318,9 @@ fn project(p: &mut Project) {
     for s in &mut p.camera_spans {
         span(&mut s.span);
         layout(&mut s.layout);
+    }
+    for s in &mut p.full_spans {
+        span(&mut s.span);
     }
     let c = &mut p.cursor;
     num(&mut c.size, 0.1, 10.0, 1.6);

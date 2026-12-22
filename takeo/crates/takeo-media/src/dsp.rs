@@ -419,7 +419,6 @@ mod tests {
         let sample: Vec<f32> = x.iter().step_by(2).take(48_000).copied().collect();
         VoiceFx::new(Some(&sample), None).run(&x, &mut o);
         let (before, after) = (rms_db(&x), rms_db(&o));
-        println!("{before} {after}");
         assert!(after < before - 15.0, "{before} -> {after}");
     }
     #[test]

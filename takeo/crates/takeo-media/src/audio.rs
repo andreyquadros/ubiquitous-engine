@@ -105,7 +105,15 @@ pub fn open(path: &Path, cache: Option<&Path>, cancel: &AtomicBool) -> Result<Bo
     Ok(Box::new(WavSource { wav, _temp: None }))
 }
 
-type Sink<'a> = dyn FnMut(&[f32]) -> Result<()> + 'a;
+/// Saves interleaved stereo at 48 kHz as 16-bit WAV.
+pub fn write_wav(path: &Path, stereo: &[f32]) -> Result<()> {
+    let mut w = WavWriter::create(path, None)?;
+    w.write(stereo)?;
+    w.finish()
+}
+
+/// Receives interleaved stereo at 48 kHz, piece by piece.
+pub type Sink<'a> = dyn FnMut(&[f32]) -> Result<()> + 'a;
 type Method = fn(&Path, &AtomicBool, &mut Sink) -> Result<()>;
 
 fn decode_file(path: &Path, to: &Path, stamp: Stamp, cancel: &AtomicBool) -> Result<()> {
@@ -116,23 +124,20 @@ fn decode_file(path: &Path, to: &Path, stamp: Stamp, cancel: &AtomicBool) -> Res
     // The system decoders know more variants of AAC, but return the whole track in memory: not for a long one.
     let short = crate::probe(path).map_or(true, |i| i.duration < 600 * SEC);
     let methods: &[Method] = match ext.as_str() {
-        "wav" | "wave" => &[from_wav, from_symphonia, from_system],
-        "mp3" | "flac" | "ogg" | "oga" | "aac" | "aif" | "aiff" | "caf" => &[from_symphonia, from_system],
-        _ if short => &[from_system, from_symphonia],
-        _ => &[from_symphonia, from_system],
+        "wav" | "wave" => &[from_wav, decode_symphonia, from_system],
+        "mp3" | "flac" | "ogg" | "oga" | "aac" | "aif" | "aiff" | "caf" => &[decode_symphonia, from_system],
+        _ if short => &[from_system, decode_symphonia],
+        _ => &[decode_symphonia, from_system],
     };
     let mut first = None;
     for m in methods {
         check(cancel)?;
         let mut w = WavWriter::create(to, Some(stamp))?;
-        let mut disk = None;
+        let mut disk = false;
         let mut frames = 0u64;
         let r = m(path, cancel, &mut |s| {
             frames += s.len() as u64 / 2;
-            w.write(s).map_err(|e| {
-                disk = Some(e.to_string());
-                e
-            })
+            w.write(s).inspect_err(|_| disk = true)
         });
         match r {
             Ok(()) if frames > 0 => return w.finish(),
@@ -141,7 +146,7 @@ fn decode_file(path: &Path, to: &Path, stamp: Stamp, cancel: &AtomicBool) -> Res
             }
             Err(MediaError::Cancelled) => return Err(MediaError::Cancelled),
             // Another decoder will not make room on the disk.
-            Err(e) if disk.is_some() => return Err(e),
+            Err(e) if disk => return Err(e),
             Err(e) => {
                 tracing::debug!(path = %path.display(), error = %e, "audio decoder failed, trying the next");
                 first.get_or_insert(e);
@@ -230,7 +235,9 @@ pub(crate) fn probe(path: &Path) -> Option<MediaInfo> {
     .ok()
 }
 
-fn from_symphonia(path: &Path, cancel: &AtomicBool, sink: &mut Sink) -> Result<()> {
+/// Decodes without the system and without ffmpeg: WAV, MP3, FLAC, Vorbis, ALAC and AAC, also inside MP4 and
+/// Matroska. Streams interleaved stereo at 48 kHz.
+pub fn decode_symphonia(path: &Path, cancel: &AtomicBool, sink: &mut Sink<'_>) -> Result<()> {
     guarded(|| {
         let mut format = sym_open(path)?;
         let track = format
@@ -544,7 +551,7 @@ pub fn levels_track(src: &mut dyn AudioSource, voice: bool, cancel: &AtomicBool)
 #[cfg(test)]
 mod tests {
     use super::*;
-    const GO: AtomicBool = AtomicBool::new(false);
+    static GO: AtomicBool = AtomicBool::new(false);
 
     fn tone(hz: f32, amp: f32, secs: f32) -> Vec<f32> {
         (0..(secs * RATE as f32) as usize)
