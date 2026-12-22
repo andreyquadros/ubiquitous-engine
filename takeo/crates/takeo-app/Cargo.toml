@@ -7,5 +7,41 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[lib]
+name = "takeo_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "takeo-app"
+path = "src/main.rs"
+
 [dependencies]
 takeo-core.workspace = true
+takeo-media.workspace = true
+takeo-capture.workspace = true
+takeo-render.workspace = true
+takeo-engine.workspace = true
+takeo-ai.workspace = true
+takeo-speech.workspace = true
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+wgpu.workspace = true
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
+eframe = { version = "0.38.1", default-features = false, features = ["wgpu_no_default_features", "x11", "wayland", "accesskit", "clipboard", "links", "system_fonts"] }
+egui = { version = "0.38.1", default-features = false }
+egui-wgpu = { version = "0.38.1", default-features = false }
+egui-phosphor = { version = "0.15", default-features = false, features = ["subset"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+pollster = "0.4"
+keyring = "4.2"
+interprocess = "2.4"
+sys-locale = "0.3"
+dirs = "6.0"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot", "eframe"] }
+tempfile.workspace = true
