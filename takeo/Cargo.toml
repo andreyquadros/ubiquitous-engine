@@ -32,7 +32,8 @@ tempfile = "3.20"
 thiserror = "2.0"
 tracing = "0.1"
 uuid = { version = "1.17", features = ["v4"] }
-wgpu = "30.0"
+# Pinned to the major that eframe uses, so that the preview draws on the interface's own device.
+wgpu = { version = "30.0", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "dx12", "vulkan"] }
 
 [profile.release]
 codegen-units = 1
