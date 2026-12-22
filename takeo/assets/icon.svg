@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#232A6B"/><stop offset="1" stop-color="#0D1030"/>
+    </linearGradient>
+    <linearGradient id="dot" x1="0.15" y1="0.05" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#FF8A5C"/><stop offset="0.55" stop-color="#FF5A36"/><stop offset="1" stop-color="#E13A2A"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <!-- the frame the recorder draws around what matters -->
+  <g fill="none" stroke="#8E9BFF" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M250 372V310a60 60 0 0 1 60-60h62"/><path d="M652 250h62a60 60 0 0 1 60 60v62"/>
+    <path d="M774 652v62a60 60 0 0 1-60 60h-62"/><path d="M372 774h-62a60 60 0 0 1-60-60v-62"/>
+  </g>
+  <circle cx="512" cy="512" r="178" fill="url(#dot)"/>
+  <path d="M474 428.5c0-13.6 14.8-22 26.500-15l112 83.500c11 7.500 11 22.500 0 30l-112 83.500c-11.700 7-26.500-1.400-26.500-15z" fill="#fff"/>
+</svg>

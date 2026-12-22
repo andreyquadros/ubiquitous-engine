@@ -1,0 +1,103 @@
+name: Takeo
+
+# The screen recorder in takeo/ is a product and a workspace of its own: ci.yml ignores it and this file
+# ignores everything else.
+on:
+  push:
+    branches: ["**"]
+    paths: ["takeo/**", ".github/workflows/takeo.yml"]
+  pull_request:
+    paths: ["takeo/**", ".github/workflows/takeo.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: takeo-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    working-directory: takeo
+    shell: bash
+
+jobs:
+  linux:
+    name: Lint and tests (Linux, software GPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: takeo
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers xvfb ffmpeg cmake clang \
+            libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libdbus-1-dev pkg-config
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  macos:
+    name: macOS (tests and app)
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: takeo
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests (native codecs, no ffmpeg on the machine)
+        run: cargo test --workspace --locked
+      - name: App bundle and DMG
+        run: packaging/macos/bundle.sh "0.1.${{ github.run_number }}"
+      - name: Start the bundled app once
+        run: packaging/macos/smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Takeo-macos-arm64
+          path: takeo/dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows (tests and installer)
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      # No Visual C++ redistributable to install.
+      RUSTFLAGS: "-C target-feature=+crt-static"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: takeo
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Installer
+        shell: pwsh
+        run: packaging/windows/bundle.ps1 -Version "0.1.${{ github.run_number }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Takeo-windows-x64
+          path: takeo/dist/*
+          if-no-files-found: error
