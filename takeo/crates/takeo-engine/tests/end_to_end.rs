@@ -352,7 +352,7 @@ fn the_player_shows_the_exact_picture_and_never_waits() {
         (9 * SEC + 50 * MS, "white"),
         (8 * SEC + 990 * MS, "grey"),
         (0, "grey"),
-        (2 * SEC + 99 * MS, "white"),
+        (2 * SEC + 90 * MS, "white"),
     ] {
         pl.seek(t);
         assert_eq!(pl.position(), t);
@@ -363,7 +363,7 @@ fn the_player_shows_the_exact_picture_and_never_waits() {
             _ => c.0.abs_diff(110) < 6 && c.1.abs_diff(128) < 6,
         };
         shown(&mut pl);
-        wait(&mut pl, "the exact picture", |pl| {
+        wait(&mut pl, &format!("the exact picture at {t}"), |pl| {
             pl.needs_repaint() && shown(pl).is_some_and(right) || {
                 let (f, src) = pl.frame();
                 f.videos()

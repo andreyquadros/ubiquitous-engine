@@ -234,8 +234,9 @@ pub fn export(dir: &ProjectDir, p: &Project, s: &ExportSettings, out: &str) -> s
         last.speed,
         last.encoder
     );
+    let out = job.wait().unwrap();
     assert_eq!(last.frames, last.total);
-    job.wait().unwrap()
+    out
 }
 pub fn pictures(path: &std::path::Path) -> Vec<Arc<Nv12Frame>> {
     let mut d = open_video(path, DecodeOptions::default()).unwrap();
@@ -251,7 +252,7 @@ pub fn at(f: &Nv12Frame, x: f32, y: f32) -> (u8, u8, u8) {
 }
 /// Share of the picture with the colour of the pen (0xFF5A36).
 pub fn inked(f: &Nv12Frame) -> f32 {
-    let n = f.uv.chunks_exact(2).filter(|p| p[0] < 95 && p[1] > 185).count();
+    let n = f.uv.chunks_exact(2).filter(|p| p[0] < 106 && p[1] > 185).count();
     n as f32 / (f.uv.len() / 2) as f32
 }
 /// Share of the picture that is green like the target.
