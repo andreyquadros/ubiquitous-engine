@@ -111,7 +111,8 @@ pub trait Encoder: Send {
 mod os;
 #[cfg(target_os = "windows")]
 #[path = "windows/mod.rs"]
-mod os;
+#[doc(hidden)]
+pub mod os;
 
 /// Reads duration, size and tracks without decoding.
 pub fn probe(_path: &Path) -> Result<MediaInfo> {
