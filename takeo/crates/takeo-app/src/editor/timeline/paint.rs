@@ -270,6 +270,8 @@ pub fn ticks(p: &Painter, r: Rect, s: Scale) {
     .unwrap_or(1800.0);
     let sub = step / 5.0;
     let mut i = (s.scroll / sub).floor() as i64;
+    // Where the last number ends: a mark through it would change what it reads.
+    let mut busy = f32::MIN;
     loop {
         let t = i as f64 * sub;
         let x = s.x(secs(t));
@@ -278,19 +280,20 @@ pub fn ticks(p: &Painter, r: Rect, s: Scale) {
         }
         if x >= r.left() {
             if i % 5 == 0 {
-                p.text(
+                let text = p.text(
                     pos2(x + 4.0, r.bottom() - 11.0),
                     Align2::LEFT_TOP,
                     clock(secs(t), step < 1.0),
                     mono(10.0),
                     Tokens::TEXT3,
                 );
+                busy = text.right() + 2.0;
                 p.vline(
                     x,
                     Rangef::new(r.bottom() - 9.0, r.bottom()),
                     Stroke::new(1.0, Tokens::TEXT3),
                 );
-            } else {
+            } else if x > busy {
                 p.vline(
                     x,
                     Rangef::new(r.bottom() - 4.0, r.bottom()),

@@ -279,7 +279,7 @@ crate::messages! {
     CapPop: "Impacto", "Pop";
     CapReveal: "Revelar", "Reveal";
     CapClassic: "Clássica", "Classic";
-    CapSample: "Veja como fica", "See how it looks";
+    CapSample: "Veja como fica", "How it looks";
     TextColor: "Cor do texto", "Text color";
     SpokenColor: "Palavra falada", "Spoken word";
     BoxBehind: "Fundo do texto", "Text background";
