@@ -30,20 +30,40 @@ pub fn mark(p: &Painter, at: Pos2, size: f32, ink: Color32) {
         },
         ink,
     );
-    // Rounded triangle: a smaller one with a thick outline of the same colour.
-    let points = vec![pt(636.0, 163.0), pt(870.0, 287.0), pt(636.0, 411.0)];
-    p.add(Shape::convex_polygon(
-        points.clone(),
-        Tokens::ACCENT,
-        Stroke::NONE,
-    ));
-    p.add(Shape::closed_line(
-        points.clone(),
-        Stroke::new(76.0 * k, Tokens::ACCENT),
-    ));
-    for c in points {
-        p.circle_filled(c, 38.0 * k, Tokens::ACCENT);
+    // The inner corner is round too: the piece between it and an arc, as a fan from the corner.
+    let mut fillet = egui::Mesh::default();
+    fillet.colored_vertex(pt(346.0, 362.0), ink);
+    for i in 0..=8u8 {
+        let a = std::f32::consts::FRAC_PI_2 * f32::from(i) / 8.0;
+        fillet.colored_vertex(pt(316.0 + 30.0 * a.sin(), 392.0 - 30.0 * a.cos()), ink);
+        if i > 0 {
+            fillet.add_triangle(0, u32::from(i), u32::from(i) + 1);
+        }
     }
+    p.add(Shape::mesh(fillet));
+    let arm = [(598.0, 100.0, 38.0), (950.0, 287.0, 44.0), (598.0, 474.0, 38.0)];
+    let arm = arm.map(|(x, y, r)| (pt(x, y), r * k));
+    p.add(Shape::convex_polygon(rounded(&arm), Tokens::ACCENT, Stroke::NONE));
+}
+/// A convex polygon with the corners replaced by arcs of the given radii.
+fn rounded(corners: &[(Pos2, f32)]) -> Vec<Pos2> {
+    let n = corners.len();
+    let mut out = vec![];
+    for (i, &(p, r)) in corners.iter().enumerate() {
+        let a = (corners[(i + n - 1) % n].0 - p).normalized();
+        let b = (corners[(i + 1) % n].0 - p).normalized();
+        let half = a.dot(b).clamp(-1.0, 1.0).acos() / 2.0;
+        let middle = p + (a + b).normalized() * (r / half.sin().max(0.01));
+        let (from, to) = (
+            p + a * (r / half.tan()) - middle,
+            p + b * (r / half.tan()) - middle,
+        );
+        for s in 0..=8u8 {
+            let v = from + (to - from) * (f32::from(s) / 8.0);
+            out.push(middle + v.normalized() * r);
+        }
+    }
+    out
 }
 
 /// The mark as a widget.

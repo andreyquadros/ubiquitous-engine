@@ -1,0 +1,359 @@
+//! A computer that does not exist, for the tests: two displays, some windows, a microphone, a recording that writes
+//! small files and remembers what it was told.
+
+use crate::platform::{Meter, Picture, Platform};
+use crate::settings::Settings;
+use parking_lot::Mutex;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Arc;
+use std::time::Duration;
+use takeo_ai::{AiConfig, AiError, Provider};
+use takeo_capture::{
+    CaptureError, DeviceInfo, DisplayInfo, InkEvent, Permission, PermissionState, RecordConfig, RecordStatus,
+    Recording, Source, WindowInfo,
+};
+use takeo_core::geom::Rect;
+use takeo_core::model::{Clip, MediaRef, Project, Take};
+use takeo_engine::ProjectDir;
+use takeo_speech::{ModelInfo, SpeechError};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Said {
+    Started(String, Option<String>, Option<String>, bool),
+    Paused,
+    Resumed,
+    Marked,
+    Ink(InkEvent),
+    Stopped,
+}
+pub struct Fake {
+    pub said: Arc<Mutex<Vec<Said>>>,
+    pub asks: bool,
+    pub denied: Mutex<Vec<Permission>>,
+    pub status: Arc<Mutex<RecordStatus>>,
+    /// Makes `start` or `stop` fail.
+    pub start_fails: AtomicBool,
+    pub stop_fails: Arc<AtomicBool>,
+    pub keys: Mutex<Vec<(Provider, String)>>,
+    pub keychain_fails: bool,
+    pub test: Mutex<Result<String, AiError>>,
+    pub installed: Mutex<Vec<String>>,
+    pub saved: Mutex<Vec<Settings>>,
+    pub models: Vec<ModelInfo>,
+    pub download_waits: Arc<AtomicBool>,
+}
+impl Default for Fake {
+    fn default() -> Self {
+        let model = |id, label, mb: u64, recommended| ModelInfo {
+            id,
+            label,
+            url: "",
+            bytes: mb * 1_000_000,
+            sha256: "",
+            recommended,
+        };
+        Self {
+            said: Default::default(),
+            asks: false,
+            denied: Default::default(),
+            status: Arc::new(Mutex::new(RecordStatus {
+                elapsed: 83_400_000,
+                mic_level: 0.4,
+                ..Default::default()
+            })),
+            start_fails: AtomicBool::new(false),
+            stop_fails: Default::default(),
+            keys: Default::default(),
+            keychain_fails: false,
+            test: Mutex::new(Ok("claude-sonnet-5".into())),
+            installed: Default::default(),
+            saved: Default::default(),
+            models: vec![
+                model("small", "Rápido", 190, false),
+                model("turbo", "Equilibrado", 574, true),
+                model("large", "Mais preciso", 1080, false),
+            ],
+            download_waits: Default::default(),
+        }
+    }
+}
+pub fn display(id: u64, name: &str, bounds: Rect, scale: f32) -> DisplayInfo {
+    DisplayInfo {
+        id,
+        name: name.into(),
+        width: bounds.w as u32,
+        height: bounds.h as u32,
+        bounds,
+        scale,
+        primary: id == 1,
+    }
+}
+/// Something that looks like a screen from afar.
+fn drawing(w: u32, h: u32, seed: u32) -> Picture {
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    let tint = [[70u8, 110, 210], [200, 120, 90], [60, 160, 130], [150, 100, 200]][(seed % 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let line =
+                y > h / 6 && (y / 9) % 2 == 0 && x > w / 12 && x < w / 2 + (y * 37 + seed * 91) % (w / 3);
+            let c = if y < h / 9 {
+                tint
+            } else if line {
+                [120, 126, 150]
+            } else {
+                [236, 238, 246]
+            };
+            px.extend([c[0], c[1], c[2], 255]);
+        }
+    }
+    (w, h, px)
+}
+
+struct Level;
+impl Meter for Level {
+    fn level(&self) -> f32 {
+        0.35
+    }
+}
+struct Rec {
+    dir: std::path::PathBuf,
+    prefix: String,
+    said: Arc<Mutex<Vec<Said>>>,
+    status: Arc<Mutex<RecordStatus>>,
+    fails: Arc<AtomicBool>,
+}
+impl Recording for Rec {
+    fn pause(&mut self) -> Result<(), CaptureError> {
+        self.status.lock().paused = true;
+        self.said.lock().push(Said::Paused);
+        Ok(())
+    }
+    fn resume(&mut self) -> Result<(), CaptureError> {
+        self.status.lock().paused = false;
+        self.said.lock().push(Said::Resumed);
+        Ok(())
+    }
+    fn mark(&mut self) {
+        self.said.lock().push(Said::Marked);
+    }
+    fn draw(&mut self, e: InkEvent) {
+        self.said.lock().push(Said::Ink(e));
+    }
+    fn status(&self) -> RecordStatus {
+        self.status.lock().clone()
+    }
+    fn stop(self: Box<Self>) -> Result<Take, CaptureError> {
+        self.said.lock().push(Said::Stopped);
+        let file = format!("{}-screen.mp4", self.prefix);
+        std::fs::write(self.dir.join(&file), vec![0; 4096])?;
+        if self.fails.load(Relaxed) {
+            return Err(CaptureError::Backend("disco cheio".into()));
+        }
+        Ok(Take {
+            id: "t1".into(),
+            screen: MediaRef::new(file),
+            duration: self.status.lock().elapsed,
+            width: 1920,
+            height: 1080,
+            ..Default::default()
+        })
+    }
+}
+
+impl Platform for Fake {
+    fn displays(&self) -> Result<Vec<DisplayInfo>, CaptureError> {
+        Ok(vec![
+            display(1, "Tela integrada", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0),
+            display(2, "DELL U2723QE", Rect::new(1440.0, 0.0, 1920.0, 1080.0), 1.0),
+        ])
+    }
+    fn windows(&self) -> Result<Vec<WindowInfo>, CaptureError> {
+        let all = [
+            ("Aula 3: funções", "Keynote"),
+            ("Planilha de custos do segundo semestre com projeções", "Numbers"),
+            ("main.rs", "Visual Studio Code"),
+            ("Documentação", "Safari"),
+            ("Terminal", "Terminal"),
+        ];
+        Ok(all
+            .iter()
+            .enumerate()
+            .map(|(i, (title, app))| WindowInfo {
+                id: i as u64 + 10,
+                title: (*title).into(),
+                app: (*app).into(),
+                bounds: Rect::new(80.0 + 40.0 * i as f32, 90.0, 900.0, 600.0),
+            })
+            .collect())
+    }
+    fn cameras(&self) -> Result<Vec<DeviceInfo>, CaptureError> {
+        Ok(vec![DeviceInfo {
+            id: "cam".into(),
+            name: "Câmera FaceTime HD".into(),
+            default: true,
+        }])
+    }
+    fn microphones(&self) -> Result<Vec<DeviceInfo>, CaptureError> {
+        let mic = |id: &str, name: &str, default| DeviceInfo {
+            id: id.into(),
+            name: name.into(),
+            default,
+        };
+        Ok(vec![
+            mic("yeti", "Yeti Stereo Microphone", true),
+            mic("mac", "Microfone do MacBook", false),
+        ])
+    }
+    fn thumbnail(&self, s: &Source, _: u32) -> Result<Picture, CaptureError> {
+        Ok(match s {
+            Source::Window(id) => drawing(360, 240, *id as u32),
+            Source::Display(id) | Source::Region { display: id, .. } => drawing(384, 240, *id as u32),
+        })
+    }
+    fn start(&self, c: RecordConfig) -> Result<Box<dyn Recording>, CaptureError> {
+        if self.start_fails.load(Relaxed) {
+            return Err(CaptureError::Device("Yeti".into()));
+        }
+        let source = format!("{:?}", c.source);
+        self.said
+            .lock()
+            .push(Said::Started(source, c.camera, c.mic, c.system_audio));
+        Ok(Box::new(Rec {
+            dir: c.dir,
+            prefix: c.prefix,
+            said: self.said.clone(),
+            status: self.status.clone(),
+            fails: self.stop_fails.clone(),
+        }))
+    }
+    fn asks_permission(&self) -> bool {
+        self.asks
+    }
+    fn permission(&self, p: Permission) -> PermissionState {
+        if self.denied.lock().contains(&p) {
+            PermissionState::Denied
+        } else {
+            PermissionState::Granted
+        }
+    }
+    fn request_permission(&self, p: Permission) {
+        self.denied.lock().retain(|d| *d != p);
+    }
+    fn listen(&self, _: &DeviceInfo) -> Option<Box<dyn Meter>> {
+        Some(Box::new(Level))
+    }
+    fn create_project(&self, parent: &Path, name: &str) -> anyhow::Result<ProjectDir> {
+        let dir = parent.join(format!("{name}.takeo"));
+        std::fs::create_dir_all(&dir)?;
+        Ok(ProjectDir { dir })
+    }
+    fn open_project(&self, path: &Path) -> anyhow::Result<(ProjectDir, Project)> {
+        let p = serde_json::from_slice(&std::fs::read(path.join("project.json"))?)?;
+        Ok((ProjectDir { dir: path.into() }, p))
+    }
+    fn import_video(&self, dir: &ProjectDir, file: &Path) -> anyhow::Result<Take> {
+        let to = "import-screen.mp4";
+        std::fs::copy(file, dir.dir.join(to))?;
+        Ok(Take {
+            id: "i1".into(),
+            screen: MediaRef::new(to),
+            duration: 5_000_000,
+            ..Default::default()
+        })
+    }
+    fn add_take(
+        &self,
+        dir: &ProjectDir,
+        p: Option<Project>,
+        t: Take,
+        _: &Settings,
+    ) -> anyhow::Result<Project> {
+        let mut p = p.unwrap_or_else(|| Project {
+            name: dir.dir.file_stem().unwrap_or_default().to_string_lossy().into(),
+            ..Default::default()
+        });
+        p.clips.push(Clip::take(&t.id, 0, t.duration));
+        p.takes.push(t);
+        std::fs::write(dir.dir.join("project.json"), serde_json::to_vec(&p)?)?;
+        Ok(p)
+    }
+    fn cover(&self, dir: &ProjectDir, _: &Project, _: u32) -> anyhow::Result<Picture> {
+        Ok(drawing(480, 270, dir.dir.to_string_lossy().len() as u32))
+    }
+    fn reveal(&self, _: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::other("sem gerenciador de arquivos"))
+    }
+    fn models(&self) -> &[ModelInfo] {
+        &self.models
+    }
+    fn model_installed(&self, id: &str) -> bool {
+        self.installed.lock().iter().any(|m| m == id)
+    }
+    fn download_model(
+        &self,
+        id: &str,
+        progress: &mut dyn FnMut(u64, u64),
+        cancel: &AtomicBool,
+    ) -> Result<(), SpeechError> {
+        let total = self.models.iter().find(|m| m.id == id).map_or(1, |m| m.bytes);
+        progress(total * 42 / 100, total);
+        while self.download_waits.load(Relaxed) {
+            if cancel.load(Relaxed) {
+                return Err(SpeechError::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.installed.lock().push(id.into());
+        Ok(())
+    }
+    fn test_ai(&self, _: AiConfig) -> Result<String, AiError> {
+        std::mem::replace(&mut *self.test.lock(), Err(AiError::BadKey))
+    }
+    fn ai_models(&self, _: AiConfig) -> Result<Vec<String>, AiError> {
+        Ok(vec!["claude-opus-5".into(), "claude-sonnet-5".into()])
+    }
+    fn load_key(&self, p: Provider) -> Result<Option<String>, String> {
+        Ok(self.keys.lock().iter().find(|k| k.0 == p).map(|k| k.1.clone()))
+    }
+    fn save_key(&self, p: Provider, key: &str) -> Result<(), String> {
+        if self.keychain_fails {
+            return Err("sem cofre".into());
+        }
+        self.keys.lock().push((p, key.into()));
+        Ok(())
+    }
+    fn save_settings(&self, s: &Settings) -> anyhow::Result<()> {
+        self.saved.lock().push(s.clone());
+        Ok(())
+    }
+}
+
+/// The language is one for the whole process: tests that look at words take turns.
+pub fn speak(l: crate::i18n::Lang) -> parking_lot::MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    let g = TURN.lock();
+    crate::i18n::set(l);
+    g
+}
+/// Keeps the picture when `TAKEO_LOOK` names a folder, for people to look at. Fails if it is of one colour.
+pub fn look<S>(h: &mut egui_kittest::Harness<S>, name: &str) {
+    let img = h.render().expect("render");
+    let first = *img.get_pixel(0, 0);
+    assert!(img.pixels().any(|p| *p != first), "{name} is empty");
+    if let Some(d) = std::env::var_os("TAKEO_LOOK") {
+        std::fs::create_dir_all(&d).expect("folder");
+        img.save(Path::new(&d).join(format!("{name}.png"))).expect("save");
+    }
+}
+/// Runs frames until `f` is true: threads answer in their own time.
+pub fn until<S>(h: &mut egui_kittest::Harness<S>, what: &str, mut f: impl FnMut(&mut S) -> bool) {
+    for _ in 0..600 {
+        h.run_steps(1);
+        if f(h.state_mut()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("never happened: {what}");
+}

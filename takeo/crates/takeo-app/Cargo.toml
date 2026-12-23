@@ -41,6 +41,18 @@ keyring = "4.2"
 interprocess = "2.4"
 sys-locale = "0.3"
 dirs = "6.0"
+image.workspace = true
+global-hotkey = "0.11"
+# Same major as the engine's playback: here it only feeds the level meter before a recording starts.
+cpal = "0.18.2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace", "libc"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot", "eframe"] }

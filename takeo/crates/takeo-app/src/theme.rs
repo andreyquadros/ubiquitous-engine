@@ -22,10 +22,14 @@ impl Tokens {
     pub const TEXT3: Color32 = Color32::from_rgb(0x8A, 0x90, 0xB4);
     /// Coral is the triangle of the logo: only for the one main action of a screen, and for recording.
     pub const ACCENT: Color32 = Color32::from_rgb(0xFF, 0x5A, 0x36);
+    pub const ACCENT_HOT: Color32 = Color32::from_rgb(0xFF, 0x74, 0x55);
+    pub const ACCENT_DOWN: Color32 = Color32::from_rgb(0xE8, 0x41, 0x2B);
     pub const ON_ACCENT: Color32 = Color32::from_rgb(0x1E, 0x06, 0x02);
     pub const REC: Color32 = Self::ACCENT;
     /// Selection, focus, links and values.
     pub const FOCUS: Color32 = Color32::from_rgb(0x9A, 0xA4, 0xFF);
+    /// What is turned on: the indigo of the brand, strong enough for white on top.
+    pub const SELECT: Color32 = Color32::from_rgb(0x5B, 0x67, 0xE8);
     pub const DANGER: Color32 = Color32::from_rgb(0xFF, 0x6B, 0x7A);
     pub const OK: Color32 = Color32::from_rgb(0x4F, 0xCB, 0x8E);
     pub const WARN: Color32 = Color32::from_rgb(0xF2, 0xB6, 0x4C);
