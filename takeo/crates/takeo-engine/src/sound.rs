@@ -707,10 +707,13 @@ pub(crate) mod tests {
         let s = Speaker::new(fake(48_000, 1.0, FOREVER, heard.clone())).unwrap();
         s.play(0);
         std::thread::sleep(ms(200));
+        let before = Instant::now();
         s.seek(60 * SEC);
         std::thread::sleep(ms(200));
-        let p = s.position();
-        // If the 240 ms that were ready were still played, the clock would not have moved yet.
-        assert!((60 * SEC + 80_000..60 * SEC + 260_000).contains(&p), "{p}");
+        let p = s.position() - 60 * SEC;
+        // If the 240 ms that were ready were still played, the clock would not have moved yet. On a busy machine
+        // the sleep is longer than asked, and the clock is right to go on.
+        let most = before.elapsed().as_micros() as i64 + 60_000;
+        assert!((80_000..most).contains(&p), "{p} of {most}");
     }
 }
