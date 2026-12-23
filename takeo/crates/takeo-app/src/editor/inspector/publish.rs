@@ -145,7 +145,12 @@ fn rename(ui: &mut Ui, d: &mut Desk, c: &Chapter, right: f32) {
         hint: "",
         rows: 1,
     };
-    let w = ui.available_width() - right - ui.spacing().item_spacing.x;
+    let gap = if right > 0.0 {
+        ui.spacing().item_spacing.x
+    } else {
+        0.0
+    };
+    let w = ui.available_width() - right - gap;
     let r = ui
         .scope(|ui| {
             ui.set_max_width(w);

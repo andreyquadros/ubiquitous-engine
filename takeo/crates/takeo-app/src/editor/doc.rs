@@ -338,17 +338,17 @@ pub fn clock(t: Us, tenths: bool) -> String {
     }
     out
 }
-/// `3,2 s`, `1 min 05 s`.
+/// `3,2 s`, `1 min 05 s`. With no-break spaces: a number never ends a line without its unit.
 pub fn length(t: Us) -> String {
     let t = t.max(0);
     if t < 60_000_000 {
-        return format!("{} s", number(t as f64 / 1e6, 1));
+        return format!("{}\u{a0}s", number(t as f64 / 1e6, 1));
     }
     let s = (t + 500_000) / 1_000_000;
     if s < 3600 {
-        format!("{} min {:02} s", s / 60, s % 60)
+        format!("{}\u{a0}min\u{a0}{:02}\u{a0}s", s / 60, s % 60)
     } else {
-        format!("{} h {:02} min", s / 3600, s / 60 % 60)
+        format!("{}\u{a0}h\u{a0}{:02}\u{a0}min", s / 3600, s / 60 % 60)
     }
 }
 /// With the decimal mark of the language and no trailing zeros.

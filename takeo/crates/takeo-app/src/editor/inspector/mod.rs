@@ -153,13 +153,12 @@ fn header(ui: &mut Ui, d: &mut Desk) {
         .inner_margin(Margin {
             left: 16,
             right: 10,
-            top: 10,
-            bottom: 6,
+            top: 8,
+            bottom: 4,
         })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.set_min_height(30.0);
+            kit::line(ui, 34.0, |ui| {
                 if !icon.is_empty() {
                     ui.label(RichText::new(icon).size(16.0).color(Tokens::FOCUS));
                 }
