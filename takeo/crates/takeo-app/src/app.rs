@@ -277,6 +277,7 @@ impl App {
                 }
             }
             Go::Settings => {
+                self.pause();
                 self.before = self.screen;
                 self.prefs = Prefs::default();
                 self.screen = Screen::Settings;
@@ -294,6 +295,7 @@ impl App {
                 if let Some(e) = &mut self.editor {
                     e.stop();
                 }
+                self.pause();
                 let project = dir.map(|d| {
                     let name = file_name(&d.dir);
                     (d, name)
@@ -308,6 +310,12 @@ impl App {
             }
             Go::Open(path) => self.open(ctx, vec![path]),
             Go::Edit { dir, project, auto } => self.edit(ctx, dir, *project, auto),
+        }
+    }
+    /// Nobody sees the editor from here on: its sound would go on, and into the recording.
+    fn pause(&mut self) {
+        if let Some(e) = &mut self.editor {
+            e.pause();
         }
     }
     /// Saves the project before it is left. False when that has to wait for an answer: it stays open.

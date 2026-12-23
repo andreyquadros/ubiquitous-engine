@@ -754,6 +754,10 @@ impl Editor {
         }
         self.assistant.busy().then(|| t(K::BusyAssistant).into())
     }
+    pub fn pause(&mut self) {
+        self.desk.play = None;
+        self.preview.set_playing(false);
+    }
     /// Gives up everything that is running: nothing changes the project after this, except the person.
     pub fn stop(&mut self) {
         self.exporter.stop();

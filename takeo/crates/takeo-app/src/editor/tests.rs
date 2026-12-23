@@ -1306,6 +1306,26 @@ fn a_project_that_cannot_be_saved_does_not_hold_the_window() {
     assert!(!root.commands.contains(&egui::ViewportCommand::CancelClose));
 }
 
+#[test]
+fn the_video_stops_when_another_screen_covers_the_editor() {
+    let mut p = program(Fake::default());
+    let to = [Go::Settings, Go::Record(None)];
+    for go in to {
+        p.h.state_mut().editor.as_mut().unwrap().desk.play = Some(true);
+        until(&mut p.h, "playing", |a| a.editor.as_ref().unwrap().desk.playing);
+        p.go(go);
+        let end = Instant::now() + Duration::from_secs(5);
+        while p.h.state_mut().editor.as_mut().unwrap().preview.poll().playing {
+            assert!(Instant::now() < end, "it goes on playing where nobody sees it");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // What the player says, not only what was asked.
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!p.h.state_mut().editor.as_mut().unwrap().preview.poll().playing);
+        p.h.state_mut().screen = Screen::Editor;
+    }
+}
+
 /// The same editor over the real engine and the real compositor, with files on the disk.
 #[test]
 #[ignore = "makes and exports a real video: needs ffmpeg and some minutes"]
