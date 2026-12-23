@@ -1,6 +1,7 @@
 //! The recording itself, on a thread of its own: the interface may be slow, hidden or busy and nothing is lost.
 
 use super::{clean::clean, Phase, Shared};
+use crate::platform::Platform;
 use crate::settings::Settings;
 use crate::widgets::Tone;
 use crossbeam_channel::{Receiver, RecvTimeoutError};
@@ -13,8 +14,20 @@ use takeo_core::telemetry::Telemetry;
 use takeo_core::time::Us;
 use takeo_engine::ProjectDir;
 
-/// While it exists, the folder has a recording that did not end.
-pub const MARKER: &str = "recording.json";
+/// `take-3-recording`: while it exists, that recording did not end. One for each, because a project may have lost one
+/// and receive another before anybody recovers it.
+const MARKER: &str = "-recording";
+fn marker(dir: &Path, prefix: &str) -> std::path::PathBuf {
+    dir.join(format!("{prefix}{MARKER}"))
+}
+/// Prefixes of the recordings of a folder that did not end, the oldest first.
+pub fn pending(dir: &Path) -> Vec<String> {
+    let mut all: Vec<String> = files(dir)
+        .filter_map(|p| Some(p.file_name()?.to_str()?.strip_suffix(MARKER)?.to_owned()))
+        .collect();
+    all.sort_by_key(|p| (p.len(), p.clone()));
+    all
+}
 
 pub enum Job {
     Start {
@@ -25,7 +38,7 @@ pub enum Job {
     Resume,
     Mark,
     Draw(InkEvent),
-    /// The person pressed something in one of our windows.
+    /// The person pressed a button or a key in one of our windows.
     Press,
     Stop,
     /// Before it starts: gives up. While recording: throws it away.
@@ -153,6 +166,14 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
     let event = take
         .and_then(|take| {
             tidy(&dir, &take, &presses, &req.settings);
+            // The editor went on working in this project, and saving it, while this was being recorded.
+            let project = project.map(|before| match sh.platform.open_project(&dir.dir) {
+                Ok(o) => o.project,
+                Err(e) => {
+                    tracing::warn!("project not read again: {e:#}");
+                    before
+                }
+            });
             // `{:#}` shows the reason too, not only the step that failed.
             sh.platform
                 .add_take(&dir, project, take, &req.settings)
@@ -168,7 +189,7 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
             why,
         });
     if matches!(event, Event::Finished { .. }) {
-        let _ = std::fs::remove_file(dir.dir.join(MARKER));
+        let _ = std::fs::remove_file(marker(&dir.dir, &prefix));
     }
     sh.send(event);
     end
@@ -196,8 +217,7 @@ fn begin(sh: &Shared, req: &Request) -> Result<Started, CaptureError> {
         ),
     };
     let prefix = next_prefix(&dir.dir);
-    let mark = serde_json::json!({ "prefix": prefix, "name": req.name });
-    let rec = std::fs::write(dir.dir.join(MARKER), mark.to_string())
+    let rec = std::fs::write(marker(&dir.dir, &prefix), "")
         .map_err(CaptureError::from)
         .and_then(|()| {
             sh.platform.start(RecordConfig {
@@ -262,7 +282,6 @@ fn discard(dir: &ProjectDir, prefix: &str, whole: bool) {
     for (_, f) in of_take(&dir.dir, prefix) {
         let _ = std::fs::remove_file(f);
     }
-    let _ = std::fs::remove_file(dir.dir.join(MARKER));
     // Only when it is empty: a folder with something of the person's in it is never removed.
     if whole {
         let _ = std::fs::remove_file(dir.dir.join("project.json"));
@@ -280,22 +299,52 @@ fn rescue(dir: &Path, prefix: &str) -> Option<Take> {
                 .then(|| MediaRef::new(format!("{prefix}-{rest}")))
         })
     };
+    // The size says nothing about this one: a short recording has a small one.
+    let telemetry = format!("{prefix}-telemetry.json");
     Some(Take {
         screen: file("screen")?,
-        camera: file("camera"),
+        camera: file("camera").map(|m| MediaRef {
+            offset: takeo_capture::camera_offset(dir, prefix).unwrap_or(0),
+            ..m
+        }),
         mic: file("mic"),
         system: file("system"),
-        telemetry: file("telemetry").map(|m| m.path),
+        telemetry: dir.join(&telemetry).is_file().then_some(telemetry),
         // Read from the file when the take joins a project.
         duration: 0,
         ..Default::default()
     })
 }
-/// The take of a folder that still has the marker of an unfinished recording.
-pub fn recover(dir: &ProjectDir) -> Option<Take> {
-    let m: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.dir.join(MARKER)).ok()?).ok()?;
-    let prefix = m.get("prefix")?.as_str()?;
-    (!prefix.contains(['/', '\\'])).then(|| rescue(&dir.dir, prefix))?
+/// Puts in the project every recording of the folder that did not end, and says what had to be repaired to open it.
+/// `None` when no video was left of them.
+pub fn recover(
+    p: &dyn Platform,
+    dir: &ProjectDir,
+    settings: &Settings,
+) -> anyhow::Result<Option<(Project, Vec<String>)>> {
+    // It may have been the second recording of a project.
+    let old = match dir.dir.join("project.json").is_file() {
+        true => Some(p.open_project(&dir.dir)?),
+        false => None,
+    };
+    let (mut project, notes) = old.map(|o| (o.project, o.notes)).unzip();
+    let mut any = false;
+    for prefix in pending(&dir.dir) {
+        // The program may have ended between saving the project and removing the marker.
+        let has = |p: &Project| {
+            let start = format!("{prefix}-");
+            p.takes.iter().any(|t| t.screen.path.starts_with(&start))
+        };
+        if project.as_ref().is_some_and(has) {
+            any = true;
+        } else if let Some(take) = rescue(&dir.dir, &prefix) {
+            tidy(dir, &take, &[], settings);
+            project = Some(p.add_take(dir, project.take(), take, settings)?);
+            any = true;
+        }
+        std::fs::remove_file(marker(&dir.dir, &prefix))?;
+    }
+    Ok(project.filter(|_| any).map(|p| (p, notes.unwrap_or_default())))
 }
 
 /// Rewrites the telemetry without our own clicks and shortcuts. If it cannot, the take stays as it was.
@@ -329,7 +378,7 @@ mod tests {
             "take-1-mic.wav",
             "take-10-screen.mp4",
             "logo.png",
-            MARKER,
+            "take-1-recording",
         ] {
             put(n);
         }
@@ -350,20 +399,41 @@ mod tests {
     }
 
     #[test]
-    fn a_marker_from_elsewhere_cannot_leave_the_folder() {
+    fn a_rescued_take_has_its_drawing_and_a_camera_in_step() {
+        let t = tempfile::tempdir().unwrap();
+        for n in ["take-1-screen.mp4", "take-1-camera.mp4"] {
+            std::fs::write(t.path().join(n), vec![0; 2000]).unwrap();
+        }
+        let take = rescue(t.path(), "take-1").unwrap();
+        assert_eq!((take.telemetry, take.camera.unwrap().offset), (None, 0));
+        // What the capture leaves on the disk while it records.
+        std::fs::write(t.path().join("take-1-telemetry.json"), r#"{"marks":[5]}"#).unwrap();
+        std::fs::write(t.path().join("take-1-starts.json"), "1500000").unwrap();
+        let take = rescue(t.path(), "take-1").unwrap();
+        assert_eq!(take.telemetry.as_deref(), Some("take-1-telemetry.json"));
+        assert_eq!(take.camera.unwrap().offset, 1_500_000);
+    }
+
+    #[test]
+    fn two_interrupted_recordings_of_a_project_are_both_recovered() {
         let t = tempfile::tempdir().unwrap();
         let dir = ProjectDir { dir: t.path().into() };
-        for m in [
-            "{",
-            "{}",
-            r#"{"prefix":"../x"}"#,
-            r#"{"prefix":3}"#,
-            r#"{"prefix":"take-1"}"#,
-        ] {
-            std::fs::write(t.path().join(MARKER), m).unwrap();
-            assert!(recover(&dir).is_none(), "{m}");
+        let fake = crate::fake::Fake::default();
+        let recover = || recover(&fake, &dir, &Settings::default()).unwrap().map(|r| r.0);
+        assert!(recover().is_none());
+        for n in [2, 10] {
+            std::fs::write(t.path().join(format!("take-{n}-screen.mp4")), vec![0; 5000]).unwrap();
+            std::fs::write(marker(t.path(), &format!("take-{n}")), "").unwrap();
         }
-        std::fs::write(t.path().join("take-1-screen.mp4"), vec![0; 5000]).unwrap();
-        assert!(recover(&dir).is_some());
+        // Of this one nothing was left.
+        std::fs::write(marker(t.path(), "take-3"), "").unwrap();
+        let screens = |p: &Project| -> Vec<_> { p.takes.iter().map(|t| t.screen.path.clone()).collect() };
+        let all = ["take-2-screen.mp4", "take-10-screen.mp4"];
+        assert_eq!(screens(&recover().unwrap()), all);
+        assert!(pending(t.path()).is_empty());
+        // It ended before the marker was removed: the take is not there twice.
+        std::fs::write(marker(t.path(), "take-2"), "").unwrap();
+        assert_eq!(screens(&recover().unwrap()), all);
+        assert!(pending(t.path()).is_empty());
     }
 }

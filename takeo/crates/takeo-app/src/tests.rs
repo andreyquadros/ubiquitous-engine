@@ -1,6 +1,6 @@
 //! The shell seen from outside: every screen in both languages, and the paths a person takes between them.
 
-use crate::app::{App, Notice, Screen, Work};
+use crate::app::{App, Go, Notice, Screen, Work};
 use crate::fake::{look, speak, until, Fake};
 use crate::i18n::Lang;
 use crate::onboarding::Page;
@@ -18,6 +18,7 @@ use std::time::Instant;
 use takeo_capture::Permission;
 use takeo_core::model::{Clip, Project};
 use takeo_core::time::SEC;
+use takeo_engine::ProjectDir;
 
 const SIZES: [(&str, Vec2, f32); 3] = [
     ("", vec2(1360.0, 840.0), 1.0),
@@ -117,7 +118,7 @@ fn the_projects() {
     std::fs::write(recent[6].join("project.json"), "{").unwrap();
     let lost = t.path().join("Gravação 22 dez 2026 14h05.takeo");
     std::fs::create_dir_all(&lost).unwrap();
-    std::fs::write(lost.join(crate::recorder::worker::MARKER), "{}").unwrap();
+    std::fs::write(lost.join("take-1-recording"), "").unwrap();
     everywhere(|lang, size, ppp, name| {
         let mut h = app(Arc::default(), settings(lang), size, ppp);
         h.run_steps(3);
@@ -558,8 +559,8 @@ fn an_interrupted_recording_is_recovered() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path().join("Gravação.takeo");
     std::fs::create_dir_all(&dir).unwrap();
-    let marker = dir.join(crate::recorder::worker::MARKER);
-    std::fs::write(&marker, r#"{"prefix":"take-1"}"#).unwrap();
+    let marker = dir.join("take-1-recording");
+    std::fs::write(&marker, "").unwrap();
     std::fs::write(dir.join("take-1-screen.mp4"), vec![0; 9000]).unwrap();
     let s = Settings {
         projects: t.path().into(),
@@ -572,4 +573,82 @@ fn an_interrupted_recording_is_recovered() {
     until(&mut h, "editor", |a| a.editor.is_some());
     assert!(!marker.exists());
     assert!(dir.join("project.json").is_file());
+}
+
+#[test]
+fn interrupted_recordings_are_looked_for_again_and_wherever_the_project_is() {
+    let _turn = speak(Lang::PtBr);
+    let (t, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let lost = |dir: &Path| {
+        std::fs::write(dir.join("take-1-recording"), "").unwrap();
+        std::fs::write(dir.join("take-1-screen.mp4"), vec![0; 9000]).unwrap();
+    };
+    let (far, near) = (
+        project(elsewhere.path(), "Longe", 3),
+        project(t.path(), "Perto", 3),
+    );
+    lost(&far);
+    let s = Settings {
+        projects: t.path().into(),
+        recent: vec![far.clone(), near.clone()],
+        ..settings(Lang::PtBr)
+    };
+    let mut h = app(Arc::default(), s, vec2(960.0, 600.0), 1.0);
+    until(&mut h, "found elsewhere", |a| {
+        a.library.interrupted == [far.clone()]
+    });
+    // A recording that ends badly is offered without starting the program again.
+    let ctx = h.ctx.clone();
+    h.state_mut().go(&ctx, Go::Record(None));
+    lost(&near);
+    h.state().recorder.as_ref().unwrap().shared.close();
+    until(&mut h, "found again", |a| a.library.interrupted.len() == 2);
+    assert_eq!(h.state().library.interrupted[0], near);
+    h.run_steps(2);
+    h.get_all_by_label("Recuperar").next().unwrap().click();
+    until(&mut h, "editor", |a| a.editor.is_some());
+    until(&mut h, "not offered twice", |a| {
+        a.library.interrupted == [far.clone()]
+    });
+}
+
+#[test]
+fn what_the_editor_does_while_more_is_recorded_stays() {
+    let _turn = speak(Lang::PtBr);
+    let t = tempfile::tempdir().unwrap();
+    let path = project(t.path(), "Aula", 3);
+    let mut s = Settings {
+        projects: t.path().into(),
+        ..settings(Lang::PtBr)
+    };
+    s.record.countdown = 0;
+    let mut h = app(Arc::default(), s, vec2(960.0, 600.0), 1.0);
+    let ctx = h.ctx.clone();
+    h.state_mut().go(&ctx, Go::Open(path.clone()));
+    until(&mut h, "editor", |a| a.editor.is_some());
+    let dir = ProjectDir { dir: path.clone() };
+    h.state_mut().go(&ctx, Go::Record(Some(dir)));
+    let sh = h.state().recorder.as_ref().unwrap().shared.clone();
+    until(&mut h, "loaded", |_| sh.state().loaded.is_some());
+    sh.record();
+    until(&mut h, "recording", |_| sh.state().phase.live());
+    // A transcription that ends now, for example.
+    let rename = |a: &mut App, name: &str| {
+        let mut p = a.editor.as_ref().unwrap().project().clone();
+        p.name = name.into();
+        a.editor.as_mut().unwrap().put(p);
+    };
+    rename(h.state_mut(), "Saved by the editor");
+    let on_disk =
+        || -> Project { serde_json::from_slice(&std::fs::read(path.join("project.json")).unwrap()).unwrap() };
+    until(&mut h, "saved", |_| on_disk().name == "Saved by the editor");
+    sh.stop();
+    // Not saved yet when the recording ends.
+    rename(h.state_mut(), "Only in memory");
+    until(&mut h, "finished", |a| a.recorder.is_none());
+    // The automatic edit has already begun and may change the rest.
+    for p in [h.state().editor.as_ref().unwrap().project(), &on_disk()] {
+        let has = (p.name.as_str(), p.takes.len(), p.clips.len());
+        assert_eq!(has, ("Only in memory", 1, 2));
+    }
 }

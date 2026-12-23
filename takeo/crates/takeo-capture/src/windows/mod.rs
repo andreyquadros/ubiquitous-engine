@@ -36,6 +36,7 @@ use windows::Win32::Media::MediaFoundation::IMFSample;
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Power::*;
 use windows::Win32::System::Threading::*;
+use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
 
 pub use sources::{displays, permission, request_permission, thumbnail, windows};
 
@@ -51,6 +52,14 @@ fn backend(e: sys::Error) -> CaptureError {
 }
 fn now_ns() -> i64 {
     qpc_hns() * 100
+}
+/// The counter goes on while the computer sleeps; the other clock does not.
+fn now_and_asleep() -> (i64, i64) {
+    let mut awake = 0;
+    // SAFETY: writes one number, which outlives the call.
+    let ok = unsafe { QueryUnbiasedInterruptTime(&mut awake) }.as_bool();
+    let now = now_ns();
+    (now, if ok { now - awake as i64 * 100 } else { 0 })
 }
 
 /// Joins a thread that a bad driver may keep for ever. After `limit` it is left behind.
@@ -194,6 +203,7 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
     };
 
     let shared = Session::shared(&cfg, drawn(bounds), scale)?;
+    shared.clock.watch_sleep(Box::new(now_and_asleep));
     let health = shared.health.clone();
     if !hidden {
         health.warn("esta versão do Windows não consegue esconder o próprio gravador do vídeo");

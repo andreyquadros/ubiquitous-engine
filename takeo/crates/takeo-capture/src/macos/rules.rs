@@ -1,5 +1,7 @@
 //! Decisions of the macOS recorder that need no Apple framework, so they are tested on every system.
 
+use crate::DeviceInfo;
+use std::time::Duration;
 use takeo_core::geom::Rect;
 use takeo_core::telemetry::CursorShape;
 
@@ -30,6 +32,12 @@ pub fn crop(display: (f64, f64), part: Rect, scale: f64) -> Option<(f64, f64, f6
     let (x, w) = side(part.x, part.w, display.0);
     let (y, h) = side(part.y, part.h, display.1);
     (w >= 16.0 && h >= 16.0).then_some((x, y, w, h))
+}
+
+/// What is recorded of a display that is at `display` now: all of it, or a part in points relative to it, which
+/// keeps its size when the resolution changes.
+pub fn display_area(display: Rect, part: Option<Rect>) -> Rect {
+    part.map_or(display, |p| Rect::new(display.x + p.x, display.y + p.y, p.w, p.h))
 }
 
 /// Global rectangle that the whole picture stands for, once the recorded window has changed size: the picture
@@ -87,6 +95,17 @@ pub fn presenting(display: Rect, windows: &[Front]) -> bool {
     seen()
         .filter(|w| w.layer > 0 && !SYSTEM.contains(&w.layer) && covers(&w.rect))
         .any(|w| first.is_none_or(|f| f.pid == w.pid))
+}
+
+// ---------------------------------------------------------------------------------------------- devices
+
+/// Which of the connected devices to try, in order, for one that has been `gone` for this long: its own, and with
+/// `any` the system's when it does not come back soon.
+pub fn stand_ins<'a>(own: &str, all: &'a [DeviceInfo], gone: Duration, any: bool) -> Vec<&'a str> {
+    let mine = all.iter().find(|d| d.id == own);
+    let other = all.iter().find(|d| d.default && d.id != own);
+    let other = other.filter(|_| any && gone > Duration::from_secs(3));
+    mine.into_iter().chain(other).map(|d| d.id.as_str()).collect()
 }
 
 // ------------------------------------------------------------------------------------------------ sound
@@ -271,6 +290,19 @@ mod tests {
     }
 
     #[test]
+    fn a_display_that_changes_keeps_the_pointer_in_its_place() {
+        // It was 1920x1080 to the right of the main one; now it is 1440x1080 on the left, between bars.
+        let now = Rect::new(-1440.0, 0.0, 1440.0, 1080.0);
+        let part = Rect::new(100.0, 50.0, 640.0, 360.0);
+        assert_eq!(
+            display_area(now, Some(part)),
+            Rect::new(-1340.0, 50.0, 640.0, 360.0)
+        );
+        let area = window_area(display_area(now, None), Rect::new(0.125, 0.0, 0.75, 1.0));
+        assert_eq!(area, Rect::new(-1680.0, 0.0, 1920.0, 1080.0));
+    }
+
+    #[test]
     fn a_region_lands_on_whole_pixels_inside_the_display() {
         let c = crop((1512.0, 982.0), Rect::new(0.1, 0.1, 0.333, 0.5), 2.0).unwrap();
         for v in [c.0, c.1, c.2, c.3] {
@@ -433,5 +465,27 @@ mod tests {
             ),
             CursorShape::Arrow
         );
+    }
+
+    #[test]
+    fn a_microphone_that_disappears_is_waited_for_and_then_replaced() {
+        let d = |id: &str, default| DeviceInfo {
+            id: id.into(),
+            name: id.into(),
+            default,
+        };
+        let (soon, late) = (Duration::from_secs(1), Duration::from_secs(4));
+        let left = [d("mac", true), d("cam", false)];
+        assert!(stand_ins("usb", &left, soon, true).is_empty());
+        assert_eq!(stand_ins("usb", &left, late, true), ["mac"]);
+        assert!(
+            stand_ins("usb", &left, late, false).is_empty(),
+            "another camera is another picture"
+        );
+        let back = [d("mac", true), d("usb", false)];
+        assert_eq!(stand_ins("usb", &back, soon, true), ["usb"]);
+        // It is there but does not start: the other one after it.
+        assert_eq!(stand_ins("usb", &back, late, true), ["usb", "mac"]);
+        assert_eq!(stand_ins("mac", &back, late, true), ["mac"]);
     }
 }

@@ -182,6 +182,10 @@ pub fn start(cfg: RecordConfig) -> Result<Box<dyn Recording>> {
     std::fs::create_dir_all(&cfg.dir)?;
     Ok(Box::new(os::start(cfg)?))
 }
+/// Take time of the first picture of the camera, for a recording in `dir` that was interrupted.
+pub fn camera_offset(dir: &std::path::Path, prefix: &str) -> Option<Us> {
+    common::camera_offset(dir, prefix)
+}
 /// Small RGBA picture of a source, for the picker: `(width, height, pixels)`.
 pub fn thumbnail(source: &Source, max_side: u32) -> Result<(u32, u32, Vec<u8>)> {
     os::thumbnail(source, max_side.clamp(16, 4096))

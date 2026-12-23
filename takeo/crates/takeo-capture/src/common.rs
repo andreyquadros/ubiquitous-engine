@@ -7,11 +7,12 @@
 use crate::{CaptureError, InkEvent, RecordConfig, RecordStatus, Recording, Result};
 use parking_lot::Mutex;
 use std::fs::File;
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use takeo_core::geom::{Rect, Vec2};
 use takeo_core::ink::{BoardSpan, InkPoint, InkStroke, InkTool};
 use takeo_core::model::{new_id, MediaRef, Take};
@@ -29,23 +30,56 @@ pub struct SessionClock(Mutex<ClockState>);
 struct ClockState {
     t0: Option<i64>,
     pauses: Vec<(i64, Option<i64>)>,
+    sleep: Option<Sleep>,
+}
+/// The host clock now, and how much of its time the computer spent asleep, in nanoseconds.
+type Awake = Box<dyn Fn() -> (i64, i64) + Send>;
+struct Sleep {
+    read: Awake,
+    last: (i64, i64),
+}
+impl ClockState {
+    /// Time asleep since the last look becomes a pause. The capture looks many times a second, so it begins where
+    /// the last look was.
+    fn wake(&mut self) {
+        let Some(s) = &mut self.sleep else { return };
+        let now = (s.read)();
+        let (from, before) = std::mem::replace(&mut s.last, now);
+        let asleep = now.1 - before;
+        let open = self.pauses.last().is_some_and(|p| p.1.is_none());
+        // The two clocks of the system tick apart: less than this is only their difference.
+        if asleep > 1_000_000_000 && self.t0.is_some() && !open {
+            self.pauses.push((from, Some((from + asleep).min(now.0))));
+        }
+    }
 }
 impl SessionClock {
+    /// For a host clock that goes on while the computer sleeps, when nothing is recorded. The one of macOS stops.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub fn watch_sleep(&self, read: Awake) {
+        let last = read();
+        self.0.lock().sleep = Some(Sleep { read, last });
+    }
     /// Called with the first screen frame; later calls are ignored.
     pub fn anchor(&self, host_ns: i64) {
-        self.0.lock().t0.get_or_insert(host_ns);
+        let mut s = self.0.lock();
+        s.wake();
+        s.t0.get_or_insert(host_ns);
     }
     pub fn anchored(&self) -> bool {
         self.0.lock().t0.is_some()
     }
     pub fn pause(&self, host_ns: i64) {
         let mut s = self.0.lock();
+        s.wake();
         if s.pauses.last().is_none_or(|p| p.1.is_some()) {
             s.pauses.push((host_ns, None));
         }
     }
     pub fn resume(&self, host_ns: i64) {
-        if let Some((a, b @ None)) = self.0.lock().pauses.last_mut() {
+        let mut s = self.0.lock();
+        s.wake();
+        if let Some((a, b @ None)) = s.pauses.last_mut() {
             *b = Some(host_ns.max(*a));
         }
     }
@@ -56,7 +90,8 @@ impl SessionClock {
     /// capture time, so what is delivered late around a pause still lands right, and the result strictly
     /// increases: the system encoders die on a timestamp that does not.
     pub fn map(&self, host_ns: i64) -> Option<i64> {
-        let s = self.0.lock();
+        let mut s = self.0.lock();
+        s.wake();
         let mut t = host_ns.checked_sub(s.t0?)?;
         for &(a, b) in &s.pauses {
             if host_ns < a {
@@ -71,7 +106,8 @@ impl SessionClock {
     }
     /// Like `map` but total: 0 before the start, frozen inside a pause.
     pub fn position(&self, host_ns: i64) -> i64 {
-        let s = self.0.lock();
+        let mut s = self.0.lock();
+        s.wake();
         let Some(t0) = s.t0 else { return 0 };
         let mut t = host_ns - t0;
         for &(a, b) in &s.pauses {
@@ -132,10 +168,12 @@ pub struct AudioTrack {
     path: PathBuf,
     level: Arc<AtomicU32>,
     lost: AtomicU64,
+    trouble: Trouble,
 }
 impl AudioTrack {
     pub fn create(path: &Path, clock: Arc<SessionClock>) -> std::io::Result<Self> {
-        let mut wav = WavWriter::create(path)?;
+        let mut wav = WavWriter::new(File::create(path)?)?;
+        let trouble = wav.trouble.clone();
         // About ten seconds of buffers: the callback of the audio device must never wait for the disk.
         let (tx, rx) = crossbeam_channel::bounded::<(i64, Vec<f32>)>(1000);
         let thread = std::thread::Builder::new()
@@ -144,8 +182,8 @@ impl AudioTrack {
                 let mut al = Aligner { next: 0 };
                 for (t, pcm) in rx {
                     let p = al.place(t, pcm.len() / 2);
-                    wav.silence(p.silence)?;
-                    wav.write(&pcm[p.skip * 2..])?;
+                    wav.silence(p.silence);
+                    wav.write(&pcm[p.skip * 2..]);
                 }
                 wav.finish()
             })?;
@@ -156,6 +194,7 @@ impl AudioTrack {
             path: path.into(),
             level: Arc::default(),
             lost: AtomicU64::new(0),
+            trouble,
         })
     }
     /// Interleaved stereo f32 at 48 kHz; `host_ns` is the capture time of the first sample.
@@ -183,6 +222,15 @@ impl AudioTrack {
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Relaxed))
     }
+    /// The source is gone: the level is zero, not the last one. On Windows the track gets silence instead.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn silent(&self) {
+        self.level.store(0f32.to_bits(), Relaxed);
+    }
+    /// The sound is not reaching the disk now: why. It goes on by itself when the disk lets it.
+    pub fn trouble(&self) -> Option<String> {
+        self.trouble.lock().clone()
+    }
     /// `None` when not a single sample arrived. The file is removed in that case.
     pub fn finish(mut self) -> Result<Option<MediaRef>> {
         drop(self.tx.take());
@@ -206,68 +254,123 @@ impl AudioTrack {
     }
 }
 
-struct WavWriter {
-    f: BufWriter<File>,
-    frames: u64,
+/// Every write says where it goes, so one that failed half way (the disk was full for a moment) is simply done again.
+struct WavWriter<F> {
+    f: F,
+    /// Samples that are not on the disk yet, and where they go, in bytes of sound.
+    buf: Vec<u8>,
+    at: u64,
+    /// Sound on the disk without a doubt.
+    safe: u64,
+    /// After a failure the next try waits for this much in the buffer.
+    due: usize,
     header_at: u64,
+    trouble: Trouble,
 }
-impl WavWriter {
-    fn create(path: &Path) -> std::io::Result<Self> {
+/// Why the last write failed, while it does.
+type Trouble = Arc<Mutex<Option<String>>>;
+impl<F: Write + Seek> WavWriter<F> {
+    const HEADER: u64 = 44;
+    const CHUNK: usize = 256 << 10;
+    /// Over 40 s of waiting for the disk. Past this the oldest sound is lost, or a long recording would fill the memory.
+    const MOST: usize = 8 << 20;
+    fn new(f: F) -> std::io::Result<Self> {
         let mut w = Self {
-            f: BufWriter::with_capacity(256 << 10, File::create(path)?),
-            frames: 0,
+            f,
+            buf: vec![],
+            at: 0,
+            safe: 0,
+            due: Self::CHUNK,
             header_at: 0,
+            trouble: Trouble::default(),
         };
         w.header()?;
         Ok(w)
     }
     fn header(&mut self) -> std::io::Result<()> {
         // Sizes saturate: a file past 4 GB (over six hours) is still read to its end by our own reader.
-        let data = u32::try_from(self.frames * 4).unwrap_or(u32::MAX - 36);
-        let f = &mut self.f;
-        f.seek(SeekFrom::Start(0))?;
-        f.write_all(b"RIFF")?;
-        f.write_all(&(data + 36).to_le_bytes())?;
-        f.write_all(b"WAVEfmt ")?;
-        f.write_all(&16u32.to_le_bytes())?;
-        f.write_all(&1u16.to_le_bytes())?;
-        f.write_all(&2u16.to_le_bytes())?;
-        f.write_all(&RATE.to_le_bytes())?;
-        f.write_all(&(RATE * 4).to_le_bytes())?;
-        f.write_all(&4u16.to_le_bytes())?;
-        f.write_all(&16u16.to_le_bytes())?;
-        f.write_all(b"data")?;
-        f.write_all(&data.to_le_bytes())?;
-        f.seek(SeekFrom::End(0))?;
-        self.header_at = self.frames;
+        let data = u32::try_from(self.safe).unwrap_or(u32::MAX - 36);
+        let mut h = Vec::with_capacity(Self::HEADER as usize);
+        h.extend(b"RIFF");
+        h.extend((data + 36).to_le_bytes());
+        h.extend(b"WAVEfmt ");
+        h.extend(16u32.to_le_bytes());
+        h.extend(1u16.to_le_bytes());
+        h.extend(2u16.to_le_bytes());
+        h.extend(RATE.to_le_bytes());
+        h.extend((RATE * 4).to_le_bytes());
+        h.extend(4u16.to_le_bytes());
+        h.extend(16u16.to_le_bytes());
+        h.extend(b"data");
+        h.extend(data.to_le_bytes());
+        self.f.seek(SeekFrom::Start(0))?;
+        self.f.write_all(&h)?;
+        self.header_at = self.safe;
         Ok(())
     }
-    fn write(&mut self, pcm: &[f32]) -> std::io::Result<()> {
-        let mut buf = Vec::with_capacity(pcm.len() * 2);
-        for v in pcm {
-            buf.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
-        }
-        self.f.write_all(&buf)?;
-        self.frames += (pcm.len() / 2) as u64;
-        if self.frames - self.header_at > 5 * RATE as u64 {
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.f.seek(SeekFrom::Start(Self::HEADER + self.at))?;
+        self.f.write_all(&self.buf)?;
+        self.at += self.buf.len() as u64;
+        self.safe = self.at;
+        self.buf.clear();
+        if self.safe - self.header_at > 20 * RATE as u64 {
             self.header()?;
         }
         Ok(())
     }
-    fn silence(&mut self, mut frames: usize) -> std::io::Result<()> {
-        let zero = [0u8; 4096];
-        self.frames += frames as u64;
+    fn add(&mut self, bytes: impl IntoIterator<Item = u8>) {
+        self.buf.extend(bytes);
+        if self.buf.len() < self.due {
+            return;
+        }
+        match self.flush() {
+            Ok(()) => {
+                self.due = Self::CHUNK;
+                *self.trouble.lock() = None;
+            }
+            Err(e) => {
+                let mut t = self.trouble.lock();
+                if t.is_none() {
+                    tracing::error!("audio file: {e}");
+                }
+                *t = Some(e.to_string());
+                if self.buf.len() >= Self::MOST {
+                    // Skipped in the file too, where it reads as silence: what comes after stays in step.
+                    self.at += self.buf.len() as u64;
+                    self.buf.clear();
+                }
+                self.due = self.buf.len() + Self::CHUNK;
+            }
+        }
+    }
+    fn write(&mut self, pcm: &[f32]) {
+        self.add(
+            pcm.iter()
+                .flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes()),
+        );
+    }
+    fn silence(&mut self, mut frames: usize) {
         while frames > 0 {
-            let n = frames.min(zero.len() / 4);
-            self.f.write_all(&zero[..n * 4])?;
+            let n = frames.min(1024);
+            self.add(std::iter::repeat_n(0, n * 4));
             frames -= n;
         }
-        Ok(())
     }
+    /// Frames in the file. An error only when there is nothing in it: a track without its end is still a voice.
     fn finish(mut self) -> std::io::Result<u64> {
-        self.header()?;
-        self.f.flush()?;
-        Ok(self.frames)
+        let r = self.flush().and_then(|()| self.header());
+        match r {
+            Err(e) if self.safe == 0 => Err(e),
+            Err(e) => {
+                tracing::error!("the end of an audio file was lost: {e}");
+                if let Err(e) = self.header() {
+                    tracing::warn!("header of an audio file: {e}");
+                }
+                Ok(self.safe / 4)
+            }
+            Ok(()) => Ok(self.safe / 4),
+        }
     }
 }
 
@@ -304,6 +407,8 @@ struct TelemetryState {
     area: Rect,
     /// The last stroke is still under the pen.
     drawing: bool,
+    /// Since the last copy on the disk.
+    changed: bool,
     out: Telemetry,
 }
 impl TelemetryBuilder {
@@ -314,6 +419,7 @@ impl TelemetryBuilder {
             state: Mutex::new(TelemetryState {
                 area,
                 drawing: false,
+                changed: false,
                 out: Telemetry {
                     scale,
                     ..Default::default()
@@ -335,6 +441,7 @@ impl TelemetryBuilder {
             }
             _ => return,
         } / 1000;
+        s.changed = true;
         let area = s.area;
         let norm = |p: Vec2| Vec2::new((p.x - area.x) / area.w.max(1.0), (p.y - area.y) / area.h.max(1.0));
         let o = &mut s.out;
@@ -396,6 +503,7 @@ impl TelemetryBuilder {
     }
     pub fn draw(&self, host_ns: i64, e: InkEvent) {
         let mut s = self.state.lock();
+        s.changed = true;
         let t = self.clock.position(host_ns) / 1000;
         let area = s.area;
         let norm = |p: Vec2| Vec2::new((p.x - area.x) / area.w.max(1.0), (p.y - area.y) / area.h.max(1.0));
@@ -478,15 +586,26 @@ impl TelemetryBuilder {
     }
     pub fn mark(&self, host_ns: i64) {
         let t = self.clock.position(host_ns) / 1000;
-        self.state.lock().out.marks.push(t);
+        let mut s = self.state.lock();
+        s.changed = true;
+        s.out.marks.push(t);
     }
-    /// Sorted: events of different kinds come from different threads.
+    /// What there is until now, if it changed since the last time. A board that is open stays open: whoever reads
+    /// this lost the end of the recording, and it lasts until then.
+    fn so_far(&self) -> Option<Telemetry> {
+        let mut s = self.state.lock();
+        std::mem::take(&mut s.changed).then(|| Self::ordered(s.out.clone()))
+    }
     pub fn finish(&self) -> Telemetry {
         let mut o = std::mem::take(&mut self.state.lock().out);
         let end = self.clock.position(i64::MAX) / 1000;
         for b in o.boards.iter_mut().filter(|b| b.end == Us::MAX) {
             b.end = end;
         }
+        Self::ordered(o)
+    }
+    /// Events of different kinds come from different threads.
+    fn ordered(mut o: Telemetry) -> Telemetry {
         o.boards.retain(|b| b.end > b.start);
         o.ink.retain(|s| s.erased.is_none_or(|e| e > s.start()));
         o.fullscreen.sort_by_key(|s| s.t);
@@ -516,6 +635,8 @@ pub struct Shared {
 pub struct Health {
     pub frames: AtomicU64,
     pub dropped: AtomicU64,
+    /// Take time of the first picture of the camera, once there is one.
+    pub camera_at: Mutex<Option<Us>>,
     failure: Mutex<Option<String>>,
     warnings: Mutex<Vec<String>>,
 }
@@ -532,6 +653,85 @@ impl Health {
         let mut w = self.warnings.lock();
         if !w.contains(&what) {
             w.push(what);
+        }
+    }
+}
+
+/// Writes aside and renames, so that a crash or a full disk never costs the copy that was there.
+fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    let r = File::create(&tmp)
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
+}
+fn telemetry_path(dir: &Path, prefix: &str) -> PathBuf {
+    dir.join(format!("{prefix}-telemetry.json"))
+}
+fn write_telemetry(dir: &Path, prefix: &str, t: &Telemetry) -> std::io::Result<()> {
+    write_whole(&telemetry_path(dir, prefix), &serde_json::to_vec(t)?)
+}
+/// Exists only while recording: afterwards it is in the take.
+fn camera_at_path(dir: &Path, prefix: &str) -> PathBuf {
+    dir.join(format!("{prefix}-starts.json"))
+}
+pub fn camera_offset(dir: &Path, prefix: &str) -> Option<Us> {
+    serde_json::from_slice(&std::fs::read(camera_at_path(dir, prefix)).ok()?).ok()
+}
+
+/// Copies to the disk what is only in memory: neither the pointer nor what is drawn is in the picture, so without
+/// them a crash would leave a lesson without its whiteboard.
+struct Saver {
+    stop: Option<crossbeam_channel::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+impl Saver {
+    const EVERY: Duration = Duration::from_secs(10);
+    fn start(cfg: &RecordConfig, shared: &Shared, every: Duration) -> Self {
+        let (stop, stopped) = crossbeam_channel::bounded(0);
+        let (dir, prefix) = (cfg.dir.clone(), cfg.prefix.clone());
+        let (telemetry, health) = (shared.telemetry.clone(), shared.health.clone());
+        let thread = std::thread::Builder::new()
+            .name("takeo-telemetry".into())
+            .spawn(move || {
+                let (mut wait, mut camera) = (every, None);
+                while let Err(crossbeam_channel::RecvTimeoutError::Timeout) = stopped.recv_timeout(wait) {
+                    let from = Instant::now();
+                    let at = *health.camera_at.lock();
+                    let r = match at.filter(|_| at != camera) {
+                        Some(t) => write_whole(&camera_at_path(&dir, &prefix), t.to_string().as_bytes()),
+                        None => Ok(()),
+                    };
+                    if r.is_ok() {
+                        camera = at;
+                    }
+                    let r = r.and_then(|()| match telemetry.so_far() {
+                        Some(t) => write_telemetry(&dir, &prefix, &t),
+                        None => Ok(()),
+                    });
+                    if let Err(e) = r {
+                        tracing::warn!("copy of the telemetry: {e}");
+                    }
+                    // It grows with the recording: after some hours it is written less often.
+                    wait = every.max(from.elapsed() * 100);
+                }
+            })
+            .inspect_err(|e| tracing::error!("telemetry thread: {e}"))
+            .ok();
+        Self {
+            stop: Some(stop),
+            thread,
+        }
+    }
+}
+impl Drop for Saver {
+    fn drop(&mut self) {
+        self.stop = None;
+        if self.thread.take().is_some_and(|t| t.join().is_err()) {
+            tracing::error!("the telemetry thread died");
         }
     }
 }
@@ -558,6 +758,7 @@ pub struct Session {
     pub cfg: RecordConfig,
     pub shared: Shared,
     pub backend: Box<dyn Backend>,
+    saver: Option<Saver>,
     stopped: bool,
 }
 impl Session {
@@ -581,6 +782,7 @@ impl Session {
     }
     pub fn new(cfg: RecordConfig, shared: Shared, backend: Box<dyn Backend>) -> Self {
         Self {
+            saver: Some(Saver::start(&cfg, &shared, Saver::EVERY)),
             cfg,
             shared,
             backend,
@@ -593,7 +795,17 @@ impl Session {
         // Freezes the clock: whatever is still in flight is not part of the take.
         self.shared.clock.pause(now);
         let end = self.shared.clock.position(now) / 1000;
-        let files = self.backend.stop(end)?;
+        let files = self.backend.stop(end);
+        self.saver = None;
+        let telemetry = self.shared.telemetry.finish();
+        let (dir, prefix) = (&self.cfg.dir, &self.cfg.prefix);
+        let tel_path = telemetry_path(dir, prefix);
+        if let Err(e) = write_telemetry(dir, prefix, &telemetry) {
+            // The last copy, a few seconds old, is still there. The video is worth more than the pointer.
+            tracing::error!("telemetry: {e}");
+            self.shared.health.warn(format!("movimentos do mouse: {e}"));
+        }
+        let files = files?;
         if end <= 0 || !files.screen.exists() {
             return Err(CaptureError::Backend(
                 self.shared
@@ -602,10 +814,6 @@ impl Session {
                     .unwrap_or_else(|| "nenhuma imagem foi gravada".into()),
             ));
         }
-        let telemetry = self.shared.telemetry.finish();
-        let tel_path = self.cfg.dir.join(format!("{}-telemetry.json", self.cfg.prefix));
-        let json = serde_json::to_vec(&telemetry).map_err(|e| CaptureError::Backend(e.to_string()))?;
-        std::fs::write(&tel_path, json)?;
         // A track that failed is a warning, not a reason to lose the video.
         let close = |t: Option<Arc<AudioTrack>>, what: &str| -> Option<MediaRef> {
             let t = unwrap_arc(t?)?;
@@ -619,6 +827,7 @@ impl Session {
         };
         let mic = close(self.shared.mic.take(), "microfone");
         let system = close(self.shared.system.take(), "som do sistema");
+        let _ = std::fs::remove_file(camera_at_path(&self.cfg.dir, &self.cfg.prefix));
         Ok(Take {
             id: new_id("take"),
             name: self.cfg.prefix.clone(),
@@ -633,7 +842,7 @@ impl Session {
             width: files.width,
             height: files.height,
             fps: self.cfg.fps,
-            telemetry: Some(file_name(&tel_path)),
+            telemetry: tel_path.is_file().then(|| file_name(&tel_path)),
             ..Default::default()
         })
     }
@@ -675,6 +884,14 @@ impl Recording for Session {
     }
     fn status(&self) -> RecordStatus {
         let h = &self.shared.health;
+        for (track, what) in [
+            (&self.shared.mic, "o som do microfone"),
+            (&self.shared.system, "o som do sistema"),
+        ] {
+            if let Some(why) = track.as_ref().and_then(|t| t.trouble()) {
+                h.warn(format!("{what} não está sendo guardado: {why}"));
+            }
+        }
         RecordStatus {
             elapsed: self.shared.clock.position(self.backend.now_ns()) / 1000,
             paused: self.shared.clock.paused(),
@@ -708,6 +925,34 @@ mod tests {
     const S: i64 = 1_000_000_000;
 
     #[test]
+    fn the_time_asleep_is_not_in_the_take() {
+        let c = SessionClock::default();
+        let host = Arc::new(Mutex::new((100 * S, 40 * S)));
+        let h = host.clone();
+        c.watch_sleep(Box::new(move || *h.lock()));
+        let at = |now: i64, asleep: i64| *host.lock() = (now, asleep);
+        // Before the first picture it does not matter.
+        at(200 * S, 130 * S);
+        c.anchor(200 * S);
+        at(210 * S, 130 * S + S / 100);
+        assert_eq!(c.position(210 * S), 10 * S);
+        // An hour with the lid closed.
+        at(3811 * S, 3730 * S);
+        assert_eq!(c.map(209 * S), Some(9 * S), "captured before, delivered after");
+        assert_eq!(c.map(1000 * S), None);
+        let gone = 3600 * S - S / 100;
+        assert_eq!(c.position(3811 * S), 11 * S + S / 100);
+        assert_eq!(c.map(3812 * S), Some(3612 * S - gone));
+        // During a pause the time was already out.
+        c.pause(3812 * S);
+        at(9000 * S, 8000 * S);
+        c.resume(9000 * S);
+        at(9001 * S, 8000 * S);
+        assert_eq!(c.map(9001 * S), Some(3613 * S - gone));
+        assert!(!c.paused());
+    }
+
+    #[test]
     fn a_pause_is_cut_out_of_the_clock() {
         let c = SessionClock::default();
         assert_eq!(c.map(5), None);
@@ -737,6 +982,8 @@ mod tests {
         clock.resume(20 * S);
         t.push(20 * S, &tone);
         assert!(t.level() > 0.4);
+        t.silent();
+        assert_eq!(t.level(), 0.0);
         let r = t.finish().unwrap().unwrap();
         assert_eq!(r.path, "a.wav");
         let b = std::fs::read(dir.path().join("a.wav")).unwrap();
@@ -783,6 +1030,98 @@ mod tests {
         );
         assert_eq!(t.clicks.len(), 1);
         assert_eq!((t.clicks[0].x, t.clicks[0].up), (0.25, 2_500_000));
+    }
+
+    struct Blind {
+        dir: PathBuf,
+        fails: bool,
+    }
+    impl Backend for Blind {
+        fn now_ns(&self) -> i64 {
+            20 * S
+        }
+        fn stop(&mut self, _: Us) -> Result<BackendFiles> {
+            if self.fails {
+                return Err(CaptureError::Backend("x".into()));
+            }
+            let screen = self.dir.join("take-1-screen.mp4");
+            std::fs::write(&screen, "video")?;
+            Ok(BackendFiles {
+                screen,
+                ..Default::default()
+            })
+        }
+    }
+    fn session(dir: &Path, fails: bool) -> Session {
+        let cfg = RecordConfig {
+            source: crate::Source::Display(0),
+            fps: 30,
+            camera: None,
+            mic: None,
+            system_audio: false,
+            dir: dir.into(),
+            prefix: "take-1".into(),
+        };
+        let shared = Session::shared(&cfg, Rect::new(0.0, 0.0, 200.0, 100.0), 1.0).unwrap();
+        shared.clock.anchor(0);
+        let backend = Blind {
+            dir: dir.into(),
+            fails,
+        };
+        Session::new(cfg, shared, Box::new(backend))
+    }
+    fn on_disk(dir: &Path) -> Option<Telemetry> {
+        serde_json::from_slice(&std::fs::read(telemetry_path(dir, "take-1")).ok()?).ok()
+    }
+
+    #[test]
+    fn what_a_crash_leaves_behind_has_the_pointer_and_the_drawing() {
+        let t = tempfile::tempdir().unwrap();
+        let mut s = session(t.path(), false);
+        s.saver = Some(Saver::start(&s.cfg, &s.shared, Duration::from_millis(5)));
+        let until = |what: &str, ok: &dyn Fn(Telemetry) -> bool| {
+            let from = Instant::now();
+            while !on_disk(t.path()).is_some_and(ok) {
+                assert!(
+                    from.elapsed() < Duration::from_secs(20),
+                    "never on the disk: {what}"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let tel = &s.shared.telemetry;
+        tel.push(S, InputEvent::Move(Vec2::new(100.0, 50.0)));
+        *s.shared.health.camera_at.lock() = Some(1_500_000);
+        tel.draw(2 * S, InkEvent::Board(Some(BoardStyle::White)));
+        // Without the end of the recording there is no end of the board either.
+        until("the board", &|t| {
+            t.cursor.len() == 1 && t.boards.first().is_some_and(|b| b.end == Us::MAX)
+        });
+        let begin = InkEvent::Begin {
+            tool: InkTool::Pen,
+            color: Color::WHITE,
+            width: 0.01,
+            at: Vec2::ZERO,
+        };
+        tel.draw(3 * S, begin);
+        until("the stroke", &|t| t.ink.len() == 1);
+        tel.mark(4 * S);
+        until("the mark", &|t| t.marks == [4_000_000]);
+        assert_eq!(camera_offset(t.path(), "take-1"), Some(1_500_000));
+        let take = s.finish().unwrap();
+        assert_eq!(take.telemetry.as_deref(), Some("take-1-telemetry.json"));
+        assert_eq!(on_disk(t.path()).unwrap().boards[0].end, 20_000_000);
+        assert_eq!(camera_offset(t.path(), "take-1"), None, "now it is in the take");
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_video_that_could_not_be_closed_still_has_its_telemetry() {
+        let t = tempfile::tempdir().unwrap();
+        let mut s = session(t.path(), true);
+        s.shared.telemetry.mark(4 * S);
+        assert!(s.finish().is_err());
+        assert_eq!(on_disk(t.path()).unwrap().marks, [4_000_000]);
     }
 
     #[test]
@@ -834,5 +1173,90 @@ mod tests {
                 (us(7), us(9), BoardStyle::Black)
             ]
         );
+    }
+
+    /// A file on a disk that somebody else may fill.
+    #[derive(Default, Clone)]
+    struct Disk(Arc<Mutex<(Vec<u8>, usize)>>, usize);
+    impl Seek for Disk {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            let SeekFrom::Start(at) = to else {
+                return Err(std::io::ErrorKind::Unsupported.into());
+            };
+            self.1 = at as usize;
+            Ok(at)
+        }
+    }
+    impl Write for Disk {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            let (data, room) = &mut *self.0.lock();
+            // As much as fits, like a real one: a write may stop half way.
+            let n = b.len().min(room.saturating_sub(self.1));
+            if n == 0 && !b.is_empty() {
+                return Err(std::io::ErrorKind::StorageFull.into());
+            }
+            data.resize(data.len().max(self.1 + n), 0);
+            data[self.1..self.1 + n].copy_from_slice(&b[..n]);
+            self.1 += n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_disk_that_is_full_for_a_moment_costs_nothing() {
+        let disk = Disk::default();
+        disk.0.lock().1 = usize::MAX;
+        let mut w = WavWriter::new(disk.clone()).unwrap();
+        let second = |v: f32| vec![v; RATE as usize * 2];
+        (0..3).for_each(|_| w.write(&second(0.25)));
+        let full = disk.0.lock().0.len() + 1001;
+        disk.0.lock().1 = full;
+        (0..3).for_each(|_| w.write(&second(0.5)));
+        assert!(w.trouble.lock().is_some());
+        disk.0.lock().1 = usize::MAX;
+        (0..3).for_each(|_| w.write(&second(0.75)));
+        assert_eq!(*w.trouble.lock(), None);
+        assert_eq!(w.finish().unwrap(), 9 * RATE as u64);
+        let b = &disk.0.lock().0;
+        assert_eq!(b.len(), 44 + 9 * RATE as usize * 4);
+        let at = |s: f32| {
+            let i = 44 + (s * RATE as f32) as usize * 4;
+            i16::from_le_bytes([b[i], b[i + 1]])
+        };
+        assert_eq!([at(1.5), at(4.5), at(7.5)], [8192, 16384, 24575]);
+    }
+
+    #[test]
+    fn a_disk_that_stays_full_leaves_what_was_recorded_and_bounded_memory() {
+        let disk = Disk::default();
+        disk.0.lock().1 = usize::MAX;
+        let mut w = WavWriter::new(disk.clone()).unwrap();
+        let second = vec![0.25; RATE as usize * 2];
+        (0..10).for_each(|_| w.write(&second));
+        let full = disk.0.lock().0.len();
+        disk.0.lock().1 = full;
+        for _ in 0..100 {
+            w.write(&second);
+            assert!(w.buf.len() <= WavWriter::<Disk>::MOST + second.len() * 2);
+        }
+        let header = |b: &[u8]| u32::from_le_bytes(b[40..44].try_into().unwrap()) as usize;
+        // The disk has room again after more than what waits: the rest keeps its place, the hole is silent.
+        disk.0.lock().1 = usize::MAX;
+        (0..3).for_each(|_| w.write(&second));
+        disk.0.lock().1 = 0;
+        w.write(&second);
+        let kept = w.finish().unwrap() as usize;
+        let b = &disk.0.lock().0;
+        assert!(
+            (112 * RATE as usize..=114 * RATE as usize).contains(&kept),
+            "{kept}"
+        );
+        assert!(header(b) >= 100 * RATE as usize * 4 && header(b) <= kept * 4);
+        let at =
+            |s: usize| i16::from_le_bytes([b[44 + s * RATE as usize * 4], b[45 + s * RATE as usize * 4]]);
+        assert_eq!([at(5), at(20), at(111)], [8192, 0, 8192]);
     }
 }

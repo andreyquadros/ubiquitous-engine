@@ -138,6 +138,8 @@ pub struct State {
     pub area: Rect,
     pub on_display: Rect,
     pub scale: f32,
+    /// What is being recorded, whatever the choices say now.
+    source: Option<Source>,
     pub status: RecordStatus,
     pub pen: Pen,
     /// "Discard?" is waiting for an answer.
@@ -166,8 +168,8 @@ enum Load {
     Devices,
     /// Opens the chosen microphone, or closes it.
     Meter,
-    /// The recorded window may have moved.
-    Track(u64),
+    /// The recorded window or display may have moved.
+    Track(Source),
     End,
 }
 
@@ -244,11 +246,9 @@ impl Shared {
         self.state().closed = true;
         self.wake();
     }
-    /// Everything that depends on what the system allows.
+    /// Everything that depends on what the system allows. Also where it does not ask: there the person may have
+    /// turned the microphone or the camera off for every program.
     fn check_permissions(&self) {
-        if !self.platform.asks_permission() {
-            return;
-        }
         let granted = |p| self.platform.permission(p) == PermissionState::Granted;
         let missing: Vec<_> = [Permission::Screen, Permission::Camera, Permission::Microphone]
             .into_iter()
@@ -322,7 +322,7 @@ impl Shared {
             return self.notice(Tone::Warn, t(K::Gone).into());
         };
         (s.area, s.on_display, s.scale) = (area, display.bounds, display.scale);
-        let blocked = |p| s.missing.contains(&p);
+        s.source = Some(source.clone());
         // A device that disappeared since the last time falls back to the system's.
         let device = |on: bool, id: &Option<String>, all: &[DeviceInfo]| {
             on.then(|| chosen(id, all).map(|d| d.id.clone())).flatten()
@@ -330,21 +330,25 @@ impl Shared {
         let req = Box::new(Request {
             source,
             fps: s.prefs.fps,
-            camera: device(
-                s.prefs.camera_on && !blocked(Permission::Camera),
-                &s.prefs.camera,
-                &s.cameras,
-            ),
-            mic: device(
-                s.prefs.mic_on && !blocked(Permission::Microphone),
-                &s.prefs.mic,
-                &s.mics,
-            ),
+            camera: device(s.prefs.camera_on, &s.prefs.camera, &s.cameras),
+            mic: device(s.prefs.mic_on, &s.prefs.mic, &s.mics),
             system_audio: s.prefs.system_audio,
             project: self.project.clone(),
             name: tf(K::Take, &[("when", &now())]),
             settings: self.settings.lock().clone(),
         });
+        // Never without the voice in silence: a whole lesson would be lost. The list has the button that allows it.
+        let blocked = [
+            (Permission::Microphone, Popover::Mic, req.mic.is_some()),
+            (Permission::Camera, Popover::Camera, req.camera.is_some()),
+        ]
+        .into_iter()
+        .find(|(p, _, wanted)| *wanted && s.missing.contains(p));
+        if let Some((p, list, _)) = blocked {
+            s.popover = Some((list, s.bar.center().x));
+            drop(s);
+            return self.notice(Tone::Warn, explain(&CaptureError::Permission(p)));
+        }
         let at = Instant::now() + Duration::from_secs(u64::from(s.prefs.countdown.min(10)));
         s.phase = Phase::Countdown { until: at };
         s.popover = None;
@@ -513,24 +517,43 @@ fn loader(sh: &Arc<Shared>, rx: &Receiver<Load>) {
         if has(|l| matches!(l, Load::Sources)) {
             sources(sh);
         }
-        if let Some(Load::Track(id)) = all.iter().rev().find(|l| matches!(l, Load::Track(_))) {
-            let found = sh
-                .platform
-                .windows()
-                .ok()
-                .and_then(|w| w.into_iter().find(|w| w.id == *id));
-            if let Some(w) = found {
-                let mut s = sh.state();
-                if s.phase == Phase::Recording && s.area != w.bounds {
-                    s.window = Some(w);
-                    if let Some((area, d)) = place(&s, &Source::Window(*id)) {
-                        (s.area, s.on_display, s.scale) = (area, d.bounds, d.scale);
-                    }
-                    drop(s);
-                    sh.wake();
-                }
-            }
+        if let Some(Load::Track(source)) = all.iter().rev().find(|l| matches!(l, Load::Track(_))) {
+            track(sh, source);
         }
+    }
+}
+/// The drawing is relative to the recorded area, which moves with its window or its display.
+fn track(sh: &Arc<Shared>, source: &Source) {
+    let window = match source {
+        Source::Window(id) => {
+            let all = sh.platform.windows().unwrap_or_default();
+            let Some(w) = all.into_iter().find(|w| w.id == *id) else {
+                return;
+            };
+            Some(w)
+        }
+        _ => None,
+    };
+    let displays = sh.platform.displays().unwrap_or_default();
+    let mut s = sh.state();
+    if s.phase != Phase::Recording || displays.is_empty() {
+        return;
+    }
+    s.displays = displays;
+    s.window = window.or(s.window.take());
+    let Some((mut area, d)) = place(&s, source) else {
+        return;
+    };
+    let (on, scale) = (d.bounds, d.scale);
+    if cfg!(target_os = "macos") && matches!(source, Source::Region { .. }) {
+        // There the capture keeps the size of the region when the resolution changes.
+        let from = (s.area.x - s.on_display.x, s.area.y - s.on_display.y);
+        area = Rect::new(on.x + from.0, on.y + from.1, s.area.w, s.area.h);
+    }
+    if (s.area, s.on_display, s.scale) != (area, on, scale) {
+        (s.area, s.on_display, s.scale) = (area, on, scale);
+        drop(s);
+        sh.wake();
     }
 }
 fn sources(sh: &Arc<Shared>) {
@@ -610,6 +633,7 @@ pub struct Recorder {
     tracked: Instant,
     was_drawing: bool,
     front: Option<crate::focus::Front>,
+    _everywhere: crate::spaces::Everywhere,
 }
 impl Recorder {
     pub fn open(
@@ -654,6 +678,7 @@ impl Recorder {
             tracked: Instant::now(),
             was_drawing: false,
             front: None,
+            _everywhere: crate::spaces::Everywhere::enter(),
         }
     }
     pub fn phase(&self) -> Phase {
@@ -672,7 +697,10 @@ impl Recorder {
             (Action::Clear, _) => sh.pen(|p, s| p.clear(s)),
             (Action::Leave, Phase::Choosing) => sh.set_phase(Phase::Setup),
             (Action::Leave, Phase::Countdown { .. }) => sh.discard(),
-            (Action::Leave, _) => sh.pen(|p, s| p.leave(s)),
+            (Action::Leave, _) => {
+                sh.job(Job::Press);
+                sh.pen(|p, s| p.leave(s))
+            }
         }
     }
     /// Escape is ours now.
@@ -685,13 +713,13 @@ impl Recorder {
         let (phase, closed, drawing, tracks) = {
             let s = self.shared.state();
             settings.record = s.prefs.clone();
-            let window = s.window.as_ref().map(|w| w.id).filter(|_| s.mode == Mode::Window);
-            (
-                s.phase,
-                s.closed,
-                s.pen.drawing,
-                window.filter(|_| s.pen.drawing || s.pen.visible()),
-            )
+            // A window is followed closely, but only while something is drawn on it.
+            let tracks = match &s.source {
+                Some(Source::Window(_)) if !s.pen.drawing && !s.pen.visible() => None,
+                Some(w @ Source::Window(_)) => Some((w.clone(), Duration::from_millis(300))),
+                other => other.clone().map(|d| (d, Duration::from_secs(1))),
+            };
+            (s.phase, s.closed, s.pen.drawing, tracks)
         };
         if let Ok(e) = self.events.try_recv() {
             return Some(match e {
@@ -736,10 +764,10 @@ impl Recorder {
                 if !drawing {
                     self.front = crate::focus::current().or(self.front.take());
                 }
-                if let Some(id) = tracks {
-                    if self.tracked.elapsed() > Duration::from_millis(300) {
+                if let Some((source, every)) = tracks {
+                    if self.tracked.elapsed() > every {
                         self.tracked = Instant::now();
-                        self.shared.load(Load::Track(id));
+                        self.shared.load(Load::Track(source));
                     }
                 }
                 ctx.request_repaint_after(Duration::from_millis(400));
@@ -780,6 +808,8 @@ impl Recorder {
         ) {
             overlay::show(ctx, sh);
         }
+        // From here, because a window that is on another desktop is not drawn.
+        crate::spaces::join(t(K::WindowTitle));
     }
 }
 impl Drop for Recorder {
@@ -832,6 +862,7 @@ impl State {
             area: Rect::default(),
             on_display: Rect::default(),
             scale: 1.0,
+            source: None,
             status: RecordStatus::default(),
             pen: Pen::default(),
             discarding: false,

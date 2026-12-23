@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use stream::{Plan, Streams};
+use stream::{Follow, Plan, Streams};
 use takeo_media::apple::{has_picture, host_now_ns, LiveWriter, Tags, VideoSpec};
 use takeo_media::VideoCodec;
 
@@ -135,12 +135,10 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
     };
     // Devices first, because they take long to start: when the screen comes in, everything is already flowing.
     if let Some(id) = &cfg.mic {
-        mac.devices
-            .push(Arc::new(Device::start(Kind::Microphone, id, sink.clone())?));
+        mac.devices.push(Keeper::start(Kind::Microphone, id, &sink)?);
     }
     if let Some(id) = &cfg.camera {
-        mac.devices
-            .push(Arc::new(Device::start(Kind::Camera, id, sink.clone())?));
+        mac.devices.push(Keeper::start(Kind::Camera, id, &sink)?);
         if !until(3, || sink.has_camera()) {
             shared.health.warn("a câmera ainda não enviou nenhuma imagem");
         }
@@ -160,14 +158,14 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
     until(10, || sink.clock.anchored() || sink.health.failure().is_some());
     if !sink.clock.anchored() {
         return Err(be(sink.health.failure().unwrap_or_else(|| {
-            if plan.window.is_some() {
+            if matches!(plan.follow, Follow::Window(_)) {
                 "a janela não mostrou nenhuma imagem; ela está minimizada?".into()
             } else {
                 "nenhuma imagem da tela em 10 s".into()
             }
         })));
     }
-    mac.ticker = Some(Ticker::start(sink, plan.window, mac.devices.clone())?);
+    mac.ticker = Some(Ticker::start(sink, Some(plan.follow))?);
     Ok(Session::new(cfg, shared, Box::new(mac)))
 }
 fn until(secs: u64, mut ok: impl FnMut() -> bool) -> bool {
@@ -201,17 +199,71 @@ impl Drop for Awake {
     }
 }
 
-/// Keeps still pictures alive and notices what disappears.
+/// Owns a camera or a microphone, on a thread because starting one takes up to 2 s, and brings it back when it
+/// disappears: a loose cable must not cost the voice of the rest of the lesson.
+struct Keeper {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+impl Keeper {
+    fn start(kind: Kind, id: &str, sink: &Arc<Sink>) -> Result<Self> {
+        let mut device = Some(Device::start(kind, id, sink.clone())?);
+        let stop = Arc::new(AtomicBool::new(false));
+        let (quit, id, sink) = (stop.clone(), id.to_string(), sink.clone());
+        let thread = std::thread::Builder::new()
+            .name("takeo-device".into())
+            .spawn(move || {
+                let (mut gone, mut tried) = (Instant::now(), Instant::now());
+                while !quit.load(Relaxed) {
+                    autoreleasepool(|_| {
+                        if device.as_ref().is_some_and(|d| !d.alive()) {
+                            sink.health.warn(kind.gone_message());
+                            device = None;
+                            (gone, tried) = (Instant::now(), Instant::now());
+                            if kind == Kind::Microphone {
+                                sink.mic_gone();
+                            }
+                        } else if device.is_none() && tried.elapsed() > Duration::from_secs(1) {
+                            let all = av::devices(kind).unwrap_or_default();
+                            // Another camera would be another picture; another microphone is still the voice.
+                            let any = kind == Kind::Microphone;
+                            device = rules::stand_ins(&id, &all, gone.elapsed(), any)
+                                .into_iter()
+                                .find_map(|id| Device::start(kind, id, sink.clone()).ok());
+                            tried = Instant::now();
+                        }
+                    });
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            })?;
+        Ok(Self {
+            stop,
+            thread: Some(thread),
+        })
+    }
+}
+impl Drop for Keeper {
+    /// After this no sample arrives any more.
+    fn drop(&mut self) {
+        self.stop.store(true, Relaxed);
+        if self.thread.take().is_some_and(|t| t.join().is_err()) {
+            tracing::error!("the thread of a device died");
+        }
+    }
+}
+
+/// Keeps still pictures alive and follows what is recorded.
 struct Ticker {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 impl Ticker {
-    fn start(sink: Arc<Sink>, window: Option<u32>, mut devices: Vec<Arc<Device>>) -> std::io::Result<Self> {
+    fn start(sink: Arc<Sink>, follow: Option<Follow>) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let quit = stop.clone();
         // A window is followed closely, or the cursor would lag behind while it is dragged.
-        let period = Duration::from_millis(if window.is_some() { 33 } else { 100 });
+        let window = matches!(follow, Some(Follow::Window(_)));
+        let period = Duration::from_millis(if window { 33 } else { 100 });
         let thread = std::thread::Builder::new()
             .name("takeo-ticker".into())
             .spawn(move || {
@@ -219,21 +271,22 @@ impl Ticker {
                 while !quit.load(Relaxed) && sink.health.failure().is_none() {
                     autoreleasepool(|_| {
                         sink.heartbeat();
-                        devices.retain(|d| {
-                            let alive = d.alive();
-                            if !alive {
-                                sink.health.warn(d.gone_message());
+                        match follow {
+                            Some(Follow::Window(id)) => {
+                                if let Some(b) = sources::window_bounds(id) {
+                                    seen = Instant::now();
+                                    sink.source_at(b);
+                                } else if seen.elapsed() > Duration::from_secs(1) {
+                                    sink.die("a janela gravada foi fechada");
+                                }
                             }
-                            alive
-                        });
-                        let Some(id) = window else {
-                            return;
-                        };
-                        if let Some(b) = sources::window_bounds(id) {
-                            seen = Instant::now();
-                            sink.window_at(b);
-                        } else if seen.elapsed() > Duration::from_secs(1) {
-                            sink.die("a janela gravada foi fechada");
+                            // Another resolution, or another place among the displays.
+                            Some(Follow::Display(id, part)) => {
+                                if let Some(b) = sources::display_bounds(id) {
+                                    sink.source_at(rules::display_area(rect(b), part));
+                                }
+                            }
+                            None => {}
                         }
                     });
                     std::thread::sleep(period);
@@ -259,7 +312,7 @@ struct Mac {
     size: (u32, u32),
     /// Screen and camera.
     files: (PathBuf, PathBuf),
-    devices: Vec<Arc<Device>>,
+    devices: Vec<Keeper>,
     streams: Option<Streams>,
     input: Option<Input>,
     ticker: Option<Ticker>,
@@ -269,11 +322,9 @@ struct Mac {
 impl Mac {
     /// Nothing reaches the sink after this.
     fn silence(&mut self) {
-        self.ticker = None; // before the devices, or it would report them as unplugged
+        self.ticker = None;
         self.streams = None;
-        for d in self.devices.drain(..) {
-            d.stop();
-        }
+        self.devices.clear();
         self.input = None;
         self.sink.release_sound();
     }

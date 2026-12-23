@@ -32,6 +32,7 @@ pub struct Fake {
     pub asks: bool,
     pub denied: Mutex<Vec<Permission>>,
     pub status: Arc<Mutex<RecordStatus>>,
+    pub displays: Mutex<Vec<DisplayInfo>>,
     /// Makes `start` or `stop` fail.
     pub start_fails: AtomicBool,
     pub blind: bool,
@@ -69,6 +70,10 @@ impl Default for Fake {
                 mic_level: 0.4,
                 ..Default::default()
             })),
+            displays: Mutex::new(vec![
+                display(1, "Tela integrada", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0),
+                display(2, "DELL U2723QE", Rect::new(1440.0, 0.0, 1920.0, 1080.0), 1.0),
+            ]),
             start_fails: AtomicBool::new(false),
             stop_fails: Default::default(),
             keys: Default::default(),
@@ -176,10 +181,7 @@ impl Platform for Fake {
         if self.blind {
             return Err(CaptureError::Backend("sem telas".into()));
         }
-        Ok(vec![
-            display(1, "Tela integrada", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0),
-            display(2, "DELL U2723QE", Rect::new(1440.0, 0.0, 1920.0, 1080.0), 1.0),
-        ])
+        Ok(self.displays.lock().clone())
     }
     fn windows(&self) -> Result<Vec<WindowInfo>, CaptureError> {
         let all = [

@@ -206,7 +206,7 @@ impl App {
             .clone()
             .ok_or_else(|| anyhow::anyhow!("sem placa de vídeo"))?;
         crate::i18n::set(settings.lang.unwrap_or_else(crate::i18n::from_system));
-        let library = Library::new(ctx, platform.clone(), settings.projects.clone());
+        let library = Library::new(ctx, platform.clone());
         Ok(Self {
             screen: if settings.onboarded {
                 Screen::Home
@@ -242,6 +242,10 @@ impl App {
             },
         })
     }
+    fn refresh(&mut self) {
+        let s = &self.shell.settings;
+        self.library.refresh(&s.projects, &s.recent);
+    }
     /// Files sent here are opened, from any thread.
     pub fn inbox(&self) -> Sender<Vec<PathBuf>> {
         self.inbox.0.clone()
@@ -261,7 +265,7 @@ impl App {
                 if self.save_editor() {
                     self.editor = None;
                     self.screen = Screen::Home;
-                    self.library.refresh(&self.shell.settings.recent);
+                    self.refresh();
                 }
             }
             Go::Settings => {
@@ -316,6 +320,19 @@ impl App {
                 self.failed(&path, &format!("{e:#}"));
                 self.shell.settings.remember(path);
             }
+        }
+    }
+    /// A recording ended. What the editor did in the meantime, saved or not, stays.
+    fn recorded(&mut self, ctx: &egui::Context, dir: ProjectDir, project: Project) {
+        if let Some(e) = self.editor.as_mut().filter(|e| e.dir() == dir.dir) {
+            e.recorded(ctx, &self.shell, &project);
+            self.screen = Screen::Editor;
+            self.save_editor();
+        } else if self.save_editor() {
+            self.edit(ctx, dir, project, true);
+        } else {
+            // The open one could not be saved: it stays, and the new one waits in the list.
+            self.shell.settings.remember(dir.dir);
         }
     }
     fn failed(&mut self, path: &Path, why: &str) {
@@ -397,22 +414,13 @@ impl App {
         let name = file_name(&path);
         self.work(ctx, t(K::Recovering).into(), name, move |p| {
             let dir = ProjectDir { dir: path };
-            let take = worker::recover(&dir).ok_or_else(|| anyhow::anyhow!(t(K::NothingToRecover)))?;
-            // It may have been the second recording of a project.
-            let old = dir
-                .dir
-                .join("project.json")
-                .is_file()
-                .then(|| p.open_project(&dir.dir))
-                .transpose()?;
-            let (project, notes) = old.map(|o| (o.project, o.notes)).unzip();
-            let project = Box::new(p.add_take(&dir, project, take, &settings)?);
-            std::fs::remove_file(dir.dir.join(worker::MARKER))?;
+            let found = worker::recover(p, &dir, &settings)?;
+            let (project, notes) = found.ok_or_else(|| anyhow::anyhow!(t(K::NothingToRecover)))?;
             Ok(Opened {
                 dir,
-                project,
+                project: Box::new(project),
                 auto: true,
-                notes: notes.unwrap_or_default(),
+                notes,
             })
         });
     }
@@ -501,6 +509,8 @@ impl App {
                 Ok(Ok(o)) => {
                     self.work = None;
                     let folder = o.dir.dir.clone();
+                    // A recovered recording is no longer offered.
+                    self.refresh();
                     self.edit(ctx, o.dir, *o.project, o.auto);
                     if self.editor.is_some() && !o.notes.is_empty() {
                         self.repaired(folder, &o.notes);
@@ -509,14 +519,15 @@ impl App {
                 Ok(Err(why)) => {
                     self.work = None;
                     self.say(Tone::Bad, why);
-                    self.library.refresh(&self.shell.settings.recent);
+                    self.refresh();
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.work = None,
                 Err(_) => {}
             }
         }
         self.voice.poll();
-        self.library.poll(&self.shell.settings.recent);
+        let s = &self.shell.settings;
+        self.library.poll(&s.projects, &s.recent);
         self.load_key(ctx);
     }
     /// Only of the service in use, only when it is on: on macOS each one may show a request for the password.
@@ -583,13 +594,15 @@ impl App {
             return;
         };
         self.recorder = None;
+        // It may have left something to recover.
+        self.refresh();
         ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
         to_front(ctx);
         ctx.request_repaint_of(ViewportId::ROOT);
         match end {
             Outcome::Closed => {}
             Outcome::Finished { dir, project, note } => {
-                self.edit(ctx, dir, *project, true);
+                self.recorded(ctx, dir, *project);
                 if let Some(n) = note {
                     self.say(Tone::Warn, n);
                 }
@@ -832,9 +845,9 @@ impl eframe::App for App {
         [0.0; 4]
     }
     fn on_exit(&mut self) {
-        // Finishes and keeps a recording that was still running.
-        self.recorder = None;
+        // Finishes and keeps a recording that was still running. It may join the project that is open.
         self.save_editor();
+        self.recorder = None;
         if self.shell.settings != self.kept {
             self.write_settings();
         }

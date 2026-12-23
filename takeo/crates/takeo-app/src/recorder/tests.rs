@@ -91,7 +91,8 @@ fn the_bar_in_every_state() {
             h.run_steps(3);
             look(&mut h, &format!("bar-setup-{l}-{ppp}"));
             let sh = shared(&h);
-            sh.state().missing = vec![Permission::Screen];
+            h.state().fake.denied.lock().push(Permission::Screen);
+            sh.check_permissions();
             h.run_steps(2);
             look(&mut h, &format!("bar-blocked-{l}-{ppp}"));
 
@@ -150,7 +151,8 @@ fn the_lists() {
                 let mut h = desk(Fake::default(), lang, size, ppp, paint);
                 let sh = shared(&h);
                 if p == Popover::Mic {
-                    sh.state().missing = vec![Permission::Microphone];
+                    h.state().fake.denied.lock().push(Permission::Microphone);
+                    sh.check_permissions();
                 }
                 sh.state().popover = Some((p, 0.0));
                 sh.load(Load::Sources);
@@ -349,8 +351,9 @@ fn from_the_first_click_to_the_project() {
         .unwrap()
         .flatten()
         .collect();
-    assert!(
-        dirs[0].path().join(worker::MARKER).exists(),
+    assert_eq!(
+        worker::pending(&dirs[0].path()),
+        ["take-1"],
         "a crash now is recovered"
     );
     h.get_by_label("Pausar").click();
@@ -371,7 +374,7 @@ fn from_the_first_click_to_the_project() {
     };
     assert_eq!((project.takes.len(), note), (1, None));
     assert!(dir.dir.starts_with(h.state().folder.path()));
-    assert!(!dir.dir.join(worker::MARKER).exists());
+    assert!(worker::pending(&dir.dir).is_empty());
     assert!(
         !h.state().settings.record.system_audio,
         "remembered for the next time"
@@ -614,4 +617,174 @@ fn without_displays_the_bar_still_appears_and_says_so() {
     drop(s);
     sh.record();
     assert_eq!(sh.state().phase, Phase::Setup);
+}
+
+#[test]
+fn recording_more_joins_the_project_as_it_is_now() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
+    let path = h.state().folder.path().join("Aula.takeo");
+    std::fs::create_dir_all(&path).unwrap();
+    let save = |name: &str| {
+        let p = Project {
+            name: name.into(),
+            ..Default::default()
+        };
+        std::fs::write(path.join("project.json"), serde_json::to_vec(&p).unwrap()).unwrap();
+    };
+    save("Before");
+    let d = h.state_mut();
+    let dir = ProjectDir { dir: path.clone() };
+    d.rec = Some(Recorder::open(
+        &d.rec.as_ref().unwrap().shared.ctx.clone(),
+        d.fake.clone(),
+        &d.settings,
+        Some((dir, "Aula".into())),
+    ));
+    until(&mut h, "loaded", |d| {
+        d.rec.as_ref().unwrap().shared.state().loaded.is_some()
+    });
+    let sh = start(&mut h);
+    save("Meanwhile");
+    sh.stop();
+    until(&mut h, "finished", |d| d.end.is_some());
+    let Some(Outcome::Finished { project, .. }) = h.state_mut().end.take() else {
+        panic!("not finished")
+    };
+    assert_eq!((project.name.as_str(), project.takes.len()), ("Meanwhile", 1));
+}
+
+#[test]
+fn a_blocked_microphone_is_never_left_out_in_silence() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake {
+        // Windows never asks, but the person may have turned it off there.
+        asks: false,
+        denied: parking_lot::Mutex::new(vec![Permission::Microphone, Permission::Camera]),
+        ..Default::default()
+    };
+    let mut h = desk(fake, Lang::PtBr, vec2(320.0, 256.0), 1.0, |ui, sh| {
+        panel::contents(ui, sh, Popover::Mic)
+    });
+    let sh = shared(&h);
+    let shows = |sh: &Shared| {
+        let s = sh.state();
+        (s.phase, s.popover.map(|p| p.0))
+    };
+    sh.record();
+    assert_eq!(shows(&sh), (Phase::Setup, Some(Popover::Mic)));
+    h.run_steps(2);
+    h.get_by_label("Liberar").click();
+    until(&mut h, "allowed", |_| sh.state().missing == [Permission::Camera]);
+    sh.record();
+    assert_eq!(shows(&sh), (Phase::Setup, Some(Popover::Camera)));
+    // Choosing to go without it is another thing.
+    sh.state().prefs.camera_on = false;
+    start(&mut h);
+    let Said::Started(_, camera, mic, _) = said(&h)[0].clone() else {
+        panic!("not started")
+    };
+    assert_eq!((camera, mic.as_deref()), (None, Some("yeti")));
+}
+
+#[test]
+fn the_keys_of_the_drawing_are_not_shortcuts_of_the_lesson() {
+    let _turn = speak(Lang::PtBr);
+    for by_the_system in [false, true] {
+        let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, |ui, sh| {
+            overlay::contents(ui, sh)
+        });
+        let sh = start(&mut h);
+        sh.toggle_pen();
+        h.run_steps(2);
+        // Nothing was drawn: neither key has anything to undo or erase.
+        if by_the_system {
+            h.state().rec.as_ref().unwrap().action(Action::Leave);
+        } else {
+            h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+            h.run_steps(1);
+        }
+        let project = std::fs::read_dir(h.state().folder.path()).unwrap().next();
+        let file = project.unwrap().unwrap().path().join("take-1-telemetry.json");
+        // The recording is at 83.4 s.
+        let keys = r#"{"keys":[{"t":60000000,"keys":["Ctrl","S"]},{"t":83390000,"keys":["Ctrl","Z"]}]}"#;
+        std::fs::write(&file, keys).unwrap();
+        h.state().fake.stop_fails.store(true, Relaxed);
+        sh.stop();
+        until(&mut h, "finished", |d| d.end.is_some());
+        let left: takeo_core::telemetry::Telemetry =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let left: Vec<_> = left.keys.iter().map(|k| k.t).collect();
+        assert_eq!(left, [60_000_000], "{by_the_system}");
+    }
+}
+
+#[test]
+fn every_notice_is_protected_before_anything_of_it_is_seen() {
+    let _turn = speak(Lang::PtBr);
+    let h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
+    let sh = shared(&h);
+    let ctx = egui::Context::default();
+    crate::theme::install(&ctx);
+    ctx.set_embed_viewports(false);
+    let id = egui::ViewportId::from_hash_of("takeo-notice");
+    let declare = |sh: &Arc<Shared>| {
+        let mut out = ctx.run_ui(Default::default(), |ui| panel::show_notice(ui.ctx(), sh));
+        out.textures_delta.clear();
+        out.viewport_output.get(&id).cloned()
+    };
+    // The system makes a new window for each one.
+    for n in 1..=2 {
+        sh.notice(Tone::Warn, format!("Aviso {n}"));
+        let draw = declare(&sh).unwrap().viewport_ui_cb.unwrap();
+        let pass = || {
+            let mut input = egui::RawInput {
+                viewport_id: id,
+                ..Default::default()
+            };
+            input.viewports.insert(id, Default::default());
+            let mut out = ctx.run_ui(input, |ui| draw(ui));
+            out.textures_delta.clear();
+            let drawn = out.shapes.iter().any(|s| s.shape != egui::Shape::Noop);
+            let protected = egui::ViewportCommand::ContentProtected(true);
+            (drawn, out.viewport_output[&id].commands.contains(&protected))
+        };
+        assert_eq!(pass(), (false, true), "{n}");
+        assert!(pass().0, "{n}");
+        sh.state().notice = None;
+        assert!(declare(&sh).is_none());
+    }
+}
+
+#[test]
+fn the_drawing_follows_a_display_that_changes() {
+    let _turn = speak(Lang::PtBr);
+    for region in [false, true] {
+        let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
+        let sh = shared(&h);
+        {
+            let mut s = sh.state();
+            s.display = Some(2);
+            if region {
+                s.mode = Mode::Area;
+                s.region = Some((2, Rect::new(0.5, 0.0, 0.5, 0.5)));
+            }
+        }
+        start(&mut h);
+        // A projector is plugged in: the second display becomes the first, elsewhere and smaller.
+        let now = Rect::new(-1280.0, 0.0, 1280.0, 720.0);
+        *h.state().fake.displays.lock() = vec![
+            display(1, "Tela integrada", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0),
+            display(2, "DELL U2723QE", now, 1.0),
+        ];
+        until(&mut h, "followed", |_| sh.state().on_display == now);
+        let want = if !region {
+            now
+        } else if cfg!(target_os = "macos") {
+            Rect::new(-320.0, 0.0, 960.0, 540.0)
+        } else {
+            Rect::new(-640.0, 0.0, 640.0, 360.0)
+        };
+        assert_eq!(sh.state().area, want);
+    }
 }

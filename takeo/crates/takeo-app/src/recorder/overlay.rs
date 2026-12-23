@@ -71,7 +71,9 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
     };
     let sh = sh.clone();
     ctx.show_viewport_deferred(overlay_id(), builder, move |ui, class| {
-        protect(ui.ctx());
+        if !protect(ui.ctx()) {
+            return;
+        }
         if class != egui::ViewportClass::EmbeddedWindow {
             let on = sh.state().on_display;
             place::hold(ui.ctx(), on);
@@ -213,6 +215,16 @@ const BOARDS: [(BoardStyle, &str, K); 3] = [
 ];
 
 fn keyboard(ui: &Ui, sh: &Shared) {
+    // The keyboard is ours now: what it does here is not a shortcut to teach.
+    let any = |e: &Event| {
+        matches!(
+            e,
+            Event::Key { pressed: true, .. } | Event::Copy | Event::Cut | Event::Paste(_)
+        )
+    };
+    if ui.input(|i| i.events.iter().any(any)) {
+        sh.job(super::Job::Press);
+    }
     let (escape, undo, clear, tool) = ui.input(|i| {
         let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6];
         (
@@ -388,7 +400,9 @@ pub fn show_chooser(ctx: &egui::Context, sh: &Arc<Shared>, d: DisplayInfo) {
     let builder = cover("area", d.bounds, d.scale);
     let sh = sh.clone();
     ctx.show_viewport_deferred(chooser_id(d.id), builder, move |ui, class| {
-        protect(ui.ctx());
+        if !protect(ui.ctx()) {
+            return;
+        }
         if class != egui::ViewportClass::EmbeddedWindow {
             place::hold(ui.ctx(), d.bounds);
         }
