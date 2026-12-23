@@ -104,7 +104,10 @@ pub enum Ask {
     Translate(String),
     Metadata,
     Motion(String),
+    /// Picks the pen up, or puts it down keeping what was drawn.
     Pen,
+    /// A whiteboard with the pen in the hand.
+    Board,
 }
 
 impl Desk {

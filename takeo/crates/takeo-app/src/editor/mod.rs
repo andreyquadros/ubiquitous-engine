@@ -586,17 +586,19 @@ impl Editor {
             Ask::OpenSettings => *go = Some(Go::Settings),
             Ask::AutoEdit => self.auto.ask(),
             Ask::AutoZoom(scale) => self.work.zooms(ctx, d, &self.engine, scale),
-            Ask::Pen => {
-                self.stage.pen = match self.stage.pen {
-                    Some(_) => None,
-                    None => {
-                        d.play = Some(false);
-                        d.sel = Sel::None;
-                        d.range = None;
-                        Some(pen::Pen::new(d))
-                    }
-                };
-                d.drawing = self.stage.pen.is_some();
+            Ask::Pen => match self.stage.pen.take() {
+                Some(pen) => {
+                    pen.commit(d);
+                    d.drawing = false;
+                }
+                None => self.stage.take_pen(d),
+            },
+            Ask::Board => {
+                add::Thing::Board.add(d);
+                // Whoever opens a board wants to write on it. What was already drawn goes on the board.
+                if self.stage.pen.as_ref().is_none_or(|p| p.strokes.is_empty()) {
+                    self.stage.take_pen(d);
+                }
             }
             Ask::Translate(_) | Ask::Metadata | Ask::Motion(_) => match ai {
                 Some(cfg) => self.work.ask(ctx, d, &self.engine, cfg, ask),

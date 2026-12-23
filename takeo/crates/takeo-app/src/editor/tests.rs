@@ -968,6 +968,32 @@ fn the_undo_of_a_message_never_undoes_something_else() {
 }
 
 #[test]
+fn a_whiteboard_opened_while_drawing_keeps_the_drawing() {
+    let mut r = rig();
+    r.at(12 * SEC);
+    let before = r.p().overlays.len();
+    r.key(Modifiers::NONE, Key::P);
+    let q = r.picture();
+    r.drag(at(q, 0.3, 0.4), at(q, 0.6, 0.6));
+    r.click(t(K::AddBoard));
+    r.shot("board-under-drawing");
+    r.key(Modifiers::NONE, Key::Enter);
+    let new: Vec<_> = r.p().overlays[before..].iter().map(|o| &o.kind).collect();
+    assert!(
+        matches!(new[..], [OverlayKind::Board { .. }, OverlayKind::Ink { .. }]),
+        "{new:?}"
+    );
+
+    // Putting the pen down keeps the drawing too: only "Cancel" throws it away.
+    r.at(20 * SEC);
+    r.key(Modifiers::NONE, Key::P);
+    r.drag(at(q, 0.3, 0.4), at(q, 0.6, 0.6));
+    r.click(t(K::DrawHere));
+    assert!(r.h.state().e.stage.pen.is_none());
+    assert_eq!(r.p().overlays.len(), before + 3);
+}
+
+#[test]
 fn what_changes_is_saved_by_itself_and_a_failure_is_shown() {
     let mut r = rig();
     r.d().doc.op(EditOp::Rename { name: "Novo".into() });

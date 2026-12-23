@@ -101,6 +101,14 @@ impl Stage {
         ui.advance_cursor_after_rect(area);
     }
 
+    pub fn take_pen(&mut self, d: &mut Desk) {
+        d.play = Some(false);
+        d.sel = Sel::None;
+        d.range = None;
+        self.pen = Some(Pen::new(d));
+        d.drawing = true;
+    }
+
     fn nothing(&self, ui: &mut Ui, d: &mut Desk, r: Rect, round: CornerRadius) {
         ui.painter().rect_filled(r, round, Tokens::BG1);
         let mut c = ui.new_child(
