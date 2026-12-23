@@ -1,10 +1,12 @@
-//! The two things about MP4 files that Media Foundation does not do for us. No system call, so it is tested on
+//! The things about MP4 files that Media Foundation does not do for us. No system call, so it is tested on
 //! every system (`tests/windows_pure.rs`).
 //!
 //! - `index_fragments`: a recording is written in fragments, so that whatever happens to the computer the file stays
 //!   readable up to the last second. Many players, and some decoders, seek badly or show no duration in such a file.
 //!   At the end an ordinary index is appended and the fragment headers are disabled in place; the pictures are not
 //!   copied, so it takes the same instant for a minute and for three hours. (OBS calls this "hybrid MP4".)
+//! - `finish_export`: writes down that the colours are BT.709, which neither Microsoft's encoder nor its container do, and
+//!   puts the index in front, so that the video plays while it downloads.
 //! - `scan`: the edit list. A file with B-frames starts a few frames late and says so in that list; a reader that
 //!   ignores it shows the pictures late against the sound.
 
@@ -365,6 +367,21 @@ fn runs<T: PartialEq + Copy>(it: impl Iterator<Item = T>) -> Vec<(u32, T)> {
     }
     v
 }
+/// Bytes of a picture's description before the boxes inside it.
+const VISUAL: usize = 78;
+/// The descriptions of a track, with BT.709 and limited range where they say nothing about colour: without it a player
+/// guesses from the size of the picture, and a small video gets the colours of old television.
+fn with_colour(stsd: &[u8]) -> Result<Vec<u8>> {
+    let (head, entries) = stsd.split_at_checked(8).ok_or_else(|| bad("stsd"))?;
+    let mut out = head.to_vec();
+    for (kind, b) in children(entries)? {
+        let video = matches!(&kind, b"avc1" | b"avc3" | b"hvc1" | b"hev1");
+        let silent = video && b.len() >= VISUAL && child(&b[VISUAL..], &[b"colr"]).is_none();
+        let colr = put(b"colr", &[b"nclx", &[0, 1, 0, 1, 0, 1, 0]]);
+        out.extend(put(&kind, &[b, if silent { &colr } else { &[] }]));
+    }
+    Ok(out)
+}
 fn sample_table(stsd: &[u8], t: &Track) -> Vec<u8> {
     let be = |it: &mut dyn Iterator<Item = u32>| it.flat_map(u32::to_be_bytes).collect::<Vec<u8>>();
     let count = |n: usize| n as u32; // limited to 50 million while reading
@@ -501,7 +518,7 @@ fn full_track(trak: &[u8], t: &Track, movie_len: u64) -> Result<Vec<u8>> {
                             for (kind, b) in children(b)? {
                                 if &kind == b"stbl" {
                                     let stsd = child(b, &[b"stsd"]).ok_or_else(|| bad("stsd"))?;
-                                    i.extend(put(&kind, &[&sample_table(stsd, t)]));
+                                    i.extend(put(&kind, &[&sample_table(&with_colour(stsd)?, t)]));
                                 } else {
                                     i.extend(put(&kind, &[b]));
                                 }
@@ -561,6 +578,93 @@ pub fn index_fragments(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
+/// The index of an ordinary file with its colours written down and the media `by` bytes further on. The length does
+/// not depend on `by`.
+fn moved_index(moov: &[u8], by: u64, wide: bool) -> Result<Vec<u8>> {
+    fn walk(b: &[u8], by: u64, wide: bool, out: &mut Vec<u8>) -> Result<()> {
+        for (kind, b) in children(b)? {
+            match &kind {
+                b"trak" | b"mdia" | b"minf" | b"stbl" => {
+                    let mut inner = vec![];
+                    walk(b, by, wide, &mut inner)?;
+                    out.extend(put(&kind, &[&inner]));
+                }
+                b"stsd" => out.extend(put(&kind, &[&with_colour(b)?])),
+                b"stco" | b"co64" => {
+                    let long = &kind == b"co64";
+                    let mut r = Bytes(b);
+                    r.head()?;
+                    let n = r.u32()?;
+                    let mut rows = Vec::with_capacity(r.0.len() * 2);
+                    for _ in 0..n {
+                        let at = r.sized(long)? + by;
+                        if long || wide {
+                            rows.extend(at.to_be_bytes());
+                        } else {
+                            rows.extend(u32::try_from(at).map_err(|_| bad("posição"))?.to_be_bytes());
+                        }
+                    }
+                    out.extend(table(if long || wide { b"co64" } else { b"stco" }, 0, n, &rows));
+                }
+                _ => out.extend(put(&kind, &[b])),
+            }
+        }
+        Ok(())
+    }
+    let mut out = vec![];
+    walk(moov, by, wide, &mut out)?;
+    Ok(put(b"moov", &[&out]))
+}
+/// Completes a file that has its index at the end, in place. `false`: nothing was changed, because it is not laid out
+/// like that, and it is as readable as before. After an error it is not.
+pub fn finish_export(path: &Path) -> Result<bool> {
+    let mut f = OpenOptions::new().read(true).write(true).open(path)?;
+    let plan = |f: &mut File| -> Result<Option<(Vec<u8>, u64, u64)>> {
+        let (tops, _) = top_level(f)?;
+        let real: Vec<_> = tops
+            .iter()
+            .filter(|t| !matches!(&t.kind, b"free" | b"skip"))
+            .collect();
+        let (Some(first), Some(last)) = (real.first(), real.last()) else {
+            return Ok(None);
+        };
+        if &first.kind != b"ftyp" || first.at != 0 || &last.kind != b"moov" {
+            return Ok(None);
+        }
+        if real.iter().any(|t| &t.kind == b"moof") {
+            return Ok(None);
+        }
+        let moov = read_box(f, last)?;
+        // Generous: what matters is that no position outgrows 32 bits.
+        let wide = last.at + 2 * last.size + 4096 > u32::MAX as u64;
+        let by = moved_index(&moov, 0, wide)?.len() as u64;
+        Ok(Some((moved_index(&moov, by, wide)?, first.size, last.at)))
+    };
+    let Ok(Some((index, start, end))) = plan(&mut f) else {
+        return Ok(false);
+    };
+    let by = index.len() as u64;
+    // Fails here, before anything is touched, when the disk is full.
+    f.set_len((end + by).max(f.metadata()?.len()))?;
+    // From the back, so that nothing is written over before it is read.
+    let mut block = vec![0; (8 << 20).min(end - start) as usize];
+    let mut at = end;
+    while at > start {
+        let n = (at - start).min(block.len() as u64);
+        at -= n;
+        let b = &mut block[..n as usize];
+        f.seek(SeekFrom::Start(at))?;
+        f.read_exact(b)?;
+        f.seek(SeekFrom::Start(at + by))?;
+        f.write_all(b)?;
+    }
+    f.seek(SeekFrom::Start(start))?;
+    f.write_all(&index)?;
+    f.set_len(end + by)?;
+    f.sync_all()?;
+    Ok(true)
+}
+
 /// What `scan` finds. Times in microseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Scan {
@@ -569,10 +673,17 @@ pub struct Scan {
     pub first_edited: i64,
     /// Length of the fragments, when the file has them.
     pub fragments: Option<i64>,
+    /// Matrix of the colours, as numbered in H.273, and whether the range is full. As the file declares them.
+    pub colour: Option<(u16, bool)>,
 }
 impl Scan {
     /// How much to subtract from the times of a reader whose first picture came at `seen`.
     pub fn shift(&self, seen: i64) -> i64 {
+        // Nothing was cut off at the start: whatever the reader thinks, the first picture is this one.
+        if self.fragments.is_none() && self.first_edited >= 0 && (seen - self.first_edited).abs() < 1_000_000
+        {
+            return seen - self.first_edited;
+        }
         if (seen - self.first_raw).abs() < (seen - self.first_edited).abs() {
             self.first_raw - self.first_edited
         } else {
@@ -609,6 +720,15 @@ pub fn scan(path: &Path) -> Option<Scan> {
     });
     s.first_raw = us(first.unwrap_or(0) as i32 as i64, scale);
     s.first_edited = s.first_raw;
+    s.colour = child(trak, &[b"mdia", b"minf", b"stbl", b"stsd"]).and_then(|b| {
+        let (_, entry) = children(b.get(8..)?).ok()?.into_iter().next()?;
+        let mut r = Bytes(child(entry.get(VISUAL..)?, &[b"colr"])?);
+        let kind = r.take(4).ok()?;
+        r.u32().ok()?;
+        let matrix = r.take(2).ok()?;
+        let full = kind == b"nclx" && r.0.first().is_some_and(|b| b & 0x80 != 0);
+        matches!(kind, b"nclx" | b"nclc").then(|| (u16::from_be_bytes([matrix[0], matrix[1]]), full))
+    });
     if let Some(e) = child(trak, &[b"edts", b"elst"]) {
         let mut r = Bytes(e);
         let (ver, _) = r.head().ok()?;
@@ -735,6 +855,7 @@ mod tests {
             assert_eq!(k.iter().filter(|k| *k == "moov").count(), 1, "{k:?}");
             assert!(!k.iter().any(|k| k == "moof" || k == "mfra"), "{k:?}");
             assert_eq!(scan(&p).unwrap().fragments, None);
+            assert_eq!(scan(&p).unwrap().colour, Some((1, false)));
             // Once is enough.
             assert!(!index_fragments(&p).unwrap());
 
@@ -755,6 +876,47 @@ mod tests {
             let s = String::from_utf8_lossy(&o.stdout).into_owned();
             assert!(s.contains("96"), "{s}");
         }
+    }
+
+    #[test]
+    fn an_export_starts_at_once_and_says_its_colours() {
+        let dir = tempfile::tempdir().unwrap();
+        for (i, codec) in ["libx264", "libx265"].into_iter().enumerate() {
+            let p = dir.path().join(format!("{i}.mp4"));
+            let mut args = VIDEO.to_vec();
+            args.extend(["-c:v", codec, "-bf", "2"]);
+            if !ffmpeg(&args, &p) {
+                return;
+            }
+            let (want, before) = (frames(&p), scan(&p).unwrap());
+            assert_eq!(kinds(&p).last().unwrap(), "moov");
+            assert_eq!(before.colour, None);
+            assert!(finish_export(&p).unwrap());
+            assert!(frames(&p) == want);
+            let k = kinds(&p);
+            assert_eq!(k[..2], ["ftyp", "moov"], "{k:?}");
+            let after = scan(&p).unwrap();
+            assert_eq!(after.colour, Some((1, false)));
+            assert_eq!(after.first_raw, before.first_raw);
+            // Once is enough.
+            let bytes = std::fs::read(&p).unwrap();
+            assert!(!finish_export(&p).unwrap());
+            assert!(std::fs::read(&p).unwrap() == bytes);
+        }
+    }
+
+    #[test]
+    fn positions_grow_past_32_bits() {
+        let stco = table(b"stco", 0, 2, &[0, 0, 0, 5, 0xFF, 0xFF, 0xFF, 0]);
+        let moov = put(
+            b"trak",
+            &[&put(b"mdia", &[&put(b"minf", &[&put(b"stbl", &[&stco])])])],
+        );
+        assert!(moved_index(&moov, 0x100, false).is_err());
+        let m = moved_index(&moov, 0x100, true).unwrap();
+        assert_eq!(m.len(), moved_index(&moov, 0, true).unwrap().len());
+        let co = child(&m[8..], &[b"trak", b"mdia", b"minf", b"stbl", b"co64"]).unwrap();
+        assert_eq!(co[8..], [0x105u64, 0x1_0000_0000].map(u64::to_be_bytes).concat());
     }
 
     #[test]
@@ -822,6 +984,7 @@ mod tests {
             std::fs::write(&q, &b).unwrap();
             let _ = scan(&q);
             let _ = index_fragments(&q);
+            let _ = finish_export(&q);
         }
     }
 

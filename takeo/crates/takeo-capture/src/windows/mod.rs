@@ -370,6 +370,8 @@ impl Recorder {
             stop: self.stop.clone(),
             load,
             tx,
+            checked: Instant::now(),
+            misses: 0,
         };
         self.capture = Some(thread("takeo-screen").spawn(move || {
             let _px = Physical::enter();
@@ -504,6 +506,8 @@ struct Loop {
     stop: Arc<AtomicBool>,
     load: Arc<Load>,
     tx: mpsc::Sender<Picture>,
+    checked: Instant,
+    misses: u32,
 }
 impl Loop {
     fn run(mut self, first: mpsc::Sender<()>) {
@@ -532,7 +536,8 @@ impl Loop {
         let mut size = self.frames.size();
         let mut stuck: Option<Instant> = None;
         while !self.stop.load(Acquire) {
-            if self.frames.closed() {
+            // The event of the system comes only to threads with a queue of messages, and not always there.
+            if self.frames.closed() || self.gone() {
                 return Ok(Some(match self.area.subject {
                     Subject::Window(_) => "a janela gravada foi fechada",
                     Subject::Display(..) => "o monitor gravado foi desconectado",
@@ -601,6 +606,24 @@ impl Loop {
             }
         }
         Ok(None)
+    }
+    fn gone(&mut self) -> bool {
+        match &self.area.subject {
+            Subject::Window(id) => !sources::exists(sources::hwnd(*id)),
+            Subject::Display(id, _) => {
+                // Not on every turn, and twice in a row: a monitor vanishes for a moment while its mode changes.
+                if self.checked.elapsed() < Duration::from_secs(1) {
+                    return false;
+                }
+                self.checked = Instant::now();
+                self.misses = if sources::monitor(*id).is_ok() {
+                    0
+                } else {
+                    self.misses + 1
+                };
+                self.misses > 2
+            }
+        }
     }
     /// The resolution changed. Windows are followed by the input thread.
     fn moved(&self) {

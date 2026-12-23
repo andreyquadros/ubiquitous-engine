@@ -86,6 +86,58 @@ fn sound(from: usize, to: usize) -> Vec<f32> {
         })
         .collect()
 }
+/// Kinds of the boxes of the file, for the log.
+fn boxes(path: &Path) -> String {
+    let (b, mut at, mut s) = (std::fs::read(path).unwrap(), 0, String::new());
+    while at + 16 <= b.len() {
+        let n = |at: usize, len: usize| b[at..at + len].iter().fold(0usize, |v, b| v << 8 | *b as usize);
+        let size = if n(at, 4) == 1 { n(at + 8, 8) } else { n(at, 4) };
+        s += &format!("{} {size}, ", String::from_utf8_lossy(&b[at + 4..at + 8]));
+        if size < 8 {
+            break;
+        }
+        at += size;
+    }
+    s
+}
+/// Times as Media Foundation gives them, before anything is corrected.
+fn raw_times(path: &Path) -> String {
+    use windows::Win32::Media::MediaFoundation::*;
+    let _rt = os::sys::Runtime::new().unwrap();
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let mut s = String::new();
+    for stream in [
+        MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+        MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+    ] {
+        // SAFETY: `wide` ends in zero, and the out parameters outlive the calls.
+        unsafe {
+            let r = MFCreateSourceReaderFromURL(windows::core::PCWSTR(wide.as_ptr()), None).unwrap();
+            for _ in 0..6 {
+                let (mut flags, mut t, mut p) = (0, 0, None);
+                if r.ReadSample(
+                    stream.0 as u32,
+                    0,
+                    None,
+                    Some(&mut flags),
+                    Some(&mut t),
+                    Some(&mut p),
+                )
+                .is_ok()
+                {
+                    s += &format!("{t}{} ", if p.is_some() { "" } else { "(empty)" });
+                }
+            }
+        }
+        s += "| ";
+    }
+    s
+}
 fn config(path: PathBuf, codec: VideoCodec, audio: bool) -> EncoderConfig {
     EncoderConfig {
         path,
@@ -177,9 +229,11 @@ fn round_trip(codec: VideoCodec) {
     let info = os::probe(&path).unwrap();
     println!("{info:?}");
     assert_eq!((info.width, info.height, info.has_audio), (W, H, true));
-    let len = stamp(N - 1) + 33_333;
+    println!("{:?} {}", mp4::scan(&path), boxes(&path));
+    // The sound goes on during the still stretch after the last picture.
+    let len = stamp(N);
     assert!(
-        (info.duration - len).abs() < 120_000,
+        (info.duration - len).abs() < 60_000,
         "{} for {len}",
         info.duration
     );
@@ -225,7 +279,8 @@ fn imported_file_with_b_frames() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bframes.mp4");
     let kept: Vec<u32> = (0..60).filter(|n| !matches!(n % 10, 5 | 6)).collect();
     let time = |n: u32| n as i64 * 1_000_000 / 30;
-    println!("{:?}", mp4::scan(&path));
+    println!("{:?} {}", mp4::scan(&path), boxes(&path));
+    println!("compressed, as they come: {}", raw_times(&path));
     // The verbatim form (two backslashes and a question mark), which many programs give.
     let path = path.canonicalize().unwrap();
     let mut d = os::open_video(&path, Default::default()).unwrap();
@@ -326,6 +381,26 @@ fn fragmented_recording() {
         info.duration
     );
     check(&path, DecodeOptions::default());
+}
+
+/// A decoder holds back several pictures until it is told that there are no more.
+#[test]
+fn short_videos_show_every_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    for n in [1, 2, 5, 9, 20] {
+        let path = dir.path().join(format!("{n}.mp4"));
+        let mut e = os::create_encoder(&config(path.clone(), VideoCodec::H264, false)).unwrap();
+        for i in 0..n {
+            e.push_video(&picture(i)).unwrap();
+        }
+        e.finish().unwrap();
+        let mut d = os::open_video(&path, Default::default()).unwrap_or_else(|e| panic!("{n} pictures: {e}"));
+        let mut seen = vec![];
+        while let Some(f) = d.next_frame().unwrap() {
+            seen.push(number(&f));
+        }
+        assert_eq!(seen, (0..n).collect::<Vec<_>>());
+    }
 }
 
 /// A phone held upright: the file says "turn a quarter clockwise".

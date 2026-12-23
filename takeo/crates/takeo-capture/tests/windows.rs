@@ -377,6 +377,15 @@ fn display_recording() {
     assert_eq!(tel.marks.len(), 1);
 }
 
+/// The brightness of the picture in a few characters, for the log.
+fn map(f: &Nv12Frame) -> String {
+    (0..12)
+        .map(|y| {
+            let row = |x: i32| at(f, (x as f32 + 0.5) / 24.0, (y as f32 + 0.5) / 12.0)[0];
+            (0..24).map(|x| format!("{:02x}", row(x))).collect::<String>() + "\n"
+        })
+        .collect()
+}
 /// Part of the screen, from a corner that is not the origin.
 #[test]
 fn region_recording() {
@@ -402,7 +411,14 @@ fn region_recording() {
     assert!((t.width as f32 - w * 0.25).abs() <= 2.0 && (t.height as f32 - h * 0.25).abs() <= 2.0);
     for f in frames(dir.path(), &t) {
         for (x, y) in [(0.01, 0.01), (0.99, 0.01), (0.5, 0.5), (0.01, 0.99), (0.99, 0.99)] {
-            assert!(like(at(&f, x, y), GREEN), "{x} {y}: {:?}", at(&f, x, y));
+            assert!(
+                like(at(&f, x, y), GREEN),
+                "{x} {y} at {}: {:?}\n{}\n{:?}",
+                f.pts,
+                at(&f, x, y),
+                map(&f),
+                windows()
+            );
         }
     }
     let tel = telemetry(dir.path(), &t);
