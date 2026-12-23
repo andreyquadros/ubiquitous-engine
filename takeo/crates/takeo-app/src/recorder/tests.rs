@@ -649,3 +649,35 @@ fn recording_more_joins_the_project_as_it_is_now() {
     };
     assert_eq!((project.name.as_str(), project.takes.len()), ("Meanwhile", 1));
 }
+
+#[test]
+fn a_blocked_microphone_is_never_left_out_in_silence() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake {
+        asks: true,
+        denied: parking_lot::Mutex::new(vec![Permission::Microphone, Permission::Camera]),
+        ..Default::default()
+    };
+    let mut h = desk(fake, Lang::PtBr, vec2(320.0, 256.0), 1.0, |ui, sh| {
+        panel::contents(ui, sh, Popover::Mic)
+    });
+    let sh = shared(&h);
+    let shows = |sh: &Shared| {
+        let s = sh.state();
+        (s.phase, s.popover.map(|p| p.0))
+    };
+    sh.record();
+    assert_eq!(shows(&sh), (Phase::Setup, Some(Popover::Mic)));
+    h.run_steps(2);
+    h.get_by_label("Liberar").click();
+    until(&mut h, "allowed", |_| sh.state().missing == [Permission::Camera]);
+    sh.record();
+    assert_eq!(shows(&sh), (Phase::Setup, Some(Popover::Camera)));
+    // Choosing to go without it is another thing.
+    sh.state().prefs.camera_on = false;
+    start(&mut h);
+    let Said::Started(_, camera, mic, _) = said(&h)[0].clone() else {
+        panic!("not started")
+    };
+    assert_eq!((camera, mic.as_deref()), (None, Some("yeti")));
+}

@@ -322,7 +322,6 @@ impl Shared {
             return self.notice(Tone::Warn, t(K::Gone).into());
         };
         (s.area, s.on_display, s.scale) = (area, display.bounds, display.scale);
-        let blocked = |p| s.missing.contains(&p);
         // A device that disappeared since the last time falls back to the system's.
         let device = |on: bool, id: &Option<String>, all: &[DeviceInfo]| {
             on.then(|| chosen(id, all).map(|d| d.id.clone())).flatten()
@@ -330,21 +329,25 @@ impl Shared {
         let req = Box::new(Request {
             source,
             fps: s.prefs.fps,
-            camera: device(
-                s.prefs.camera_on && !blocked(Permission::Camera),
-                &s.prefs.camera,
-                &s.cameras,
-            ),
-            mic: device(
-                s.prefs.mic_on && !blocked(Permission::Microphone),
-                &s.prefs.mic,
-                &s.mics,
-            ),
+            camera: device(s.prefs.camera_on, &s.prefs.camera, &s.cameras),
+            mic: device(s.prefs.mic_on, &s.prefs.mic, &s.mics),
             system_audio: s.prefs.system_audio,
             project: self.project.clone(),
             name: tf(K::Take, &[("when", &now())]),
             settings: self.settings.lock().clone(),
         });
+        // Never without the voice in silence: a whole lesson would be lost. The list has the button that allows it.
+        let blocked = [
+            (Permission::Microphone, Popover::Mic, req.mic.is_some()),
+            (Permission::Camera, Popover::Camera, req.camera.is_some()),
+        ]
+        .into_iter()
+        .find(|(p, _, wanted)| *wanted && s.missing.contains(p));
+        if let Some((p, list, _)) = blocked {
+            s.popover = Some((list, s.bar.center().x));
+            drop(s);
+            return self.notice(Tone::Warn, explain(&CaptureError::Permission(p)));
+        }
         let at = Instant::now() + Duration::from_secs(u64::from(s.prefs.countdown.min(10)));
         s.phase = Phase::Countdown { until: at };
         s.popover = None;
