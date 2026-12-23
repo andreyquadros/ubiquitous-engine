@@ -5,6 +5,10 @@ use std::sync::Arc;
 use takeo_app::{app::App, instance, platform::Native, selftest, settings::Settings};
 
 fn main() {
+    // The program also transcribes, in a process of its own: a crash there must not close the editor.
+    if let Some(code) = takeo_speech::worker_main(std::env::args_os()) {
+        std::process::exit(code);
+    }
     // Shader compilers and the audio system talk a lot at this level: only ours is worth reading.
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| "warn,takeo_app=info,takeo_capture=info,takeo_engine=info,wgpu_hal=error".into());

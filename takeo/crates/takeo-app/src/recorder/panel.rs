@@ -38,6 +38,8 @@ pub fn size(p: Popover, s: &State) -> Vec2 {
     let extra = |p| if s.missing.contains(&p) { 84.0 } else { 0.0 };
     match p {
         Popover::Displays => vec2(520.0, 50.0 + 186.0 * s.displays.len().div_ceil(2) as f32),
+        // One row, or two and the rest by scrolling.
+        Popover::Windows if (1..=3).contains(&s.windows.len()) => vec2(690.0, 240.0),
         Popover::Windows => vec2(690.0, 460.0),
         Popover::Camera => vec2(320.0, rows(s.cameras.len()) - 26.0 + extra(Permission::Camera)),
         Popover::Mic => vec2(320.0, rows(s.mics.len()) - 26.0 + extra(Permission::Microphone)),

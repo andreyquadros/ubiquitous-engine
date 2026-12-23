@@ -34,6 +34,7 @@ pub struct Fake {
     pub status: Arc<Mutex<RecordStatus>>,
     /// Makes `start` or `stop` fail.
     pub start_fails: AtomicBool,
+    pub blind: bool,
     pub stop_fails: Arc<AtomicBool>,
     pub keys: Mutex<Vec<(Provider, String)>>,
     pub keychain_fails: bool,
@@ -54,6 +55,7 @@ impl Default for Fake {
             recommended,
         };
         Self {
+            blind: false,
             said: Default::default(),
             asks: false,
             denied: Default::default(),
@@ -163,6 +165,9 @@ impl Recording for Rec {
 
 impl Platform for Fake {
     fn displays(&self) -> Result<Vec<DisplayInfo>, CaptureError> {
+        if self.blind {
+            return Err(CaptureError::Backend("sem telas".into()));
+        }
         Ok(vec![
             display(1, "Tela integrada", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0),
             display(2, "DELL U2723QE", Rect::new(1440.0, 0.0, 1920.0, 1080.0), 1.0),

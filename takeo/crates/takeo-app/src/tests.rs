@@ -1,6 +1,6 @@
 //! The shell seen from outside: every screen in both languages, and the paths a person takes between them.
 
-use crate::app::{App, Screen};
+use crate::app::{App, Notice, Screen, Work};
 use crate::fake::{look, speak, until, Fake};
 use crate::i18n::Lang;
 use crate::onboarding::Page;
@@ -8,11 +8,13 @@ use crate::platform::Platform;
 use crate::prefs::Tab;
 use crate::recorder::hotkeys::Action;
 use crate::settings::{Settings, SpeechMode};
+use crate::widgets::Tone;
 use egui::{accesskit::Role, vec2, Key, Modifiers, Vec2};
 use egui_kittest::{kittest::Queryable, Harness};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
+use std::time::Instant;
 use takeo_capture::Permission;
 use takeo_core::model::{Clip, Project};
 use takeo_core::time::SEC;
@@ -168,6 +170,54 @@ fn the_settings() {
 }
 
 /// `run` also fails when something that can be clicked has no name for screen readers.
+#[test]
+fn messages_and_questions() {
+    everywhere(|lang, size, ppp, name| {
+        let mut h = app(Arc::default(), settings(lang), size, ppp);
+        h.run_steps(2);
+        let why = if lang == Lang::En {
+            "The recording could not be opened: the disk is full. It was kept in its folder."
+        } else {
+            "Não foi possível abrir a gravação: o disco está cheio. Ela ficou guardada na pasta dela."
+        };
+        h.state_mut().notice = Some(Notice {
+            tone: Tone::Bad,
+            text: why.into(),
+            folder: Some("/tmp".into()),
+            at: Instant::now(),
+        });
+        h.run_steps(8);
+        look(&mut h, &format!("say-{name}"));
+        // It stays until closed.
+        assert!(h.query_by_label_contains(why).is_some());
+        h.state_mut().notice = None;
+        let (_hold, rx) = std::sync::mpsc::channel();
+        h.state_mut().work = Some(Work {
+            text: if lang == Lang::En {
+                "Opening lesson.mp4…"
+            } else {
+                "Abrindo aula.mp4…"
+            }
+            .into(),
+            rx,
+        });
+        h.run_steps(8);
+        look(&mut h, &format!("work-{name}"));
+        h.state_mut().work = None;
+        let what = if lang == Lang::En {
+            "The video is still being exported."
+        } else {
+            "O vídeo ainda está sendo exportado."
+        };
+        h.state_mut().closing = Some(what.into());
+        h.run_steps(8);
+        look(&mut h, &format!("close-{name}"));
+        h.key_press(Key::Escape);
+        h.run_steps(2);
+        assert!(h.state().closing.is_none(), "Escape stays in the program");
+    });
+}
+
 #[test]
 fn every_control_has_a_name() {
     let _turn = speak(Lang::PtBr);

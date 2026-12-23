@@ -541,6 +541,10 @@ fn sources(sh: &Arc<Shared>) {
             (Err(e), _) | (_, Err(e)) => Err(explain(e)),
             _ => Ok(()),
         });
+        // Without the permission the bar already asks for it.
+        if let (Some(Err(e)), false) = (&s.loaded, s.missing.contains(&Permission::Screen)) {
+            s.notice = Some((Tone::Bad, e.clone(), Instant::now()));
+        }
         s.displays = displays.unwrap_or_default();
         s.windows = windows.unwrap_or_default();
         if let Some(id) = s.window.as_ref().map(|w| w.id) {
@@ -549,7 +553,7 @@ fn sources(sh: &Arc<Shared>) {
         }
         if s.bar == Rect::default() {
             if let Some(d) = shown_display(&s) {
-                let r = bar::home(d);
+                let r = bar::home(d.bounds, place::units_of(d.scale));
                 (s.bar, s.bar_to) = (r, Some(r));
             }
         }
@@ -759,6 +763,7 @@ impl Recorder {
         };
         // Until the displays are known there is no right place for the bar.
         if ready {
+            bar::place_without_displays(ctx, &mut sh.state());
             bar::show(ctx, sh);
         }
         match (phase, popover) {

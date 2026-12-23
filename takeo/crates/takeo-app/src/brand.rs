@@ -32,15 +32,20 @@ pub fn mark(p: &Painter, at: Pos2, size: f32, ink: Color32) {
     );
     // The inner corner is round too: the piece between it and an arc, as a fan from the corner.
     let mut fillet = egui::Mesh::default();
+    let mut edge = vec![];
     fillet.colored_vertex(pt(346.0, 362.0), ink);
     for i in 0..=8u8 {
         let a = std::f32::consts::FRAC_PI_2 * f32::from(i) / 8.0;
-        fillet.colored_vertex(pt(316.0 + 30.0 * a.sin(), 392.0 - 30.0 * a.cos()), ink);
+        let at = pt(316.0 + 30.0 * a.sin(), 392.0 - 30.0 * a.cos());
+        fillet.colored_vertex(at, ink);
+        edge.push(at);
         if i > 0 {
             fillet.add_triangle(0, u32::from(i), u32::from(i) + 1);
         }
     }
     p.add(Shape::mesh(fillet));
+    // A mesh has hard edges: the line softens this one like the others.
+    p.add(Shape::line(edge, Stroke::new(1.0 / p.pixels_per_point(), ink)));
     let arm = [(598.0, 100.0, 38.0), (950.0, 287.0, 44.0), (598.0, 474.0, 38.0)];
     let arm = arm.map(|(x, y, r)| (pt(x, y), r * k));
     p.add(Shape::convex_polygon(rounded(&arm), Tokens::ACCENT, Stroke::NONE));

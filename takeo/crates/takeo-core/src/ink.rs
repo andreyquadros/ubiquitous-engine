@@ -165,10 +165,12 @@ pub fn overlays(take: &Id, duration: Us, telemetry: &Telemetry) -> Vec<Overlay> 
     for s in strokes {
         let board = board_of(s.start());
         match groups.last_mut() {
-            // Everything on one board is one drawing, however long the pauses.
+            // Everything on one board is one drawing, however long the pauses. So is what is added to marks the
+            // person left on the screen until erasing them by hand.
             Some((b, g))
                 if *b == board
                     && (board.is_some()
+                        || g.iter().any(|x| x.erased.is_some_and(|e| e > s.start()))
                         || s.start() - g.iter().map(|s| s.end()).max().unwrap_or(0) < GAP) =>
             {
                 g.push(s)
@@ -304,5 +306,24 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(overlays(&"t".to_string(), 60 * SEC, &tel)[0].span.end, 4 * SEC);
+    }
+    #[test]
+    fn marks_that_were_still_there_stay_when_more_is_drawn_much_later() {
+        let until = |s, erased| InkStroke {
+            erased: Some(erased * SEC),
+            ..s
+        };
+        let tel = Telemetry {
+            ink: vec![
+                until(stroke(SEC, 2 * SEC), 40),
+                until(stroke(30 * SEC, 31 * SEC), 40),
+                stroke(50 * SEC, 51 * SEC),
+            ],
+            ..Default::default()
+        };
+        let o = overlays(&"t".to_string(), 60 * SEC, &tel);
+        assert_eq!(o.len(), 2);
+        assert!(matches!(&o[0].kind, OverlayKind::Ink { strokes } if strokes.len() == 2));
+        assert_eq!((o[0].span.start, o[0].span.end), (SEC, 40 * SEC));
     }
 }
