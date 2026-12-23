@@ -3,41 +3,478 @@
 //! `SceneContext::frame` turns *project + time* into a `Frame`. All decisions (easing, camera path, caption
 //! timing, layout) are taken here, in plain testable code; the GPU crate only knows how to draw a dozen
 //! primitives. The preview and the export draw the same `Frame`, so what is seen is what is exported.
+//!
+//! Back to front: page, window with the recording (what hides sensitive content is drawn right on top of it, in
+//! the same group, so no movement can separate them), elements stuck to the recording, pointer, camera; then,
+//! over the whole video, the elements of the canvas, the key badges and the captions.
 
+mod captions;
+mod cards;
+mod clean;
 mod draw;
+mod ease;
+mod graphics;
+mod ink;
+mod keys;
+mod overlays;
+mod pointer;
+mod screen;
+mod stage;
+#[cfg(test)]
+mod tests;
+mod text;
+mod transitions;
+mod view;
+mod xform;
+mod zoom;
 pub use draw::*;
 
-use crate::model::{Id, Project};
+use crate::captions::Cue;
+use crate::geom::{Rect, Vec2};
+use crate::model::{
+    Anchor, CameraLayout, Card, ClipSource, Id, Overlay, OverlayKind, Project, Span, Take, ZoomFocus,
+};
+use crate::motion::progress;
 use crate::telemetry::Telemetry;
-use crate::time::Us;
+use crate::time::{merge_ranges, to_secs, TimeRange, Us, MS};
 use crate::timeline::TimelineMap;
+use pointer::Pointer;
+use stage::{Look, Schedule, Stage, Subject};
 use std::collections::HashMap;
 use std::sync::Arc;
+use view::View;
+use xform::Canvas;
+use zoom::{Follow, Watch, ZoomIn, ZoomPath};
 
 /// Everything that is worth computing once per edit instead of once per frame: the timeline map, the smoothed
 /// cursor, the camera path (a spring simulated over the whole timeline, so that seeking gives the same picture
 /// as playing) and the caption cues. Building it for a 30-minute project must take well under 100 ms.
 pub struct SceneContext {
+    /// As received, except for impossible numbers, which were replaced.
     pub project: Arc<Project>,
     pub map: TimelineMap,
+    cues: Vec<Cue>,
+    /// Clips of which something is left, in order.
+    clips: Vec<ClipScene>,
+    pointer: Pointer,
+    schedule: Schedule<Look>,
+    /// Elements with the moments they are on screen, in the order of the document.
+    overlays: Vec<(Overlay, Vec<TimeRange>)>,
+    /// `OverlayKind::Redact`, apart because nothing about them is animated.
+    redactions: Vec<(Overlay, Vec<TimeRange>)>,
+    badges: Vec<keys::Badge>,
+    chapters: Vec<Us>,
+    /// Numbers are written `1.234,5`.
+    decimal_comma: bool,
 }
+/// Keyed by take id.
 pub type TelemetryMap = HashMap<Id, Arc<Telemetry>>;
 
+struct ClipScene {
+    /// Index in `Project::clips`.
+    index: usize,
+    out: TimeRange,
+    /// Index in `TimelineMap::segments` of its first and last segment.
+    segs: (usize, usize),
+    kind: ClipKind,
+    subject: Subject,
+    zoom: ZoomPath,
+    /// Centre of the smart crop, 0..1 of the part of the recording that is shown.
+    pan: Option<Follow>,
+}
+enum ClipKind {
+    /// Index in `Project::takes`.
+    Take(usize),
+    Card,
+    /// Its take is not in the project.
+    Missing,
+}
+
 impl SceneContext {
-    pub fn new(project: Arc<Project>, _telemetry: &TelemetryMap) -> Self {
+    pub fn new(project: Arc<Project>, telemetry: &TelemetryMap) -> Self {
+        let project = clean::sane(project);
         let map = TimelineMap::new(&project);
-        Self { project, map }
+        let pointer = Pointer::new(&map, telemetry, &project.cursor);
+        let spans: Vec<(TimeRange, CameraLayout)> = project
+            .camera_spans
+            .iter()
+            .flat_map(|s| map.resolve(&s.span).into_iter().map(|r| (r, s.layout)))
+            .collect();
+        let full: Vec<(TimeRange, Option<bool>)> = project
+            .full_spans
+            .iter()
+            .flat_map(|s| map.resolve(&s.span).into_iter().map(|r| (r, Some(s.camera))))
+            .collect();
+        let schedule = Schedule::both(
+            &Schedule::new(project.camera.layout, &spans),
+            &Schedule::new(None, &full),
+        );
+        let mut ctx = Self {
+            schedule,
+            overlays: vec![],
+            redactions: vec![],
+            cues: vec![],
+            clips: vec![],
+            badges: vec![],
+            chapters: chapters(&project, &map),
+            decimal_comma: decimal_comma(&project),
+            pointer,
+            project,
+            map,
+        };
+        for o in &ctx.project.overlays {
+            if matches!(o.kind, OverlayKind::Redact { .. }) {
+                ctx.redactions.push((o.clone(), hidden_ranges(&ctx.map, &o.span)));
+            } else {
+                ctx.overlays.push((o.clone(), ctx.map.resolve(&o.span)));
+            }
+        }
+        ctx.redactions.retain(|o| !o.1.is_empty());
+        ctx.overlays.retain(|o| !o.1.is_empty());
+        ctx.clips = ctx.build_clips();
+        let ends: Vec<Us> = ctx.clips.iter().map(|c| c.out.end).collect();
+        ctx.badges = keys::badges(&ctx.pointer.keys, &ends);
+        if ctx.project.captions.enabled {
+            let cues = crate::captions::cues(&ctx.project, &ctx.map);
+            ctx.set_cues(cues);
+        }
+        ctx
     }
     pub fn duration(&self) -> Us {
         self.map.duration
     }
+    /// The captions drawn, in timeline time and in order.
+    pub fn cues(&self) -> &[Cue] {
+        &self.cues
+    }
+    /// Draws these captions instead of the project's.
+    pub fn set_cues(&mut self, mut cues: Vec<Cue>) {
+        cues.retain(|c| c.end > c.start && !c.words.is_empty());
+        cues.sort_by_key(|c| c.start);
+        self.cues = cues;
+    }
+
     /// The picture at timeline time `t` for a canvas of `width` x `height`. `captions` false leaves the captions
     /// out (export with separate subtitles).
-    pub fn frame(&self, _t: Us, width: u32, height: u32, _captions: bool) -> Frame {
+    pub fn frame(&self, t: Us, width: u32, height: u32, captions: bool) -> Frame {
+        let cv = Canvas::new(width, height);
+        let t = t.clamp(0, (self.map.duration - 1).max(0));
+        let mut layers = match self.segment_at(t) {
+            Some(i) => self.main(i, t, &cv),
+            None => {
+                let mut v = vec![];
+                screen::background(self, &self.project.canvas.background, t, &cv, &mut v);
+                v
+            }
+        };
+        overlays::canvas_overlays(self, t, &cv, &mut layers);
+        keys::draw(self, t, captions, &cv, &mut layers);
+        if captions {
+            captions::draw(self, t, &cv, &mut layers);
+        }
         Frame {
             width,
             height,
-            layers: vec![],
+            layers,
         }
     }
+
+    // --- the main track
+
+    fn main(&self, i: usize, t: Us, cv: &Canvas) -> Vec<Draw> {
+        let new = self.clip_layers(i, t, cv);
+        let Some((n, clip)) = self.clip_of(i).and_then(|n| Some((n, self.clips.get(n)?))) else {
+            return new;
+        };
+        let Some((tr, old)) = self
+            .transition(clip)
+            .zip(n.checked_sub(1).and_then(|n| self.clips.get(n)))
+        else {
+            return new;
+        };
+        let len = tr.duration.min(clip.out.len());
+        let k = progress(t, clip.out.start, len);
+        if k >= 1.0 {
+            return new;
+        }
+        let frozen = self.clip_layers(old.segs.1, old.out.end - 1, cv);
+        let step = 500_000.0 / self.project.export.fps.clamp(10, 120) as f32 / len.max(1) as f32;
+        transitions::apply(tr.kind, k, step, self.project.brand.primary, frozen, new, cv)
+    }
+    fn transition(&self, clip: &ClipScene) -> Option<&crate::model::Transition> {
+        let c = self.project.clips.get(clip.index)?;
+        c.transition.as_ref().filter(|t| t.duration > 0)
+    }
+    fn clip_layers(&self, i: usize, t: Us, cv: &Canvas) -> Vec<Draw> {
+        let (Some(seg), Some(n)) = (self.map.segments.get(i), self.clip_of(i)) else {
+            return vec![];
+        };
+        let clip = &self.clips[n];
+        match &clip.kind {
+            ClipKind::Take(take) => match self.project.takes.get(*take) {
+                Some(take) => screen::take_layers(self, i, seg, take, t, cv),
+                None => vec![],
+            },
+            ClipKind::Card => {
+                let Some((card, range)) = self.card(clip) else {
+                    return vec![];
+                };
+                let next = self.clips.get(n + 1);
+                let exit = next.is_some_and(|c| self.transition(c).is_none());
+                let age = to_secs(seg.to_source(t) - range.start) as f32;
+                cards::draw(self, card, t, age, to_secs(range.len()) as f32, exit, cv)
+            }
+            ClipKind::Missing => {
+                let mut v = vec![];
+                screen::background(self, &self.project.canvas.background, t, cv, &mut v);
+                v
+            }
+        }
+    }
+    fn card(&self, clip: &ClipScene) -> Option<(&Card, TimeRange)> {
+        let c = self.project.clips.get(clip.index)?;
+        match &c.source {
+            ClipSource::Card { card } => Some((card, c.range)),
+            ClipSource::Take { .. } => None,
+        }
+    }
+
+    fn build_clips(&self) -> Vec<ClipScene> {
+        let p = &self.project;
+        let mut clips: Vec<ClipScene> = vec![];
+        for (i, seg) in self.map.segments.iter().enumerate() {
+            if let Some(c) = clips.last_mut().filter(|c| c.index == seg.clip) {
+                c.out.end = seg.out.end;
+                c.segs.1 = i;
+                continue;
+            }
+            let kind = match &seg.take {
+                None => ClipKind::Card,
+                Some(id) => match p.takes.iter().position(|t| t.id == *id) {
+                    Some(i) => ClipKind::Take(i),
+                    None => ClipKind::Missing,
+                },
+            };
+            let subject = match kind {
+                ClipKind::Take(i) => Subject {
+                    aspect: self.aspect_of(&p.takes[i]),
+                    screen: !p.takes[i].screen.path.is_empty(),
+                    camera: p.camera.enabled
+                        && p.takes[i].camera.as_ref().is_some_and(|c| !c.path.is_empty()),
+                },
+                _ => Subject {
+                    aspect: 16.0 / 9.0,
+                    screen: false,
+                    camera: false,
+                },
+            };
+            clips.push(ClipScene {
+                index: seg.clip,
+                out: seg.out,
+                segs: (i, i),
+                kind,
+                subject,
+                zoom: ZoomPath::default(),
+                pan: None,
+            });
+        }
+        let mut zooms: Vec<(TimeRange, usize)> = vec![];
+        for (n, z) in p.zooms.iter().enumerate() {
+            zooms.extend(self.map.resolve(&z.span).into_iter().map(|r| (r, n)));
+        }
+        let (w, h) = p.output_size(1080);
+        let cv = Canvas::new(w, h);
+        for c in &mut clips {
+            let ClipKind::Take(take) = c.kind else { continue };
+            let crop = p.takes[take].crop;
+            let shown = |q: Vec2| {
+                Vec2::new(
+                    ((q.x - crop.x) / crop.w).clamp(0.0, 1.0),
+                    ((q.y - crop.y) / crop.h).clamp(0.0, 1.0),
+                )
+            };
+            let (first, last) = c.segs;
+            let segs = &self.map.segments[first..=last];
+            let pointer = |t: Us| {
+                let t = t.clamp(c.out.start, c.out.end - 1);
+                let j = segs.partition_point(|s| s.out.end <= t).min(segs.len() - 1);
+                self.pointer.raw(&self.map, first + j, t).map(shown)
+            };
+            let cuts: Vec<Us> = (first + 1..=last)
+                .filter(|j| self.pointer.run_of(*j) != self.pointer.run_of(j - 1))
+                .map(|j| self.map.segments[j].out.start)
+                .collect();
+            let watch = Watch {
+                pointer: &pointer,
+                cuts: &cuts,
+            };
+            // The tightest crop of the clip: what is in view there is in view in the others.
+            let mut half = Vec2::new(0.5, 0.5);
+            for l in self.schedule.during(c.out) {
+                let h = view::half(
+                    stage::arrange(p, &c.subject, l, &cv).screen.rect,
+                    c.subject.aspect,
+                );
+                half = Vec2::new(half.x.min(h.x), half.y.min(h.y));
+            }
+            if half.x < 0.499 || half.y < 0.499 {
+                c.pan = Some(Follow::new(c.out, half, 6.5, &watch));
+            }
+            let zooms = zooms
+                .iter()
+                .filter_map(|(r, n)| Some((r.intersect(&c.out)?, &p.zooms[*n])))
+                .map(|(range, z)| ZoomIn {
+                    range,
+                    scale: z.scale,
+                    focus: match z.focus {
+                        ZoomFocus::Fixed { at } => ZoomFocus::Fixed { at: shown(at) },
+                        f => f,
+                    },
+                    ease_in: z.ease_in,
+                    ease_out: z.ease_out,
+                    tilt: z.tilt,
+                })
+                .collect();
+            c.zoom = ZoomPath::new(c.out, zooms, half, &watch);
+        }
+        clips
+    }
+
+    // --- lookups
+
+    fn segment_at(&self, t: Us) -> Option<usize> {
+        let n = self.map.segments.len();
+        (n > 0).then(|| self.map.segments.partition_point(|s| s.out.end <= t).min(n - 1))
+    }
+    /// Index in `clips` of the clip of segment `i`.
+    fn clip_of(&self, i: usize) -> Option<usize> {
+        let n = self.clips.partition_point(|c| c.segs.1 < i);
+        (n < self.clips.len()).then_some(n)
+    }
+    /// The instant `by` before `t` with its segment, if there is no cut between them.
+    fn segment_before(&self, i: usize, t: Us, by: Us) -> Option<(usize, Us)> {
+        let s = t - by;
+        let j = (s >= 0).then(|| self.segment_at(s)).flatten()?;
+        (by > 0 && self.pointer.run_of(j) == self.pointer.run_of(i)).then_some((j, s))
+    }
+    fn aspect_of(&self, take: &Take) -> f32 {
+        let (w, h) = (take.width as f32 * take.crop.w, take.height as f32 * take.crop.h);
+        if w >= 1.0 && h >= 1.0 {
+            (w / h).clamp(0.05, 20.0)
+        } else {
+            16.0 / 9.0
+        }
+    }
+
+    fn view(&self, i: usize, t: Us, cv: &Canvas) -> Option<View> {
+        let clip = self.clips.get(self.clip_of(i)?)?;
+        let ClipKind::Take(take) = clip.kind else {
+            return None;
+        };
+        let take = self.project.takes.get(take)?;
+        let p = &self.project;
+        let (from, to, k) = self.schedule.at(t, clip.out.start);
+        let mut stage = stage::arrange(p, &clip.subject, to, cv);
+        if k < 1.0 {
+            stage = stage::blend(&stage::arrange(p, &clip.subject, from, cv), &stage, k);
+        }
+        let pan = clip.pan.as_ref().map_or(Vec2::new(0.5, 0.5), |f| f.at(t));
+        Some(View::new(
+            cv,
+            &stage,
+            clip.subject.aspect,
+            take.crop,
+            pan,
+            &clip.zoom.at(t),
+            p.camera.shrink_on_zoom,
+        ))
+    }
+    fn view_before(&self, i: usize, t: Us, by: Us, cv: &Canvas) -> Option<View> {
+        let (j, s) = self.segment_before(i, t, by)?;
+        self.view(j, s, cv)
+    }
+
+    /// Arrangements in force at some moment of `during`, without animation.
+    fn stages<'a>(&'a self, during: TimeRange, cv: &'a Canvas) -> impl Iterator<Item = Stage> + 'a {
+        let from = self.clips.partition_point(|c| c.out.end <= during.start);
+        self.clips[from..]
+            .iter()
+            .take_while(move |c| c.out.start < during.end)
+            .filter(|c| matches!(c.kind, ClipKind::Take(_)))
+            .filter_map(move |c| Some((c, c.out.intersect(&during)?)))
+            .flat_map(move |(c, r)| {
+                self.schedule
+                    .during(r)
+                    .map(move |l| stage::arrange(&self.project, &c.subject, l, cv))
+            })
+    }
+    /// Area taken by the floating camera while `during` lasts. It ignores the zoom, when it is only smaller, so
+    /// that what stays clear of it does not move.
+    fn bubble_over(&self, during: TimeRange, cv: &Canvas) -> Option<Rect> {
+        self.stages(during, cv)
+            .filter_map(|s| s.cam)
+            .filter(|c| c.bubble > 0.5)
+            .map(|c| c.rect)
+            .reduce(xform::union)
+    }
+    fn seam_at(&self, t: Us, cv: &Canvas) -> Option<f32> {
+        self.stages(TimeRange::new(t, t + 1), cv)
+            .next()
+            .and_then(|s| s.seam)
+    }
+}
+
+/// When something must be hidden. A frame early or late is a leak, so it starts before and ends after.
+fn hidden_ranges(map: &TimelineMap, span: &Span) -> Vec<TimeRange> {
+    const TAKE_MARGIN: Us = 100 * MS;
+    const FRAME: Us = 50 * MS;
+    let (a, b) = (span.start.min(span.end), span.start.max(span.end));
+    let mut v = map.resolve(&Span {
+        start: a,
+        end: b,
+        ..span.clone()
+    });
+    match &span.anchor {
+        Anchor::Timeline => {}
+        // Even written as "lasting so much on the finished video", what it covers is in the recording: where
+        // that plays slowly, it lasts longer.
+        Anchor::Take { take } | Anchor::TakePoint { take } => {
+            let src = TimeRange::new(a - TAKE_MARGIN, b + TAKE_MARGIN);
+            v.extend(map.pieces(take, src).into_iter().map(|p| p.0));
+        }
+    }
+    v.iter_mut().for_each(|r| {
+        r.start = (r.start - FRAME).max(0);
+        r.end = (r.end + FRAME).min(map.duration);
+    });
+    merge_ranges(v, 0)
+}
+
+fn chapters(p: &Project, map: &TimelineMap) -> Vec<Us> {
+    let mut v: Vec<Us> = p
+        .chapters
+        .iter()
+        .filter_map(|c| match &c.at.anchor {
+            Anchor::Timeline => Some(c.at.start),
+            Anchor::Take { take } | Anchor::TakePoint { take } => {
+                map.source_to_timeline_or_next(take, c.at.start)
+            }
+        })
+        .filter(|t| *t > 0 && *t < map.duration)
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+fn decimal_comma(p: &Project) -> bool {
+    let spoken = || {
+        p.takes
+            .iter()
+            .find_map(|t| t.transcript.as_ref().map(|t| t.lang.as_str()))
+    };
+    let lang = p.captions.lang.as_deref().or_else(spoken).unwrap_or("pt");
+    !["en", "zh", "ja", "ko", "he", "th"]
+        .iter()
+        .any(|l| lang.get(..2).is_some_and(|x| x.eq_ignore_ascii_case(l)))
 }
