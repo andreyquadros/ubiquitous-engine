@@ -162,8 +162,10 @@ fn follow(ctx: &egui::Context, sh: &Shared) {
     // The window changes size with the phase; its centre stays.
     let want = size(s.phase);
     let k = now.w / ctx.content_rect().width().max(1.0);
-    if (now.w - want.x * k).abs() > 1.5 && s.bar_to.is_none() {
-        let c = now.center();
+    // The centre is the one from before: the system may already have applied the new size from the left edge.
+    let wrong = |w: f32| (w - want.x * k).abs() > 1.5;
+    if (wrong(now.w) || wrong(s.bar.w)) && s.bar_to.is_none() {
+        let c = s.bar.center();
         s.bar_to = Some(geom::Rect::from_center(c, want.x * k, want.y * k));
     }
     match s.bar_to {
