@@ -1322,3 +1322,62 @@ fn what_the_computer_plays_is_neither_cut_nor_hurried() {
     assert!(!touches(&v, 3.0, 40.0), "{v:?}");
     assert!(touches(&v, 42.0, 55.0), "{v:?}");
 }
+#[test]
+fn the_greeting_does_not_cover_the_slides() {
+    use crate::telemetry::FullscreenChange;
+    let words: Vec<Word> = (0..16)
+        .flat_map(|i| say("e assim seguimos falando.", i as f64 * 2.5))
+        .collect();
+    let spans = |changes: &[(f64, bool)], o: &AutoEditOptions| {
+        let mut p = project("pt", words.clone(), 40.0);
+        let mut t = hand(vec![click(18.0, 0.5, 0.5)]);
+        t.fullscreen = changes
+            .iter()
+            .map(|(t, on)| FullscreenChange { t: secs(*t), on: *on })
+            .collect();
+        auto_edit(&mut p, &with(Some(t), None), o);
+        p.camera_spans.iter().map(|s| s.span.range()).collect::<Vec<_>>()
+    };
+    // The same sentence every time would be a restart.
+    let o = AutoEditOptions {
+        remove_retakes: false,
+        ..Default::default()
+    };
+    assert_eq!(spans(&[], &o).len(), 2);
+    assert_eq!(spans(&[(0.0, true)], &o), []);
+    // also when the slides stay inside their window
+    let framed = AutoEditOptions {
+        full_screen: false,
+        ..o.clone()
+    };
+    assert_eq!(spans(&[(0.0, true)], &framed), []);
+    // hello, the slides, goodbye
+    let v = spans(&[(8.0, true), (32.0, false)], &o);
+    let [hello, bye] = v[..] else { panic!("{v:?}") };
+    assert!(hello.start == 0 && hello.end <= secs(8.0), "{hello:?}");
+    assert!(bye.start >= secs(32.0) && bye.end == secs(40.0), "{bye:?}");
+}
+#[test]
+fn slides_shown_for_a_moment_are_not_covered_either() {
+    use crate::telemetry::FullscreenChange;
+    let words: Vec<Word> = (0..8)
+        .flat_map(|i| say("e assim seguimos falando.", i as f64 * 2.5))
+        .collect();
+    let mut p = project("pt", words, 20.0);
+    let mut t = hand(vec![]);
+    let change = |t: f64, on| FullscreenChange { t: secs(t), on };
+    t.fullscreen = vec![change(9.0, true), change(11.2, false)];
+    t.cursor.push(CursorSample { t: 1, x: 0.5, y: 0.5 });
+    let o = AutoEditOptions {
+        remove_retakes: false,
+        ..Default::default()
+    };
+    auto_edit(&mut p, &with(Some(t), None), &o);
+    let slides = TimeRange::new(secs(9.0), secs(11.2));
+    assert!(!p.camera_spans.is_empty());
+    assert!(
+        p.camera_spans.iter().all(|s| !s.span.range().overlaps(&slides)),
+        "{:?}",
+        p.camera_spans
+    );
+}

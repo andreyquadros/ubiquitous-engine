@@ -397,6 +397,29 @@ fn reading_time(text: &str) -> Us {
 /// A window that covers the display for less than this is passing by.
 const MIN_PRESENTATION: Us = 2 * SEC;
 
+/// When a slide show or a player covered the display.
+fn presentations(t: &Take, tel: &Telemetry) -> Vec<TimeRange> {
+    let mut changes = tel.fullscreen.clone();
+    changes.sort_by_key(|c| c.t);
+    let mut since = None;
+    let mut found = vec![];
+    for c in changes {
+        match (c.on, since) {
+            (true, None) => since = Some(c.t.clamp(0, t.duration)),
+            (false, Some(s)) => {
+                found.push(TimeRange::new(s, c.t.clamp(s, t.duration)));
+                since = None;
+            }
+            _ => {}
+        }
+    }
+    found.extend(since.map(|s| TimeRange::new(s, t.duration)));
+    // Leaving the slides for a second must not make the picture shrink and grow again.
+    let mut v = merge_ranges(found, MIN_PRESENTATION);
+    v.retain(|r| r.len() >= MIN_PRESENTATION);
+    v
+}
+
 fn full_spans(p: &Project, analyses: &HashMap<String, TakeAnalysis>, o: &AutoEditOptions) -> Vec<FullSpan> {
     if !o.full_screen {
         return vec![];
@@ -406,29 +429,13 @@ fn full_spans(p: &Project, analyses: &HashMap<String, TakeAnalysis>, o: &AutoEdi
         let Some(tel) = analyses.get(&t.id).and_then(|a| a.telemetry.as_ref()) else {
             continue;
         };
-        let mut changes = tel.fullscreen.clone();
-        changes.sort_by_key(|c| c.t);
-        let mut since = None;
-        let mut found = vec![];
-        for c in changes {
-            match (c.on, since) {
-                (true, None) => since = Some(c.t.clamp(0, t.duration)),
-                (false, Some(s)) => {
-                    found.push(TimeRange::new(s, c.t.clamp(s, t.duration)));
-                    since = None;
-                }
-                _ => {}
-            }
-        }
-        found.extend(since.map(|s| TimeRange::new(s, t.duration)));
-        // Leaving the slides for a second must not make the picture shrink and grow again.
-        for r in merge_ranges(found, MIN_PRESENTATION) {
+        for r in presentations(t, tel) {
             let span = Span::take(&t.id, r.start, r.end);
             let theirs = p
                 .full_spans
                 .iter()
                 .any(|f| f.origin != Origin::Auto && same_moment(&f.span, &span));
-            if r.len() >= MIN_PRESENTATION && !theirs {
+            if !theirs {
                 out.push(FullSpan {
                     id: new_id("full"),
                     span,
@@ -475,7 +482,8 @@ const MIN_FULL: Us = 2500 * MS;
 const MAX_FULL: Us = 15 * SEC;
 
 /// The camera fills the screen while the person says hello and goodbye, and goes back to its corner for as long
-/// as something happens on the screen. Without telemetry there is no way to know, and nothing changes.
+/// as something happens on the screen, slides included. Without telemetry there is no way to know, and nothing
+/// changes.
 fn camera_layouts(
     p: &Project,
     map: &TimelineMap,
@@ -494,33 +502,49 @@ fn camera_layouts(
         p.camera_spans
             .iter()
             .filter(|s| s.origin != Origin::Auto)
-            .flat_map(|s| map.resolve(&s.span))
+            .map(|s| &s.span)
+            .chain(
+                p.full_spans
+                    .iter()
+                    .filter(|s| s.origin != Origin::Auto)
+                    .map(|s| &s.span),
+            )
+            .flat_map(|s| map.resolve(s))
             .collect(),
         0,
     );
     let planned = |r: &Run| {
-        p.take(r.take)
-            .filter(|t| t.camera.is_some())
-            .and_then(|_| plans.get(r.take))
-            .filter(|t| t.activity.known && !t.speech.is_empty())
+        let take = p.take(r.take).filter(|t| t.camera.is_some())?;
+        let plan = plans
+            .get(r.take)
+            .filter(|t| t.activity.known && !t.speech.is_empty())?;
+        Some((plan, presentations(take, &plan.telemetry)))
     };
     let mut found: Vec<(usize, TimeRange)> = vec![];
     if let Some(r) = runs.first() {
-        found.extend(planned(r).and_then(|t| greeting(r, t)).map(|s| (0, s)));
+        found.extend(
+            planned(r)
+                .and_then(|(t, slides)| greeting(r, t, &slides))
+                .map(|s| (0, s)),
+        );
     }
     if let Some(r) = runs.last() {
         found.extend(
             planned(r)
-                .and_then(|t| farewell(r, t))
+                .and_then(|(t, slides)| farewell(r, t, &slides))
                 .map(|s| (runs.len() - 1, s)),
         );
     }
     if let [(a, x), (b, y)] = found[..] {
-        let apart = runs[a]
-            .place(TimeRange::new(x.end, y.start))
-            .map_or(0, |p| p.out.len());
-        // Back to the corner for a moment only: stay with the person.
-        if a == b && apart < 4 * SEC {
+        let between = TimeRange::new(x.end, y.start);
+        let apart = runs[a].place(between).map_or(0, |p| p.out.len());
+        let shown = planned(&runs[a]).is_some_and(|(t, slides)| {
+            t.activity.is_busy(between)
+                || t.telemetry.clicks.iter().any(|c| between.contains(c.t))
+                || slides.iter().any(|s| s.overlaps(&between))
+        });
+        // Back to the corner for a moment only: stay with the person, unless there was something to see.
+        if a == b && apart < 4 * SEC && !shown {
             found = vec![(a, TimeRange::new(x.start, y.end.max(x.end)))];
         }
     }
@@ -543,14 +567,13 @@ fn camera_layouts(
 fn is_talk(r: &Run, t: &TakePlan, s: TimeRange) -> bool {
     r.place(s).is_some_and(|p| covered(&t.speech, s) * 2 >= p.kept)
 }
-fn greeting(r: &Run, t: &TakePlan) -> Option<TimeRange> {
+fn greeting(r: &Run, t: &TakePlan, slides: &[TimeRange]) -> Option<TimeRange> {
     let from = r.src.start;
     let next = t.activity.any.partition_point(|a| a.end <= from);
-    let until = t
-        .activity
-        .any
-        .get(next)
-        .map_or(r.src.end, |a| (a.start - 300 * MS).min(r.src.end));
+    let until = (t.activity.any.get(next).into_iter())
+        .chain(slides.iter().find(|s| s.end > from))
+        .map(|a| a.start - 300 * MS)
+        .fold(r.src.end, Us::min);
     let full = r.place(TimeRange::new(from, until))?;
     let until = if full.out.len() > MAX_FULL {
         // Changing layout between two sentences looks deliberate.
@@ -568,14 +591,15 @@ fn greeting(r: &Run, t: &TakePlan) -> Option<TimeRange> {
     let s = TimeRange::new(from, until);
     (!s.is_empty() && is_talk(r, t, s)).then_some(s)
 }
-fn farewell(r: &Run, t: &TakePlan) -> Option<TimeRange> {
+fn farewell(r: &Run, t: &TakePlan, slides: &[TimeRange]) -> Option<TimeRange> {
     // The hand that reaches for the stop button after the last word does not count.
     let before_end = t.speech.partition_point(|s| s.start < r.src.end);
     let last_word = t.speech[..before_end].last()?.end.min(r.src.end);
     let busy = t.activity.any.partition_point(|a| a.start < last_word);
-    let mut from = t.activity.any[..busy]
-        .last()
-        .map_or(r.src.start, |a| (a.end + 700 * MS).max(r.src.start));
+    let mut from = (t.activity.any[..busy].last().into_iter())
+        .chain(slides.iter().rfind(|s| s.start < r.src.end))
+        .map(|a| a.end + 700 * MS)
+        .fold(r.src.start, Us::max);
     let full = r.place(TimeRange::new(from, r.src.end))?;
     if full.out.len() > MAX_FULL {
         from = r.to_source(full.out.end - MAX_FULL);

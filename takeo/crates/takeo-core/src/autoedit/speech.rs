@@ -804,7 +804,7 @@ impl Activity {
         let still = subtract(idle, &busy);
         (busy, still)
     }
-    fn is_busy(&self, r: TimeRange) -> bool {
+    pub fn is_busy(&self, r: TimeRange) -> bool {
         overlaps_any(&self.work, r)
     }
 }
