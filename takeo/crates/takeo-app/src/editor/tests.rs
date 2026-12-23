@@ -33,9 +33,10 @@ struct Fake {
     saved: Mutex<Vec<Project>>,
     /// Held while a test looks at something in progress.
     hold: Arc<AtomicBool>,
-    /// The same, for the assistant and for a video being copied in.
+    /// The same, for the assistant, for a video being copied in and for an export that begins.
     think: AtomicBool,
     copy: AtomicBool,
+    begin: AtomicBool,
     fail_save: AtomicBool,
     no_preview: bool,
     reply: Mutex<AssistantReply>,
@@ -302,6 +303,7 @@ impl Engine for Fake {
         _: &ExportSettings,
         out: &Path,
     ) -> Result<Box<dyn Export>> {
+        wait(&self.begin);
         Ok(Box::new(FakeExport {
             began: Instant::now(),
             out: out.into(),
@@ -1055,6 +1057,29 @@ fn what_arrives_during_the_automatic_edit_is_added_to_its_result() {
     assert_eq!(r.p().name, "Editado");
     r.key(Modifiers::COMMAND, Key::Z);
     assert_eq!(*r.p(), before);
+}
+
+#[test]
+fn an_export_begins_without_stopping_the_window() {
+    let mut r = rig();
+    r.fake.begin.store(true, Relaxed);
+    r.key(Modifiers::COMMAND, Key::E);
+    let fake = r.fake.clone();
+    let late = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        fake.begin.store(false, Relaxed);
+    });
+    let began = Instant::now();
+    r.export_now();
+    r.h.get_by_label(t(K::Preparing));
+    assert!(began.elapsed() < Duration::from_millis(1400), "it waited");
+    assert!(r.h.state().e.busy().is_some());
+    r.click(t(K::CancelExport));
+    late.join().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+    r.settle();
+    assert!(r.h.state().e.busy().is_none(), "cancelled before it began");
+    r.h.get_by_label("YouTube 4K");
 }
 
 #[test]
