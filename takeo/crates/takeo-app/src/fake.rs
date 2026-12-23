@@ -15,7 +15,7 @@ use takeo_capture::{
 };
 use takeo_core::geom::Rect;
 use takeo_core::model::{Clip, MediaRef, Project, Take};
-use takeo_engine::ProjectDir;
+use takeo_engine::{Opened, ProjectDir};
 use takeo_speech::{ModelInfo, SpeechError};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +43,8 @@ pub struct Fake {
     pub sent: Mutex<Vec<(String, String)>>,
     pub installed: Mutex<Vec<String>>,
     pub saved: Mutex<Vec<Settings>>,
+    /// What every project that opens had wrong.
+    pub notes: Mutex<Vec<String>>,
     pub models: Vec<ModelInfo>,
     pub download_waits: Arc<AtomicBool>,
 }
@@ -74,6 +76,7 @@ impl Default for Fake {
             sent: Default::default(),
             installed: Default::default(),
             saved: Default::default(),
+            notes: Default::default(),
             models: vec![
                 model("small", "Rápido", 190, false),
                 model("turbo", "Equilibrado", 574, true),
@@ -256,9 +259,12 @@ impl Platform for Fake {
         std::fs::create_dir_all(&dir)?;
         Ok(ProjectDir { dir })
     }
-    fn open_project(&self, path: &Path) -> anyhow::Result<(ProjectDir, Project)> {
-        let p = serde_json::from_slice(&std::fs::read(path.join("project.json"))?)?;
-        Ok((ProjectDir { dir: path.into() }, p))
+    fn open_project(&self, path: &Path) -> anyhow::Result<Opened> {
+        Ok(Opened {
+            project: serde_json::from_slice(&std::fs::read(path.join("project.json"))?)?,
+            dir: ProjectDir { dir: path.into() },
+            notes: self.notes.lock().clone(),
+        })
     }
     fn import_video(&self, dir: &ProjectDir, file: &Path) -> anyhow::Result<Take> {
         let to = "import-screen.mp4";

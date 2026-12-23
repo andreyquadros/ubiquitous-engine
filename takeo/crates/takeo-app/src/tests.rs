@@ -457,6 +457,43 @@ fn a_project_that_does_not_open_says_why_and_stays_in_the_list() {
 }
 
 #[test]
+fn a_project_that_had_to_be_repaired_says_so_until_it_is_read() {
+    let _turn = speak(Lang::PtBr);
+    let t = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    *fake.notes.lock() = [
+        "O projeto foi recuperado da cópia de segurança.",
+        "b",
+        "c",
+        "d",
+        "e",
+    ]
+    .map(String::from)
+    .to_vec();
+    let s = Settings {
+        projects: t.path().into(),
+        ..settings(Lang::PtBr)
+    };
+    let mut h = app(fake, s, vec2(1100.0, 700.0), 1.0);
+    h.run_steps(2);
+    let dir = project(t.path(), "Aula", 3);
+    h.state().inbox().send(vec![dir.clone()]).unwrap();
+    until(&mut h, "editor", |a| a.editor.is_some());
+    // Long after a passing message would be gone.
+    h.state_mut().notice.as_mut().unwrap().at -= std::time::Duration::from_secs(600);
+    h.run_steps(3);
+    assert!(h
+        .query_by_label_contains("recuperado da cópia de segurança")
+        .is_some());
+    assert!(h.query_by_label_contains("e mais 2").is_some());
+    look(&mut h, "repaired");
+    assert_eq!(h.state().notice.as_ref().unwrap().folder, Some(dir));
+    h.get_by_label("Dispensar").click();
+    h.run_steps(2);
+    assert!(h.state().notice.is_none());
+}
+
+#[test]
 fn an_interrupted_recording_is_recovered() {
     let _turn = speak(Lang::PtBr);
     let t = tempfile::tempdir().unwrap();

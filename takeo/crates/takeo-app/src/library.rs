@@ -134,7 +134,8 @@ fn read(ctx: &egui::Context, platform: &dyn Platform, tx: &Sender<News>, list: V
             Found::Missing
         } else {
             match platform.open_project(&path) {
-                Ok((dir, p)) => {
+                Ok(o) => {
+                    let (dir, p) = (o.dir, o.project);
                     let f = Found::Ready {
                         name: p.name.clone(),
                         duration: TimelineMap::new(&p).duration,

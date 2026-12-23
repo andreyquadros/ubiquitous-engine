@@ -185,8 +185,8 @@ fn begin(sh: &Shared, req: &Request) -> Result<Started, CaptureError> {
     let be = |e: anyhow::Error| CaptureError::Backend(format!("{e:#}"));
     let (dir, project) = match &req.project {
         Some(d) => {
-            let (d, p) = sh.platform.open_project(&d.dir).map_err(be)?;
-            (d, Some(p))
+            let o = sh.platform.open_project(&d.dir).map_err(be)?;
+            (o.dir, Some(o.project))
         }
         None => (
             sh.platform

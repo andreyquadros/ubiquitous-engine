@@ -12,7 +12,7 @@ use takeo_capture::{
     WindowInfo,
 };
 use takeo_core::model::{Project, Take};
-use takeo_engine::ProjectDir;
+use takeo_engine::{Opened, ProjectDir};
 use takeo_speech::{ModelInfo, SpeechError};
 
 /// `(width, height, RGBA)`
@@ -64,8 +64,9 @@ pub trait Platform: Send + Sync + 'static {
         std::fs::create_dir_all(parent)?;
         ProjectDir::create(parent, name)
     }
-    fn open_project(&self, path: &Path) -> anyhow::Result<(ProjectDir, Project)> {
-        ProjectDir::open(path)
+    /// With what had to be repaired, for the person who opens it.
+    fn open_project(&self, path: &Path) -> anyhow::Result<Opened> {
+        ProjectDir::open_with_notes(path)
     }
     fn save_project(&self, dir: &ProjectDir, p: &Project) -> anyhow::Result<()> {
         dir.save(p)
