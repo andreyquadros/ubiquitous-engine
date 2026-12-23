@@ -139,6 +139,7 @@ crate::messages! {
     Default: "Padrão", "Default";
     Sent: "O que é enviado", "What is sent";
     SentHelp: "As palavras que você falou, os pontos onde você clicou, a estrutura da edição e o que você escreve na conversa. A imagem da tela, a câmera e o som não são enviados. A cobrança do uso é direto entre você e o serviço.", "The words you said, the points where you clicked, the structure of the edit and what you write in the chat. The picture of the screen, the camera and the sound are not sent. The service bills you directly for the use.";
+    SentVoiceHelp: "As palavras que você falou, os pontos onde você clicou, a estrutura da edição e o que você escreve na conversa. O som da sua voz também, porque em Legendas e voz você escolheu transcrever na internet. A imagem da tela e a câmera não são enviadas. A cobrança do uso é direto entre você e o serviço.", "The words you said, the points where you clicked, the structure of the edit and what you write in the chat. The sound of your voice too, because under Captions and voice you chose to transcribe online. The picture of the screen and the camera are not sent. The service bills you directly for the use.";
     NoKey: "Cole uma chave para testar.", "Paste a key to test.";
     BadKey: "A chave foi recusada. Confira se ela foi copiada inteira e ainda está ativa.", "The key was refused. Check that you copied all of it and that it is still active.";
     Quota: "Sem saldo ou acima do limite neste serviço. {why}", "Out of credit or over the limit on this service. {why}";
@@ -537,7 +538,10 @@ impl Prefs {
         });
         ui.add_space(20.0);
         heading(ui, t(K::Sent));
-        ui.add(egui::Label::new(RichText::new(t(K::SentHelp)).size(13.0).color(Tokens::TEXT2)).wrap());
+        let voice =
+            shell.settings.speech.mode == SpeechMode::Cloud && takeo_ai::supports_transcription(provider);
+        let sent = t(if voice { K::SentVoiceHelp } else { K::SentHelp });
+        ui.add(egui::Label::new(RichText::new(sent).size(13.0).color(Tokens::TEXT2)).wrap());
         ui.add_space(20.0);
     }
 

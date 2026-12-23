@@ -299,6 +299,28 @@ fn a_key_is_tested_kept_and_never_written_in_the_settings() {
 }
 
 #[test]
+fn the_voice_is_only_said_to_stay_when_it_stays() {
+    let _turn = speak(Lang::PtBr);
+    let mut s = settings(Lang::PtBr);
+    s.ai.enabled = true;
+    s.ai.provider = takeo_ai::Provider::OpenAi;
+    let mut h = app(Arc::default(), s, vec2(1360.0, 840.0), 1.0);
+    h.state_mut().screen = Screen::Settings;
+    h.state_mut().prefs.tab = Tab::Ai;
+    h.run_steps(3);
+    let stays = "a câmera e o som não são enviados";
+    assert!(h.query_by_label_contains(stays).is_some());
+    h.state_mut().shell.settings.speech.mode = SpeechMode::Cloud;
+    h.run_steps(2);
+    assert!(h.query_by_label_contains(stays).is_none());
+    assert!(h.query_by_label_contains("O som da sua voz também").is_some());
+    // This service does not transcribe, so nothing is heard there.
+    h.state_mut().shell.settings.ai.provider = takeo_ai::Provider::Anthropic;
+    h.run_steps(2);
+    assert!(h.query_by_label_contains(stays).is_some());
+}
+
+#[test]
 fn the_key_of_one_server_is_not_sent_to_another() {
     let _turn = speak(Lang::PtBr);
     let fake = Arc::new(Fake::default());
