@@ -55,6 +55,8 @@ enum Kind {
     Click,
     Typing,
     Mark,
+    /// A whiteboard: something done on the whole picture, which is why nothing is zoomed when it opens.
+    Board,
 }
 struct Event {
     run: usize,
@@ -197,9 +199,23 @@ fn events(p: &Project, runs: &[Run], plans: &HashMap<Id, TakePlan>) -> Vec<Event
             };
             find(run.src.start)..find(run.src.end)
         };
+        for (n, b) in t.boards.iter().enumerate() {
+            let (from, to) = (b.start.max(run.src.start), b.end.min(run.src.end));
+            if to > from {
+                push(
+                    Kind::Board,
+                    n,
+                    from,
+                    to,
+                    &[crop.at(Vec2::ZERO), crop.at(Vec2::new(1.0, 1.0))],
+                );
+            }
+        }
+        let on_board = |at: Us| t.boards.iter().any(|b| (b.start..b.end).contains(&at));
         for n in within(&|n| t.clicks[n].t, t.clicks.len()) {
             let c = &t.clicks[n];
-            if c.t >= take.duration - STOP_CLICK {
+            // On a whiteboard the button is the pen.
+            if c.t >= take.duration - STOP_CLICK || on_board(c.t) {
                 continue;
             }
             let at = Vec2::new(c.x, c.y);
@@ -312,6 +328,12 @@ impl Planner<'_> {
         let scale = self.scale(framed)?;
         let count = |k| part.iter().filter(|e| e.kind == k).count();
         let typed = count(Kind::Typing);
+        // Asked for on a whiteboard, the zoom stays on it.
+        let begin = part[0].at;
+        let board = self
+            .events
+            .iter()
+            .position(|e| e.kind == Kind::Board && e.run == run && e.at <= begin && begin < e.end);
         if count(Kind::Click) + count(Kind::Mark) == 0 && typed < MIN_TYPED {
             return None;
         }
@@ -331,27 +353,28 @@ impl Planner<'_> {
         };
 
         let (into, out_of) = (ease_in(scale), ease_out(scale));
-        let begin = part[0].at;
         let done = part.iter().map(|e| e.end).max()?;
         let mut limit = self.limits[run];
+        if let Some(b) = board.map(|b| &self.events[b]) {
+            limit = TimeRange::new(limit.start.max(b.at), limit.end.min(b.end));
+        }
+        let elsewhere = |i: usize| Some(i) != board && !seen(&self.events[i]);
         let wanted = begin - LEAD - into;
         // An action elsewhere, on either side, is seen whole.
-        if let Some(e) = self.events[..first]
-            .iter()
+        if let Some(i) = (0..first)
             .rev()
-            .take_while(|e| e.run == run && e.at > wanted - 30 * SEC)
-            .filter(|e| e.end + AFTER_FAR > wanted)
-            .find(|e| !seen(e))
+            .take_while(|i| self.events[*i].run == run)
+            .take_while(|i| self.events[*i].at > wanted - 30 * SEC || self.events[*i].kind == Kind::Board)
+            .find(|i| self.events[*i].end + AFTER_FAR > wanted && elsewhere(*i))
         {
-            limit.start = limit.start.max(e.end + AFTER_FAR);
+            limit.start = limit.start.max(self.events[i].end + AFTER_FAR);
         }
         let latest = (done + TAIL).max(begin + MIN_HOLD) + out_of + MIN_HOLD;
-        if let Some(e) = self.events[last + 1..]
-            .iter()
-            .take_while(|e| e.run == run && e.at < latest + BEFORE_FAR)
-            .find(|e| !seen(e))
+        if let Some(i) = (last + 1..self.events.len())
+            .take_while(|i| self.events[*i].run == run && self.events[*i].at < latest + BEFORE_FAR)
+            .find(|i| elsewhere(*i))
         {
-            limit.end = limit.end.min(e.at - BEFORE_FAR);
+            limit.end = limit.end.min(self.events[i].at - BEFORE_FAR);
         }
         // Close to a limit the zoom arrives earlier instead of staying too little.
         let start = wanted.min(limit.end - into - MIN_HOLD - out_of).max(limit.start);
@@ -376,7 +399,9 @@ impl Planner<'_> {
     /// Adds a group after the shots already placed. Between two zooms there is a real wide shot or none: they
     /// become one if everything between them fits, otherwise the one that shows less goes.
     fn place(&self, shots: &mut Vec<Shot>, (first, last): (usize, usize)) {
-        let Some(mut new) = self.shot(first, last) else {
+        // When something else follows at once, the last actions of a group may not fit: the others still deserve it.
+        let fits = |last: &usize| self.shot(first, *last);
+        let Some(mut new) = (first..=last).rev().take(32).find_map(|l| fits(&l)) else {
             return;
         };
         if super::overlaps_any(&self.theirs, new.span) {

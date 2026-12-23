@@ -419,6 +419,11 @@ fn full_spans(p: &Project, analyses: &HashMap<String, TakeAnalysis>, o: &AutoEdi
             }
         }
         found.extend(since.map(|s| TimeRange::new(s, t.duration)));
+        // A whiteboard covers the display as slides do, and is as hard to read inside a frame.
+        found.extend(tel.boards.iter().map(|b| {
+            let start = b.start.clamp(0, t.duration);
+            TimeRange::new(start, b.end.clamp(start, t.duration))
+        }));
         // Leaving the slides for a second must not make the picture shrink and grow again.
         for r in merge_ranges(found, MIN_PRESENTATION) {
             let span = Span::take(&t.id, r.start, r.end);

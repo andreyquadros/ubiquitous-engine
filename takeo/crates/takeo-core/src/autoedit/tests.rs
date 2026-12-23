@@ -176,11 +176,11 @@ fn restarts_go_and_rhetoric_stays() {
     };
     assert_eq!(
         go("pt", &[("eu quero eu quero mostrar isso", 0.1)]),
-        ("eu quero mostrar isso".into(), 1)
+        ("Eu quero mostrar isso".into(), 1)
     );
     assert_eq!(
         go("pt", &[("Aqui eu digito, aqui eu digito o nome.", 0.1)]),
-        ("aqui eu digito o nome.".into(), 1)
+        ("Aqui eu digito o nome.".into(), 1)
     );
     // three attempts of a whole sentence
     let s = "Hoje vamos exportar um vídeo.";
@@ -195,7 +195,7 @@ fn restarts_go_and_rhetoric_stays() {
             ]
         )
         .0,
-        "vamos exportar o vídeo agora"
+        "Vamos exportar o vídeo agora"
     );
     for keep in [
         "Isso é muito muito bom",
@@ -729,6 +729,39 @@ fn typing_is_framed_where_the_person_clicked() {
     assert!(p.zooms[1].span.range().contains(secs(30.0)));
 }
 #[test]
+fn a_whiteboard_opens_on_the_whole_picture() {
+    use crate::ink::{BoardSpan, BoardStyle};
+    let go = |clicks: &[f64], marks: &[f64]| {
+        let mut t = hand(clicks.iter().map(|t| click(*t, 0.3, 0.4)).collect());
+        t.marks = marks.iter().map(|t| secs(*t)).collect();
+        t.boards = vec![BoardSpan {
+            start: secs(20.0),
+            end: secs(35.0),
+            style: BoardStyle::White,
+        }];
+        let mut p = project("", vec![], 60.0);
+        auto_edit(&mut p, &with(Some(t), None), &only_zooms());
+        let spans = p.zooms.iter().map(|z| (z.span.start, z.span.end));
+        spans.collect::<Vec<_>>()
+    };
+    // The last click leaves no time to be seen, and the zoom of the others is not lost for it.
+    let z = go(&[14.0, 16.0, 19.0], &[]);
+    assert!(
+        z.len() == 1 && z[0].0 < secs(14.0) && z[0].1 <= secs(20.0),
+        "{z:?}"
+    );
+    // What is drawn is not a series of clicks, and what comes next waits for the board to go.
+    assert_eq!(go(&[24.0, 26.0], &[]), []);
+    let z = go(&[36.5, 38.5], &[]);
+    assert!(z.len() == 1 && z[0].0 >= secs(35.0), "{z:?}");
+    // Unless the person asked for it.
+    let z = go(&[], &[25.0]);
+    assert!(
+        z.len() == 1 && z[0].0 >= secs(20.0) && z[0].1 <= secs(35.0),
+        "{z:?}"
+    );
+}
+#[test]
 fn zooms_are_measured_on_the_timeline() {
     // Between the click and the next sentence there is a pause that is cut and work that is sped up: in take
     // time the zoom lasts much longer than what the viewer sees, and what the viewer sees must be readable.
@@ -1173,7 +1206,9 @@ fn a_slide_show_takes_the_whole_canvas_and_drawings_become_elements() {
     let mut p = project("", vec![], 60.0);
     auto_edit(&mut p, &a, &only_cuts());
     let full: Vec<_> = p.full_spans.iter().map(|f| (f.span.start, f.span.end)).collect();
-    assert_eq!(full, [(secs(5.0), secs(30.0)), (secs(55.0), secs(60.0))]);
+    // The whiteboard too.
+    let expected = [(5.0, 30.0), (45.0, 50.0), (55.0, 60.0)];
+    assert_eq!(full, expected.map(|(a, b)| (secs(a), secs(b))));
     assert_eq!(p.overlays.len(), 3);
     assert!(
         crate::ops::validate(&p).is_empty(),
