@@ -1608,34 +1608,74 @@ fn hunt() {
         for (n, v, rect) in [
             ("A", 1e6, Rect::new(0.0, 0.0, 1e6, 10.0)),
             ("B", 3000.0, Rect::new(0.0, 0.0, 3000.0, 10.0)),
-            ("C", 1e6, Rect::new(5.0, 5.0, 20.0, 20.0)),
         ] {
             let all = hostile(v, rect);
             let Draw::Shape(base) = all[0].clone() else {
                 unreachable!()
             };
-            let mut one = |what: &str, warm: bool, f: &dyn Fn(&mut Shape)| {
-                let mut s = base.clone();
-                f(&mut s);
-                case(&format!("{n} {what}"), warm, vec![Draw::Shape(s)]);
+            let first = Draw::Shape(base);
+            for k in 1..all.len() {
+                let what = format!("{:?}", all[k]).chars().take(9).collect::<String>();
+                case(
+                    &format!("{n} shape + {k} {what}"),
+                    true,
+                    vec![first.clone(), all[k].clone()],
+                );
+                let mut most = all.clone();
+                most.remove(k);
+                case(&format!("{n} everything but {k} {what}"), true, most);
+            }
+            let Some(Draw::Group(g)) = all.last().cloned() else {
+                unreachable!()
             };
-            let sh = |s: &mut Shape, f: &dyn Fn(&mut Shadow)| f(s.shadow.as_mut().unwrap());
-            one("whole", false, &|_| {});
-            one("whole, warm", true, &|_| {});
-            one("no shadow", false, &|s| s.shadow = None);
-            one("only shadow", false, &|s| {
-                s.stroke = None;
-                s.fill = Paint::Solid(Color::CLEAR);
-            });
-            one("rotation 0", false, &|s| s.rotation = 0.0);
-            one("rotation 30", false, &|s| s.rotation = 30.0);
-            one("radius 0", false, &|s| s.radius = 0.0);
-            one("blur 10", false, &|s| sh(s, &|x| x.blur = 10.0));
-            one("spread 10", false, &|s| sh(s, &|x| x.spread = 10.0));
-            one("offset 0", false, &|s| sh(s, &|x| x.offset = Vec2::ZERO));
-            case(&format!("{n} everything"), false, all.clone());
-            case(&format!("{n} everything, warm"), true, all.clone());
-            case(&format!("{n} all but the shape, warm"), true, all[1..].to_vec());
+            for (what, g) in [
+                (
+                    "no tilt",
+                    Group {
+                        tilt: Vec2::ZERO,
+                        ..g.clone()
+                    },
+                ),
+                (
+                    "no exposure",
+                    Group {
+                        blur: Default::default(),
+                        ..g.clone()
+                    },
+                ),
+                (
+                    "no clip",
+                    Group {
+                        clip: None,
+                        ..g.clone()
+                    },
+                ),
+                (
+                    "no offset",
+                    Group {
+                        offset: Vec2::ZERO,
+                        ..g.clone()
+                    },
+                ),
+                (
+                    "no layers",
+                    Group {
+                        layers: vec![],
+                        ..g.clone()
+                    },
+                ),
+                (
+                    "one layer",
+                    Group {
+                        layers: vec![first.clone()],
+                        ..g.clone()
+                    },
+                ),
+            ] {
+                let mut l = all[..all.len() - 1].to_vec();
+                l.push(Draw::Group(g));
+                case(&format!("{n} everything, group {what}"), true, l);
+            }
         }
         names
     };
@@ -1658,7 +1698,7 @@ fn hunt() {
                 continue;
             }
             say(&format!("CASE {name}: FROZEN"));
-            if stacks < 3 {
+            if stacks < 6 {
                 stacks += 1;
                 let cdb = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe";
                 let _ = std::process::Command::new(cdb)
