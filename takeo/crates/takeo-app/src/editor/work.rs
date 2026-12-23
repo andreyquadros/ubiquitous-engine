@@ -5,6 +5,7 @@ use super::desk::{Ask, Desk, Sel, Tab};
 use super::engine::Engine;
 use super::text::*;
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::Tokens;
 use crate::widgets::icon_button;
 use egui::{RichText, Ui};
@@ -99,7 +100,7 @@ impl Work {
         let (stop, ctx) = (cancel.clone(), ctx.clone());
         std::thread::spawn(move || {
             // Nobody listens any more when it was stopped.
-            let _ = tx.send(f(&stop).map_err(|e| format!("{e:#}")));
+            let _ = tx.send(f(&stop).map_err(|e| said(&e)));
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         });
         self.jobs.push(Job { label, cancel, rx });

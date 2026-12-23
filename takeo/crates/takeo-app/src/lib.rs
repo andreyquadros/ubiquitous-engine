@@ -17,6 +17,7 @@ pub mod onboarding;
 pub mod platform;
 pub mod prefs;
 pub mod recorder;
+pub mod said;
 pub mod secrets;
 pub mod selftest;
 pub mod settings;

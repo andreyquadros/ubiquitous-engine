@@ -2,6 +2,7 @@
 
 use crate::platform::{Picture, Platform};
 use crate::recorder::worker::MARKER;
+use crate::said::said;
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -143,7 +144,7 @@ fn read(ctx: &egui::Context, platform: &dyn Platform, tx: &Sender<News>, list: V
                     open.push((path.clone(), dir, p));
                     f
                 }
-                Err(e) => Found::Damaged(format!("{e:#}")),
+                Err(e) => Found::Damaged(said(&e)),
             }
         };
         if tx.send(News::Found(path, found)).is_err() {

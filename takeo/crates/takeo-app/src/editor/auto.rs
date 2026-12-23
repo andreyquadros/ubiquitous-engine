@@ -6,6 +6,7 @@ use super::engine::Engine;
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::{display, semibold, Tokens};
 use egui::{Align, Layout, RichText, Ui};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -94,7 +95,7 @@ impl Auto {
                 ctx.request_repaint_of(egui::ViewportId::ROOT);
             };
             let r = engine.auto_edit(&dir, &p, &req, &mut |s, k| news(News::At(s, k)), &stop);
-            news(News::End(Box::new(r.map_err(|e| format!("{e:#}")))));
+            news(News::End(Box::new(r.map_err(|e| said(&e)))));
         });
         self.state = Some(State::Running(Running {
             rx,
@@ -127,10 +128,10 @@ impl Auto {
                 d.doc.replace(o.project);
                 d.tidy();
                 d.go(0);
-                let mut warnings = o.warnings;
-                for w in &o.report.warnings {
-                    if !warnings.contains(w) {
-                        warnings.push(w.clone());
+                let mut warnings: Vec<String> = o.warnings.iter().map(said).collect();
+                for w in o.report.warnings.iter().map(said) {
+                    if !warnings.contains(&w) {
+                        warnings.push(w);
                     }
                 }
                 State::Summary {

@@ -10,6 +10,7 @@ use crate::platform::Platform;
 use crate::prefs::{self, Prefs};
 use crate::recorder::hotkeys::{Action, Hotkeys};
 use crate::recorder::{worker, Outcome, Recorder};
+use crate::said::said;
 use crate::settings::{Settings, Shortcuts};
 use crate::theme::{display, Tokens};
 use crate::voice::Voice;
@@ -354,7 +355,7 @@ impl App {
     /// Why it could not be saved.
     fn save_editor(&mut self) -> Option<String> {
         let e = self.editor.as_mut()?.save().err()?;
-        Some(tf(K::SaveFailed, &[("why", &format!("{e:#}"))]))
+        Some(tf(K::SaveFailed, &[("why", &said(&e))]))
     }
     fn edit(&mut self, ctx: &egui::Context, dir: ProjectDir, project: Project, auto: bool) {
         let path = dir.dir.clone();
@@ -369,7 +370,7 @@ impl App {
             }
             Err(e) => {
                 self.screen = Screen::Home;
-                self.failed(&path, &format!("{e:#}"));
+                self.failed(&path, &said(&e));
                 self.shell.settings.remember(path);
             }
         }
@@ -465,7 +466,7 @@ impl App {
         let (tx, rx) = channel();
         let (p, ctx) = (self.platform.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let r = f(&*p).map_err(|e| tf(K::OpenFailed, &[("name", &name), ("why", &format!("{e:#}"))]));
+            let r = f(&*p).map_err(|e| tf(K::OpenFailed, &[("name", &name), ("why", &said(&e))]));
             let _ = tx.send(r);
             ctx.request_repaint();
         });
@@ -650,7 +651,7 @@ impl App {
         self.kept = self.shell.settings.clone();
         self.changed = None;
         if let Err(e) = self.platform.save_settings(&self.kept) {
-            self.say(Tone::Bad, tf(K::SettingsFailed, &[("why", &format!("{e:#}"))]));
+            self.say(Tone::Bad, tf(K::SettingsFailed, &[("why", &said(&e))]));
         }
     }
     /// Nothing is lost by closing: a recording is finished first, an export asks, a project is saved.

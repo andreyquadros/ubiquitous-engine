@@ -7,6 +7,7 @@ use super::engine::Engine;
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::icon_button;
 use egui::{vec2, Align, Key, Layout, Modifiers, RichText, Role, Ui, WidgetInfo};
@@ -89,9 +90,7 @@ impl Assistant {
         );
         let about = p.clone();
         std::thread::spawn(move || {
-            let r = engine
-                .chat(cfg, &p, &history, at, &stop)
-                .map_err(|e| format!("{e:#}"));
+            let r = engine.chat(cfg, &p, &history, at, &stop).map_err(|e| said(&e));
             // Nobody listens when it was cancelled.
             let _ = tx.send(r);
             ctx.request_repaint_of(egui::ViewportId::ROOT);
@@ -124,7 +123,12 @@ impl Assistant {
                 line.failed = true;
             }
             Ok(reply) => {
-                line.msg.text = reply.text;
+                // The only part of the answer that is ours: the note that it was cut off.
+                let (own, note) = match reply.text.rfind("\n\n(") {
+                    Some(i) => reply.text.split_at(i),
+                    None => (reply.text.as_str(), ""),
+                };
+                line.msg.text = format!("{own}{}", said(note));
                 if !reply.ops.is_empty() {
                     if d.doc.edit(&reply.ops, None) {
                         line.did = reply.ops.iter().map(describe).collect();

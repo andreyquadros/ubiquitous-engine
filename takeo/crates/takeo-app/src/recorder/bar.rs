@@ -652,7 +652,7 @@ fn live(ui: &mut Ui, sh: &Shared) {
     }
     if let Some(w) = status.warnings.last() {
         if round_icon(ui, ic::WARNING_CIRCLE, w).clicked() {
-            sh.notice(Tone::Warn, w.clone());
+            sh.notice(Tone::Warn, crate::said::said(w));
         }
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

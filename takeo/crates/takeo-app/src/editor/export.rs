@@ -8,6 +8,7 @@ use super::files::{file_name, Dialogs};
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::{display, mono, semibold, Tokens};
 use egui::{
     vec2, Align, Align2, FontId, Layout, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
@@ -198,11 +199,7 @@ impl Exporter {
             ctx.clone(),
         );
         std::thread::spawn(move || {
-            let _ = tx.send(
-                engine
-                    .export(&dir, Arc::new(p), &s, &file)
-                    .map_err(|e| format!("{e:#}")),
-            );
+            let _ = tx.send(engine.export(&dir, Arc::new(p), &s, &file).map_err(|e| said(&e)));
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         });
         self.state = State::Running(Running {
@@ -260,7 +257,7 @@ impl Exporter {
             Ok(file) => State::Done {
                 file,
                 took,
-                warnings: p.warnings,
+                warnings: p.warnings.iter().map(said).collect(),
             },
             Err(e) => State::Failed(e),
         };
@@ -321,7 +318,7 @@ impl Exporter {
                                 .clicked()
                             {
                                 if let Err(e) = (dialogs.reveal)(file) {
-                                    d.complain(e.to_string());
+                                    d.complain(said(&e));
                                 }
                             }
                             if ui.button(format!("{}  {}", ic::COPY, t(K::CopyTexts))).clicked() {

@@ -57,7 +57,7 @@ fn main() {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title("Takeo")
-            .set_description(takeo_app::app::cannot_start(&e.to_string()))
+            .set_description(takeo_app::app::cannot_start(&takeo_app::said::said(&e)))
             .show();
         std::process::exit(1);
     }

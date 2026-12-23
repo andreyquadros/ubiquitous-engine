@@ -24,6 +24,7 @@ mod work;
 
 use crate::app::{Go, Shell};
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::icon_button;
 use desk::{Ask, Desk, Sel, Side, Tab, Toast};
@@ -189,7 +190,7 @@ impl Editor {
         self.desk.playing = now.playing;
         for w in self.preview.warnings() {
             if !self.warned.contains(&w) {
-                self.desk.complain(w.clone());
+                self.desk.complain(said(&w));
                 self.warned.push(w);
             }
         }
@@ -466,7 +467,7 @@ impl Editor {
                 if ui.add(b).on_hover_text(e).clicked() {
                     // Tries again now, and the toast says why if it fails.
                     if let Err(e) = self.desk.doc.save() {
-                        self.desk.complain(e.to_string());
+                        self.desk.complain(said(&e));
                     }
                 }
             }
@@ -638,7 +639,7 @@ impl Editor {
         if hit(cmd, Key::S) {
             match d.doc.save() {
                 Ok(()) => d.say(t(K::Saved), false),
-                Err(e) => d.complain(e.to_string()),
+                Err(e) => d.complain(said(&e)),
             }
         }
         if typing || d.drawing {

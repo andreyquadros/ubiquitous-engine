@@ -4,6 +4,7 @@
 use super::engine::Engine;
 use super::text::*;
 use crate::i18n::{lang, Lang};
+use crate::said::said;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -101,7 +102,7 @@ impl Doc {
                 true
             }
             Err(e) => {
-                self.error = Some(e.to_string());
+                self.error = Some(said(&e));
                 false
             }
         }
@@ -219,7 +220,7 @@ impl Doc {
         );
         self.saving = Some((p.clone(), rx));
         std::thread::spawn(move || {
-            let _ = tx.send(engine.save(&dir, &p).map_err(|e| format!("{e:#}")));
+            let _ = tx.send(engine.save(&dir, &p).map_err(|e| said(&e)));
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         });
     }
@@ -246,7 +247,7 @@ impl Doc {
             return Ok(());
         }
         let p = self.p().clone();
-        let r = self.engine.save(&self.dir, &p).map_err(|e| format!("{e:#}"));
+        let r = self.engine.save(&self.dir, &p).map_err(|e| said(&e));
         self.finish(p, r);
         match &self.failed {
             Some((e, _)) => Err(anyhow::anyhow!("{e}")),

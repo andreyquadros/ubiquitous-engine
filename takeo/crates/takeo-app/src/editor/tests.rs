@@ -1103,6 +1103,22 @@ fn the_text_is_only_laid_out_again_when_words_or_cuts_change() {
 }
 
 #[test]
+fn what_the_engine_says_is_in_the_language_of_the_interface() {
+    for (lang, why) in [
+        (Lang::PtBr, "intervalo fora do vídeo"),
+        (Lang::En, "range outside the video"),
+    ] {
+        let mut r = rig_with(lang, (1440.0, 900.0), 1.0, demo(), Fake::default(), false);
+        r.d().doc.op(EditOp::CutRange {
+            start: 900 * SEC,
+            end: 901 * SEC,
+        });
+        r.settle();
+        r.h.get_by_label_contains(why);
+    }
+}
+
+#[test]
 fn what_changes_is_saved_by_itself_and_a_failure_is_shown() {
     let mut r = rig();
     r.d().doc.op(EditOp::Rename { name: "Novo".into() });
