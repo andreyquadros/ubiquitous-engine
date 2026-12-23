@@ -30,23 +30,56 @@ pub struct SessionClock(Mutex<ClockState>);
 struct ClockState {
     t0: Option<i64>,
     pauses: Vec<(i64, Option<i64>)>,
+    sleep: Option<Sleep>,
+}
+/// The host clock now, and how much of its time the computer spent asleep, in nanoseconds.
+type Awake = Box<dyn Fn() -> (i64, i64) + Send>;
+struct Sleep {
+    read: Awake,
+    last: (i64, i64),
+}
+impl ClockState {
+    /// Time asleep since the last look becomes a pause. The capture looks many times a second, so it begins where
+    /// the last look was.
+    fn wake(&mut self) {
+        let Some(s) = &mut self.sleep else { return };
+        let now = (s.read)();
+        let (from, before) = std::mem::replace(&mut s.last, now);
+        let asleep = now.1 - before;
+        let open = self.pauses.last().is_some_and(|p| p.1.is_none());
+        // The two clocks of the system tick apart: less than this is only their difference.
+        if asleep > 1_000_000_000 && self.t0.is_some() && !open {
+            self.pauses.push((from, Some((from + asleep).min(now.0))));
+        }
+    }
 }
 impl SessionClock {
+    /// For a host clock that goes on while the computer sleeps, when nothing is recorded. The one of macOS stops.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub fn watch_sleep(&self, read: Awake) {
+        let last = read();
+        self.0.lock().sleep = Some(Sleep { read, last });
+    }
     /// Called with the first screen frame; later calls are ignored.
     pub fn anchor(&self, host_ns: i64) {
-        self.0.lock().t0.get_or_insert(host_ns);
+        let mut s = self.0.lock();
+        s.wake();
+        s.t0.get_or_insert(host_ns);
     }
     pub fn anchored(&self) -> bool {
         self.0.lock().t0.is_some()
     }
     pub fn pause(&self, host_ns: i64) {
         let mut s = self.0.lock();
+        s.wake();
         if s.pauses.last().is_none_or(|p| p.1.is_some()) {
             s.pauses.push((host_ns, None));
         }
     }
     pub fn resume(&self, host_ns: i64) {
-        if let Some((a, b @ None)) = self.0.lock().pauses.last_mut() {
+        let mut s = self.0.lock();
+        s.wake();
+        if let Some((a, b @ None)) = s.pauses.last_mut() {
             *b = Some(host_ns.max(*a));
         }
     }
@@ -57,7 +90,8 @@ impl SessionClock {
     /// capture time, so what is delivered late around a pause still lands right, and the result strictly
     /// increases: the system encoders die on a timestamp that does not.
     pub fn map(&self, host_ns: i64) -> Option<i64> {
-        let s = self.0.lock();
+        let mut s = self.0.lock();
+        s.wake();
         let mut t = host_ns.checked_sub(s.t0?)?;
         for &(a, b) in &s.pauses {
             if host_ns < a {
@@ -72,7 +106,8 @@ impl SessionClock {
     }
     /// Like `map` but total: 0 before the start, frozen inside a pause.
     pub fn position(&self, host_ns: i64) -> i64 {
-        let s = self.0.lock();
+        let mut s = self.0.lock();
+        s.wake();
         let Some(t0) = s.t0 else { return 0 };
         let mut t = host_ns - t0;
         for &(a, b) in &s.pauses {
@@ -883,6 +918,34 @@ mod tests {
     use takeo_core::geom::Color;
     use takeo_core::ink::BoardStyle;
     const S: i64 = 1_000_000_000;
+
+    #[test]
+    fn the_time_asleep_is_not_in_the_take() {
+        let c = SessionClock::default();
+        let host = Arc::new(Mutex::new((100 * S, 40 * S)));
+        let h = host.clone();
+        c.watch_sleep(Box::new(move || *h.lock()));
+        let at = |now: i64, asleep: i64| *host.lock() = (now, asleep);
+        // Before the first picture it does not matter.
+        at(200 * S, 130 * S);
+        c.anchor(200 * S);
+        at(210 * S, 130 * S + S / 100);
+        assert_eq!(c.position(210 * S), 10 * S);
+        // An hour with the lid closed.
+        at(3811 * S, 3730 * S);
+        assert_eq!(c.map(209 * S), Some(9 * S), "captured before, delivered after");
+        assert_eq!(c.map(1000 * S), None);
+        let gone = 3600 * S - S / 100;
+        assert_eq!(c.position(3811 * S), 11 * S + S / 100);
+        assert_eq!(c.map(3812 * S), Some(3612 * S - gone));
+        // During a pause the time was already out.
+        c.pause(3812 * S);
+        at(9000 * S, 8000 * S);
+        c.resume(9000 * S);
+        at(9001 * S, 8000 * S);
+        assert_eq!(c.map(9001 * S), Some(3613 * S - gone));
+        assert!(!c.paused());
+    }
 
     #[test]
     fn a_pause_is_cut_out_of_the_clock() {
