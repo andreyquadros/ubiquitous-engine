@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use takeo_ai::{AiConfig, AssistantReply, ChatMessage};
+use takeo_core::model::Project;
 
 struct Line {
     msg: ChatMessage,
@@ -25,6 +26,8 @@ struct Line {
 }
 struct Asking {
     rx: Receiver<Result<AssistantReply, String>>,
+    /// The project it is thinking about: the times and positions of its edits only make sense there.
+    about: Arc<Project>,
     cancel: Arc<AtomicBool>,
 }
 #[derive(Default)]
@@ -73,10 +76,11 @@ impl Assistant {
             .map(|l| l.msg.clone())
             .collect();
         let (tx, rx) = channel();
+        let about = d.doc.p().clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let (engine, p, at, stop, ctx) = (
             engine.clone(),
-            d.doc.p().clone(),
+            about.clone(),
             d.playhead,
             cancel.clone(),
             ctx.clone(),
@@ -89,7 +93,7 @@ impl Assistant {
             let _ = tx.send(r);
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         });
-        self.asking = Some(Asking { rx, cancel });
+        self.asking = Some(Asking { rx, about, cancel });
     }
 
     pub fn poll(&mut self, d: &mut Desk) {
@@ -99,6 +103,7 @@ impl Assistant {
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
             Err(_) => Err(t(K::AskStopped).into()),
         };
+        let changed = *a.about != **d.doc.p();
         self.asking = None;
         self.to_end = true;
         let mut line = Line {
@@ -111,6 +116,10 @@ impl Assistant {
             failed: false,
         };
         match r {
+            Ok(reply) if changed && !reply.ops.is_empty() => {
+                line.msg.text = t(K::ReplyTooLate).into();
+                line.failed = true;
+            }
             Ok(reply) => {
                 line.msg.text = reply.text;
                 if !reply.ops.is_empty() {
@@ -119,7 +128,6 @@ impl Assistant {
                         line.rev = Some(d.doc.rev());
                         d.tidy();
                     } else {
-                        // The document changed while it was thinking.
                         let why = d.doc.error.take().unwrap_or_default();
                         line.msg.text = tf(K::ReplyNotApplied, &[("why", &why)]);
                         line.failed = true;
