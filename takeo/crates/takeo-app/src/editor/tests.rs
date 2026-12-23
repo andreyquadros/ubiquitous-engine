@@ -35,6 +35,8 @@ struct Fake {
     think: AtomicBool,
     copy: AtomicBool,
     begin: AtomicBool,
+    /// The recording that each automatic edit was limited to.
+    only: Mutex<Vec<Option<String>>>,
     fail_save: AtomicBool,
     no_preview: bool,
     reply: Mutex<AssistantReply>,
@@ -265,10 +267,11 @@ impl Engine for Fake {
         &self,
         _: &ProjectDir,
         p: &Project,
-        _: &AutoRequest,
+        req: &AutoRequest,
         progress: &mut dyn FnMut(Stage, f32),
         cancel: &AtomicBool,
     ) -> Result<AutoOutcome> {
+        self.only.lock().push(req.only.clone());
         progress(Stage::Analyzing, 1.0);
         progress(Stage::Editing, 0.62);
         while self.hold.load(Relaxed) && !cancel.load(Relaxed) {
@@ -1332,6 +1335,31 @@ fn the_settings_open_where_the_editor_says_something_is_missing() {
     p.h.state_mut().editor.as_mut().unwrap().desk.ask = Some(Ask::OpenAiSettings);
     p.h.run_steps(4);
     assert_eq!(p.h.state().prefs.tab, crate::prefs::Tab::Ai);
+}
+
+#[test]
+fn only_the_recording_that_was_added_is_edited() {
+    let mut p = program(Fake::default());
+    let first = Project {
+        takes: vec![demo().takes[0].clone()],
+        clips: vec![Clip::take(&demo().takes[0].id, 0, SEC)],
+        ..Default::default()
+    };
+    let mut more = demo();
+    more.takes.push(Take {
+        id: "added".into(),
+        duration: 9 * SEC,
+        ..demo().takes[0].clone()
+    });
+    more.clips.push(Clip::take("added", 0, 9 * SEC));
+    for project in [first, more] {
+        let (ctx, dir, fake) = (p.h.ctx.clone(), p.dir(), p.fake.clone());
+        let app = p.h.state_mut();
+        let auto = Some(AutoRequest::default());
+        app.editor = Some(Editor::open_with(&ctx, &app.shell.gpu, fake, dir, project, auto));
+        until(&mut p.h, "edited", |a| !a.editor.as_ref().unwrap().auto.running());
+    }
+    assert_eq!(*p.fake.only.lock(), [None, Some("added".into())]);
 }
 
 /// The same editor over the real engine and the real compositor, with files on the disk.

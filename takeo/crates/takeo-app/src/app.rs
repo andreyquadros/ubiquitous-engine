@@ -89,6 +89,7 @@ impl Shell {
             lang: s.speech.lang.clone(),
             ai: self.ai().map(|c| (c, Default::default())),
             models_dir: Settings::models_dir(),
+            only: None,
         }
     }
 }

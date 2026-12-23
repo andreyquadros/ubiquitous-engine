@@ -131,7 +131,13 @@ impl Editor {
             screen_before: None,
             side_free: true,
         };
-        if let Some(r) = auto {
+        if let Some(mut r) = auto {
+            // Added to a video that already has its edit, which nobody asked to redo.
+            let p = e.desk.doc.p();
+            r.only = p.takes.last().filter(|_| p.clips.len() > 1).map(|t| t.id.clone());
+            if r.only.is_some() {
+                r.ai = None;
+            }
             e.auto.start(ctx, &mut e.desk, &e.engine, r);
         }
         e
