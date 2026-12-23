@@ -741,7 +741,7 @@ impl Editor {
     pub fn save(&mut self) -> anyhow::Result<()> {
         self.desk.doc.save()
     }
-    /// Something that would be lost by closing now (an export running), ready to show.
+    /// What would be lost by leaving now, ready to show.
     pub fn busy(&self) -> Option<String> {
         if self.exporter.progress().is_some() {
             return Some(t(K::BusyExport).into());
@@ -749,6 +749,19 @@ impl Editor {
         if self.auto.running() {
             return Some(t(K::BusyAuto).into());
         }
-        None
+        if let Some(what) = self.work.busy() {
+            return Some(tf(K::BusyWork, &[("what", &what)]));
+        }
+        self.assistant.busy().then(|| t(K::BusyAssistant).into())
+    }
+    /// Gives up everything that is running: nothing changes the project after this, except the person.
+    pub fn stop(&mut self) {
+        self.exporter.stop();
+        if self.auto.running() {
+            self.auto = Default::default();
+        }
+        self.work = Default::default();
+        self.assistant.cancel();
+        self.picking = None;
     }
 }

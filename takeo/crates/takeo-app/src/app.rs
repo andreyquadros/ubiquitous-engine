@@ -39,6 +39,9 @@ crate::messages! {
     CannotStart: "O Takeo não conseguiu usar a placa de vídeo. Atualize o driver de vídeo e tente de novo.\n\n{why}", "Takeo could not use the graphics card. Update the graphics driver and try again.\n\n{why}";
     Dismiss: "Dispensar", "Dismiss";
     CloseTitle: "Fechar mesmo assim?", "Close anyway?";
+    StopTitle: "Parar o que está em andamento?", "Stop what is running?";
+    StopLeave: "Parar e continuar", "Stop and go on";
+    StopLoses: "Se você sair agora, isso para e o resultado se perde.", "If you leave now it stops, and its result is lost.";
     CloseStay: "Continuar aqui", "Stay here";
     CloseLeave: "Fechar", "Close";
 }
@@ -135,6 +138,19 @@ enum Choosing {
     Logo,
 }
 
+/// What a person asked for that takes the open project away.
+#[derive(Clone)]
+pub(crate) enum Next {
+    Close,
+    Home,
+    Open(Vec<PathBuf>),
+}
+/// Asked before doing it, because something would be lost.
+pub(crate) struct Question {
+    pub(crate) what: String,
+    pub(crate) then: Next,
+}
+
 pub struct App {
     pub shell: Shell,
     pub editor: Option<Editor>,
@@ -161,8 +177,7 @@ pub struct App {
     /// The settings as they are in the file, and since when they are different.
     kept: Settings,
     changed: Option<Instant>,
-    /// Asked to close with something running: what.
-    pub(crate) closing: Option<String>,
+    pub(crate) closing: Option<Question>,
     leaving: bool,
 }
 
@@ -249,7 +264,7 @@ impl App {
     pub fn go(&mut self, ctx: &egui::Context, go: Go) {
         match go {
             Go::Home => {
-                if self.save_editor() {
+                if self.may_leave(Next::Home) {
                     self.editor = None;
                     self.screen = Screen::Home;
                     self.library.refresh(&self.shell.settings.recent);
@@ -278,6 +293,32 @@ impl App {
             }
             Go::Open(path) => self.open(ctx, vec![path]),
             Go::Edit { dir, project, auto } => self.edit(ctx, dir, *project, auto),
+        }
+    }
+    /// Saves the project before it is left. False when that has to wait for an answer or it could not be saved: it
+    /// stays open.
+    fn may_leave(&mut self, then: Next) -> bool {
+        self.closing = self
+            .editor
+            .as_ref()
+            .and_then(Editor::busy)
+            .map(|what| Question { what, then });
+        self.closing.is_none() && self.save_editor()
+    }
+    /// The person accepted what would be lost.
+    fn leave(&mut self, ctx: &egui::Context, q: Question) {
+        if let Some(e) = &mut self.editor {
+            e.stop();
+        }
+        match q.then {
+            Next::Close => {
+                if self.may_leave(Next::Close) {
+                    self.leaving = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+            Next::Home => self.go(ctx, Go::Home),
+            Next::Open(files) => self.open(ctx, files),
         }
     }
     /// False when it could not be saved: the project stays open.
@@ -316,7 +357,7 @@ impl App {
 
     /// Projects open; videos become a new project.
     fn open(&mut self, ctx: &egui::Context, files: Vec<PathBuf>) {
-        if self.work.is_some() || self.recorder.is_some() || !self.save_editor() {
+        if self.work.is_some() || self.recorder.is_some() || !self.may_leave(Next::Open(files.clone())) {
             return;
         }
         let is_video = |p: &PathBuf| {
@@ -598,8 +639,7 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             return;
         }
-        self.closing = self.editor.as_ref().and_then(Editor::busy);
-        if self.closing.is_some() || !self.save_editor() {
+        if !self.may_leave(Next::Close) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
     }
@@ -631,30 +671,32 @@ impl App {
                     });
                 });
         }
-        if let Some(what) = self.closing.clone() {
-            let mut stay = false;
+        if let Some(q) = self.closing.take() {
+            let (mut stay, mut leave) = (false, false);
+            let closes = matches!(q.then, Next::Close);
+            let (title, yes) = if closes {
+                (K::CloseTitle, K::CloseLeave)
+            } else {
+                (K::StopTitle, K::StopLeave)
+            };
             let m = egui::Modal::new(egui::Id::unique("closing"))
                 .frame(dialog())
                 .show(ctx, |ui| {
                     ui.set_width(360.0);
-                    ui.label(
-                        RichText::new(t(K::CloseTitle))
-                            .font(display(18.0))
-                            .color(Tokens::TEXT),
-                    );
+                    ui.label(RichText::new(t(title)).font(display(18.0)).color(Tokens::TEXT));
                     ui.add_space(2.0);
-                    ui.label(RichText::new(what).size(13.5).color(Tokens::TEXT2));
+                    ui.label(RichText::new(&q.what).size(13.5).color(Tokens::TEXT2));
+                    ui.label(RichText::new(t(K::StopLoses)).size(13.5).color(Tokens::TEXT2));
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
                         stay = button(ui, Kind::Secondary, "", t(K::CloseStay)).clicked();
-                        if button(ui, Kind::Danger, "", t(K::CloseLeave)).clicked() && self.save_editor() {
-                            self.leaving = true;
-                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                        }
+                        leave = button(ui, Kind::Danger, "", t(yes)).clicked();
                     });
                 });
-            if stay || m.should_close() || self.leaving {
-                self.closing = None;
+            if leave {
+                self.leave(ctx, q);
+            } else if !stay && !m.should_close() {
+                self.closing = Some(q);
             }
         }
         self.show_notice(ctx);

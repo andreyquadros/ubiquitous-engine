@@ -174,6 +174,14 @@ impl Exporter {
             _ => None,
         }
     }
+    /// Dropping the job cancels it.
+    pub fn stop(&mut self) {
+        self.saving = None;
+        if matches!(self.state, State::Running(_)) {
+            self.state = State::Options;
+            self.shown = false;
+        }
+    }
     pub fn start(&mut self, ctx: &egui::Context, d: &mut Desk, engine: &Arc<dyn Engine>, file: PathBuf) {
         let p = shaped(d.p(), self.preset, &self.settings);
         // The next export of this project starts from the same choices.

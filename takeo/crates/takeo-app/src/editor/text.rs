@@ -28,6 +28,8 @@ crate::messages! {
     UnknownFile: "Este tipo de arquivo não pode ser usado: {name}", "This kind of file cannot be used: {name}";
     BusyExport: "Um vídeo está sendo exportado.", "A video is being exported.";
     BusyAuto: "A edição automática ainda não terminou.", "The automatic edit has not finished yet.";
+    BusyAssistant: "O assistente ainda está pensando.", "The assistant is still thinking.";
+    BusyWork: "Ainda em andamento: {what}.", "Still running: {what}.";
 
     // --- preview
     Preview: "Prévia do vídeo", "Video preview";

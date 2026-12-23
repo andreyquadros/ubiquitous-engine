@@ -44,7 +44,10 @@ impl Drop for Assistant {
 }
 
 impl Assistant {
-    fn cancel(&mut self) {
+    pub fn busy(&self) -> bool {
+        self.asking.is_some()
+    }
+    pub fn cancel(&mut self) {
         if let Some(a) = self.asking.take() {
             a.cancel.store(true, Relaxed);
         }

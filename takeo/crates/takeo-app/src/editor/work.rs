@@ -105,6 +105,10 @@ impl Work {
         self.jobs.push(Job { label, cancel, rx });
     }
 
+    pub fn busy(&self) -> Option<&str> {
+        self.jobs.last().map(|j| j.label.as_str())
+    }
+
     pub fn import(
         &mut self,
         ctx: &egui::Context,

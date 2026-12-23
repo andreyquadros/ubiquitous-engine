@@ -4,8 +4,9 @@
 use super::desk::*;
 use super::engine::{Engine, Export, Playback, Result};
 use super::*;
-use crate::app::Shell;
-use crate::i18n::{self, Lang};
+use crate::app::{App, Screen, Shell};
+use crate::fake::{speak, until};
+use crate::i18n::Lang;
 use crate::settings::Settings;
 use egui::{pos2, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -22,9 +23,6 @@ use takeo_core::scene::{Frame as Shot, SceneContext};
 use takeo_core::telemetry::Telemetry;
 use takeo_core::time::TimeRange;
 use takeo_engine::{AutoOutcome, ExportProgress, Stage};
-
-/// The language is global, and so is the graphics card.
-static ONE: Mutex<()> = Mutex::new(());
 
 // ------------------------------------------------------------------------------------------ stand-in
 
@@ -388,8 +386,7 @@ fn rig_on(
     fake: Arc<Fake>,
     ai: bool,
 ) -> Rig {
-    let one = ONE.lock();
-    i18n::set(lang);
+    let one = speak(lang);
     let auto_runs = auto.is_some();
     let h = Harness::builder()
         .with_size(vec2(size.0, size.1))
@@ -409,16 +406,7 @@ fn rig_on(
                 shell.keys.insert(shell.settings.ai.provider, "k".into());
             }
             let mut e = Editor::open_with(&cc.egui_ctx, &shell.gpu, engine, dir, p, auto);
-            fn none(rx: Option<PathBuf>) -> Receiver<Option<PathBuf>> {
-                let (tx, r) = std::sync::mpsc::channel();
-                tx.send(rx).unwrap();
-                r
-            }
-            e.dialogs = Dialogs {
-                open: |_, _, _, ext| none(Some(format!("/x/file.{}", ext[0]).into())),
-                save: |_, _, _, name, ext| none(Some(format!("/x/{name}.{ext}").into())),
-                reveal: |_| Ok(()),
-            };
+            e.dialogs = answers();
             Bench { e, shell, went: None }
         });
     let mut r = Rig {
@@ -430,6 +418,19 @@ fn rig_on(
     };
     r.settle();
     r
+}
+/// Windows of the system where a file was chosen at once.
+fn answers() -> Dialogs {
+    fn chosen(file: String) -> Receiver<Option<PathBuf>> {
+        let (tx, r) = std::sync::mpsc::channel();
+        tx.send(Some(file.into())).unwrap();
+        r
+    }
+    Dialogs {
+        open: |_, _, _, ext| chosen(format!("/x/file.{}", ext[0])),
+        save: |_, _, _, name, ext| chosen(format!("/x/{name}.{ext}")),
+        reveal: |_| Ok(()),
+    }
 }
 fn rig() -> Rig {
     rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), Fake::default(), false)
@@ -1116,6 +1117,130 @@ fn what_is_dropped_lands_where_it_belongs() {
     r.h.state_mut().e.import(vec!["/x/planilha.xlsx".into()]);
     r.settle();
     r.h.get_by_label_contains("planilha.xlsx");
+}
+
+// ------------------------------------------------------------------------------ the editor in the program
+
+/// The whole program with a project open in it.
+struct Program {
+    h: Harness<'static, App>,
+    fake: Arc<Fake>,
+    home: tempfile::TempDir,
+    _one: MutexGuard<'static, ()>,
+}
+fn program(fake: Fake) -> Program {
+    let one = speak(Lang::PtBr);
+    let home = tempfile::tempdir().unwrap();
+    let fake = Arc::new(fake);
+    let settings = Settings {
+        lang: Some(Lang::PtBr),
+        onboarded: true,
+        projects: home.path().into(),
+        ..Default::default()
+    };
+    let (engine, dir) = (
+        fake.clone(),
+        ProjectDir {
+            dir: home.path().join("A.takeo"),
+        },
+    );
+    std::fs::create_dir(&dir.dir).unwrap();
+    std::fs::write(dir.dir.join("project.json"), serde_json::to_vec(&demo()).unwrap()).unwrap();
+    let mut h = Harness::builder()
+        .with_size(vec2(1440.0, 900.0))
+        .wgpu()
+        .build_eframe(move |cc| {
+            let system = Arc::new(crate::fake::Fake::default());
+            let mut app = App::with(cc, system, settings).unwrap();
+            let mut e = Editor::open_with(&cc.egui_ctx, &app.shell.gpu, engine, dir, demo(), None);
+            e.dialogs = answers();
+            app.editor = Some(e);
+            app.screen = Screen::Editor;
+            app
+        });
+    h.run_steps(4);
+    Program {
+        h,
+        fake,
+        home,
+        _one: one,
+    }
+}
+impl Program {
+    fn press(&mut self, label: &str) {
+        self.h.get_by_label(label).click();
+        self.h.run_steps(4);
+    }
+    fn shot(&mut self, name: &str) {
+        crate::fake::look(&mut self.h, name);
+    }
+    fn import_slowly(&mut self) {
+        self.fake.copy.store(true, Relaxed);
+        self.h
+            .state_mut()
+            .editor
+            .as_mut()
+            .unwrap()
+            .import(vec!["/x/parte2.mp4".into()]);
+        self.h.run_steps(4);
+    }
+    fn close_window(&mut self) {
+        let root = egui::ViewportId::ROOT;
+        let input = self.h.input_mut();
+        let events = &mut input.viewports.get_mut(&root).unwrap().events;
+        events.push(egui::ViewportEvent::Close);
+        self.h.run_steps(4);
+    }
+    fn takes(&self) -> usize {
+        self.h.state().editor.as_ref().unwrap().desk.p().takes.len()
+    }
+}
+
+#[test]
+fn leaving_a_project_asks_about_what_is_running() {
+    // Back to the projects during an export: it used to vanish without a word.
+    let mut p = program(Fake::default());
+    p.fake.hold.store(true, Relaxed);
+    p.h.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    p.h.run_steps(3);
+    let label = format!("{}  {}", ic::EXPORT, t(K::Export));
+    p.h.get_all_by_label(&label).last().unwrap().click();
+    until(&mut p.h, "exporting", |a| {
+        a.editor.as_ref().unwrap().busy().is_some()
+    });
+    // The dialog changes size and finds its place again.
+    p.h.run_steps(4);
+    p.press(t(K::KeepEditing));
+    p.press(t(K::Projects));
+    assert!(p.h.state().editor.is_some(), "the export was thrown away");
+    p.shot("leaving");
+    p.h.get_by_label(t(K::BusyExport));
+    p.press("Continuar aqui");
+    assert!(p.h.state().editor.as_ref().unwrap().busy().is_some());
+    p.press(t(K::Projects));
+    p.press("Parar e continuar");
+    assert!(p.h.state().editor.is_none());
+    assert_eq!(p.h.state().screen, Screen::Home);
+    drop(p);
+
+    // Another project from the system, and closing, while a video is copied in.
+    let mut p = program(Fake::default());
+    p.import_slowly();
+    let other = p.home.path().join("B.takeo");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("project.json"), r#"{"name":"B"}"#).unwrap();
+    p.h.state().inbox().send(vec![other]).unwrap();
+    p.h.run_steps(4);
+    p.h.get_by_label_contains("parte2.mp4.");
+    p.press("Continuar aqui");
+    p.close_window();
+    p.h.get_by_label("Fechar mesmo assim?");
+    p.press("Continuar aqui");
+    p.fake.copy.store(false, Relaxed);
+    until(&mut p.h, "copied", |a| {
+        a.editor.as_ref().unwrap().busy().is_none()
+    });
+    assert_eq!(p.takes(), demo().takes.len() + 1);
 }
 
 /// The same editor over the real engine and the real compositor, with files on the disk.

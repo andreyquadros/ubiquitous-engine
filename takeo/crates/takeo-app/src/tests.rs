@@ -1,6 +1,6 @@
 //! The shell seen from outside: every screen in both languages, and the paths a person takes between them.
 
-use crate::app::{App, Notice, Screen, Work};
+use crate::app::{App, Next, Notice, Question, Screen, Work};
 use crate::fake::{look, speak, until, Fake};
 use crate::i18n::Lang;
 use crate::onboarding::Page;
@@ -209,7 +209,10 @@ fn messages_and_questions() {
         } else {
             "O vídeo ainda está sendo exportado."
         };
-        h.state_mut().closing = Some(what.into());
+        h.state_mut().closing = Some(Question {
+            what: what.into(),
+            then: Next::Close,
+        });
         h.run_steps(8);
         look(&mut h, &format!("close-{name}"));
         h.key_press(Key::Escape);
