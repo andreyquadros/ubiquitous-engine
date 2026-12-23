@@ -435,6 +435,20 @@ fn a_dropped_video_becomes_a_project() {
 }
 
 #[test]
+fn starting_it_again_brings_the_window_back_even_minimised() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = app(Arc::default(), settings(Lang::PtBr), vec2(960.0, 600.0), 1.0);
+    h.run_steps(2);
+    h.state().inbox().send(vec![]).unwrap();
+    h.step();
+    let said = &h.output().viewport_output[&egui::ViewportId::ROOT].commands;
+    use egui::ViewportCommand::{Focus, Minimized};
+    let restored = said.iter().position(|c| *c == Minimized(false));
+    let focused = said.iter().position(|c| *c == Focus);
+    assert!(restored.is_some() && restored < focused, "{said:?}");
+}
+
+#[test]
 fn a_project_that_does_not_open_says_why_and_stays_in_the_list() {
     let _turn = speak(Lang::PtBr);
     let t = tempfile::tempdir().unwrap();

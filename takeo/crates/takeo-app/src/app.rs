@@ -467,7 +467,10 @@ impl App {
 
     fn channels(&mut self, ctx: &egui::Context) {
         while let Ok(files) = self.inbox.1.try_recv() {
-            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+            // The recorder hides the window on purpose.
+            if self.recorder.is_none() {
+                to_front(ctx);
+            }
             if !files.is_empty() {
                 self.open(ctx, files);
             }
@@ -581,7 +584,7 @@ impl App {
         };
         self.recorder = None;
         ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+        to_front(ctx);
         ctx.request_repaint_of(ViewportId::ROOT);
         match end {
             Outcome::Closed => {}
@@ -750,6 +753,12 @@ impl App {
             self.reveal(&f);
         }
     }
+}
+
+/// The systems refuse to focus a window that is minimised.
+fn to_front(ctx: &egui::Context) {
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
 }
 
 impl eframe::App for App {
