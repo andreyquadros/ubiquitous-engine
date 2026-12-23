@@ -987,6 +987,28 @@ fn an_answer_about_another_version_of_the_video_changes_nothing() {
 }
 
 #[test]
+fn a_cancelled_request_is_not_sent_with_the_next_one() {
+    let fake = Fake::default();
+    fake.hold.store(true, Relaxed);
+    let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), fake, true);
+    r.click(t(K::AssistantTab));
+    r.click(t(K::Idea1));
+    r.click(t(K::Cancel));
+    r.h.get_by_label(t(K::AskCancelled));
+    r.fake.hold.store(false, Relaxed);
+    r.click(t(K::AssistantField));
+    r.h.get_by_label(t(K::AssistantField))
+        .type_text("Deixe as legendas maiores");
+    r.settle();
+    r.click(t(K::Send));
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    let asked = r.fake.asked.lock();
+    let last: Vec<&str> = asked.last().unwrap().iter().map(|m| m.text.as_str()).collect();
+    assert_eq!((asked.len(), last), (2, vec!["Deixe as legendas maiores"]));
+}
+
+#[test]
 fn what_changes_is_saved_by_itself_and_a_failure_is_shown() {
     let mut r = rig();
     r.d().doc.op(EditOp::Rename { name: "Novo".into() });

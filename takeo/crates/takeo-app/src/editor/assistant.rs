@@ -23,6 +23,8 @@ struct Line {
     /// Version of the document right after: while it is still the current one, a click undoes everything.
     rev: Option<u64>,
     failed: bool,
+    /// The person gave up on it: it must not be asked again together with the next message.
+    cancelled: bool,
 }
 struct Asking {
     rx: Receiver<Result<AssistantReply, String>>,
@@ -47,6 +49,10 @@ impl Assistant {
     fn cancel(&mut self) {
         if let Some(a) = self.asking.take() {
             a.cancel.store(true, Relaxed);
+            // While it thinks, the last line is the question.
+            if let Some(l) = self.lines.last_mut() {
+                l.cancelled = true;
+            }
         }
     }
 
@@ -67,12 +73,13 @@ impl Assistant {
             did: vec![],
             rev: None,
             failed: false,
+            cancelled: false,
         });
         self.to_end = true;
         let history: Vec<ChatMessage> = self
             .lines
             .iter()
-            .filter(|l| !l.failed)
+            .filter(|l| !l.failed && !l.cancelled)
             .map(|l| l.msg.clone())
             .collect();
         let (tx, rx) = channel();
@@ -114,6 +121,7 @@ impl Assistant {
             did: vec![],
             rev: None,
             failed: false,
+            cancelled: false,
         };
         match r {
             Ok(reply) if changed && !reply.ops.is_empty() => {
@@ -262,6 +270,9 @@ fn line(ui: &mut Ui, d: &mut Desk, l: &Line) {
                     }
                     if !l.msg.text.is_empty() {
                         ui.add(egui::Label::new(RichText::new(&l.msg.text).color(Tokens::TEXT)).wrap());
+                    }
+                    if l.cancelled {
+                        kit::note(ui, t(K::AskCancelled));
                     }
                     if !l.did.is_empty() {
                         ui.add_space(4.0);

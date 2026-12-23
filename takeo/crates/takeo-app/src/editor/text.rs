@@ -442,6 +442,7 @@ crate::messages! {
     Thinking: "Pensando…", "Thinking…";
     Send: "Enviar", "Send";
     AskFailed: "Não deu certo", "That did not work";
+    AskCancelled: "Cancelado", "Cancelled";
     AskStopped: "A resposta foi interrompida. Tente de novo.", "The answer was interrupted. Try again.";
     ReplyTooLate: "O vídeo mudou enquanto eu pensava, então não mexi em nada. Peça de novo.", "The video changed while I was thinking, so I left it alone. Ask again.";
     ReplyNotApplied: "As mudanças não puderam ser aplicadas: {why}", "The changes could not be applied: {why}";
