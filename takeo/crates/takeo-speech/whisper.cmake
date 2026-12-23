@@ -12,8 +12,17 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 endif()
 
 # With the Visual Studio generator the `cmake` crate replaces the flags of the configuration by the ones of `cc`,
-# without any optimisation: transcription would be tens of times slower.
+# without any optimisation: transcription would be tens of times slower. In a debug build of Rust it replaces those of
+# another configuration than the one that is built, and the C runtime is then not the one Rust links.
 if(MSVC)
-  string(APPEND CMAKE_C_FLAGS_RELEASE " /O2 /Ob2 /DNDEBUG")
-  string(APPEND CMAKE_CXX_FLAGS_RELEASE " /O2 /Ob2 /DNDEBUG")
+  if("$ENV{CARGO_CFG_TARGET_FEATURE}" MATCHES "crt-static")
+    set(takeo_runtime "/MT")
+  else()
+    set(takeo_runtime "/MD")
+  endif()
+  foreach(flags CMAKE_C_FLAGS CMAKE_CXX_FLAGS CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE)
+    string(REGEX REPLACE "(^| )[-/]M[DT]d?( |$)" " " ${flags} "${${flags}}")
+  endforeach()
+  string(APPEND CMAKE_C_FLAGS_RELEASE " ${takeo_runtime} /O2 /Ob2 /DNDEBUG")
+  string(APPEND CMAKE_CXX_FLAGS_RELEASE " ${takeo_runtime} /O2 /Ob2 /DNDEBUG")
 endif()
