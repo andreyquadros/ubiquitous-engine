@@ -20,6 +20,7 @@ pub mod recorder;
 pub mod secrets;
 pub mod selftest;
 pub mod settings;
+mod spaces;
 #[cfg(test)]
 mod tests;
 pub mod theme;

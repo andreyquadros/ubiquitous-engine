@@ -633,6 +633,7 @@ pub struct Recorder {
     tracked: Instant,
     was_drawing: bool,
     front: Option<crate::focus::Front>,
+    _everywhere: crate::spaces::Everywhere,
 }
 impl Recorder {
     pub fn open(
@@ -677,6 +678,7 @@ impl Recorder {
             tracked: Instant::now(),
             was_drawing: false,
             front: None,
+            _everywhere: crate::spaces::Everywhere::enter(),
         }
     }
     pub fn phase(&self) -> Phase {
@@ -806,6 +808,8 @@ impl Recorder {
         ) {
             overlay::show(ctx, sh);
         }
+        // From here, because a window that is on another desktop is not drawn.
+        crate::spaces::join(t(K::WindowTitle));
     }
 }
 impl Drop for Recorder {

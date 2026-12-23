@@ -108,6 +108,7 @@ pub fn protect(ctx: &egui::Context) -> bool {
     let first = ctx.cumulative_frame_nr() == 0;
     if first {
         ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));
+        crate::spaces::join(super::t(super::K::WindowTitle));
         ctx.request_repaint();
     }
     !first
