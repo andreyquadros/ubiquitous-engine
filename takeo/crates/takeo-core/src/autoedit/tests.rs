@@ -1443,3 +1443,20 @@ fn the_camera_leaves_the_corner_where_something_is_clicked() {
     let (p, _) = edit(vec![click(10.0, 0.4, 0.4)], corner(Corner::BottomRight));
     assert_eq!(p.camera_spans, [], "a click elsewhere does not move it");
 }
+#[test]
+fn a_name_given_by_the_program_is_not_a_title() {
+    let (mut p, a) = rich();
+    p.name = "Gravação 23 dez 2026 14h05".into();
+    p.auto_name = p.name.clone();
+    auto_edit(&mut p, &a, &AutoEditOptions::default());
+    assert_eq!(p.clips.len(), 1);
+    crate::ops::apply(
+        &mut p,
+        &crate::ops::EditOp::Rename {
+            name: "Minha aula".into(),
+        },
+    )
+    .unwrap();
+    auto_edit(&mut p, &a, &AutoEditOptions::default());
+    assert!(matches!(&p.clips[0].source, ClipSource::Card { card } if card.title == "Minha aula"));
+}

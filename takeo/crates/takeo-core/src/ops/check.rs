@@ -48,6 +48,10 @@ fn fix(p: &mut Project) -> Vec<String> {
         p.created_at = created;
         c.note("data de criação");
     }
+    if !p.auto_name.is_empty() {
+        // The same pass as `name`, or the two would stop being equal.
+        let _ = c.name(&mut p.auto_name);
+    }
 
     let _ = c.limit(&mut p.takes, MAX_TAKES, "gravações");
     for i in 0..p.takes.len() {

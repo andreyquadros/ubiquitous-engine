@@ -385,8 +385,9 @@ fn put_cards(p: &mut Project, o: &AutoEditOptions) {
 }
 /// Only what the person (or the AI director) wrote. A project nobody named has no title to show.
 fn title_of(p: &Project) -> Option<String> {
-    [&p.meta.title, &p.name]
-        .into_iter()
+    let named = Some(&p.name).filter(|n| **n != p.auto_name);
+    std::iter::once(&p.meta.title)
+        .chain(named)
         .map(|t| one_line(t))
         .find(|t| !t.is_empty() && *t != "Sem título")
 }

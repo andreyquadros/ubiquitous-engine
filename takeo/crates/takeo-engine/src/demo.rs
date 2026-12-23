@@ -21,6 +21,10 @@ pub fn demo_project(
     } else {
         new.name.trim()
     };
+    let new = &NewProject {
+        name: name.into(),
+        ..new.clone()
+    };
     let dir = ProjectDir::create(parent, name)?;
     let made = synth::demo_take_with(&dir.dir, synth::DemoOptions::default(), progress, cancel)
         .map_err(anyhow::Error::from)

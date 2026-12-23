@@ -248,15 +248,7 @@ fn edit(e: Edit) -> Result<()> {
         };
         let dir = ProjectDir::create(&parent, &name)?;
         let take = dir.import_video(&input)?;
-        let p = finish_recording(
-            &dir,
-            None,
-            take,
-            &NewProject {
-                name,
-                ..Default::default()
-            },
-        )?;
+        let p = finish_recording(&dir, None, take, &NewProject::default())?;
         (dir, p)
     };
     run_edit(&dir, p, &e, &req)

@@ -29,6 +29,10 @@ pub struct Project {
     pub schema: u32,
     pub id: Id,
     pub name: String,
+    /// The name that the program gave (a date, the name of a file). While `name` is still this one nobody named
+    /// the video, and it is no title to show.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub auto_name: String,
     /// RFC 3339; informative only.
     pub created_at: String,
     pub meta: Metadata,
@@ -60,6 +64,7 @@ impl Default for Project {
             schema: SCHEMA_VERSION,
             id: new_id("project"),
             name: "Sem título".into(),
+            auto_name: String::new(),
             created_at: String::new(),
             meta: Metadata::default(),
             brand: BrandKit::default(),
