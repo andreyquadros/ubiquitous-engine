@@ -182,8 +182,8 @@ impl Stage {
         }
         let Some(frame) = &now.frame else { return };
         let take = d.doc.map().at(d.playhead).and_then(|s| s.take.clone());
-        let take = take.and_then(|t| d.p().take(&t).cloned());
-        let places = Places::of(frame, take.as_ref());
+        let p = d.p().clone();
+        let places = Places::of(frame, take.and_then(|t| p.take(&t)));
         let view = View {
             rect: r,
             k: r.width() / (frame.width.max(1) as f32),

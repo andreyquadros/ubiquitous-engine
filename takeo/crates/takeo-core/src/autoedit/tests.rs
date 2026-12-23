@@ -1259,10 +1259,7 @@ fn a_recording_that_was_added_does_not_redo_the_others() {
     assert_eq!(p.clips[n + 1..], [] as [Clip; 0]);
     assert_eq!(p.clips[n], closing, "the end comes after it");
     let new = &p.clips[n - 1];
-    assert_eq!(
-        (new.take_id(), new.cuts.is_empty()),
-        (Some("added"), false)
-    );
+    assert_eq!((new.take_id(), new.cuts.is_empty()), (Some("added"), false));
     assert_eq!(report.original, new.range.len());
     assert!(!p.zooms.is_empty() && !p.camera_spans.is_empty());
     let anchors = p

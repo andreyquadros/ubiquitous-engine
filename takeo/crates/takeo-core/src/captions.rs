@@ -188,6 +188,9 @@ fn break_after(w: &str) -> Break {
 
 /// Without line breaks, control characters or the marks that reverse the direction of the text around them.
 fn tidy(s: &str) -> String {
+    if s.bytes().all(|b| b.is_ascii_graphic()) {
+        return s.to_string();
+    }
     let clean: String = s
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
@@ -440,12 +443,9 @@ fn group(words: Vec<Token>, l: &Limits, out: &mut Vec<Cue>) {
             if !last && w[w.len() - 1].end - w[0].start > l.max {
                 break;
             }
-            let Some((lines_cost, lines)) = wrap(w, l) else {
-                break;
-            };
             let until = words.get(j).map_or(w[w.len() - 1].end + LINGER, |x| x.start);
             let shown = to_secs(until - w[0].start).max(0.05);
-            let mut c = 10.0 + lines_cost + (width(w) as f64 / shown - l.cps).max(0.0) * 3.0;
+            let mut c = 10.0 + (width(w) as f64 / shown - l.cps).max(0.0) * 3.0;
             if let Some(next) = words.get(j) {
                 c += w[w.len() - 1].after;
                 // A breath is a good place to break even without punctuation.
@@ -457,6 +457,14 @@ fn group(words: Vec<Token>, l: &Limits, out: &mut Vec<Cue>) {
             }
             // The end of a sentence buried inside a cue.
             c += 12.0 * w[..w.len() - 1].iter().filter(|x| x.after == SENTENCE).count() as f64;
+            // Lines only add to the cost and are slow to choose. One that does not fit is found out by a longer one.
+            if best[i].0 + c >= best[j].0 {
+                continue;
+            }
+            let Some((lines_cost, lines)) = wrap(w, l) else {
+                break;
+            };
+            c += lines_cost;
             if best[i].0 + c < best[j].0 {
                 best[j] = (best[i].0 + c, i, lines);
             }
@@ -521,8 +529,9 @@ fn wrap(w: &[Token], l: &Limits) -> Option<(f64, Vec<usize>)> {
         let mut from = vec![];
         for k in 1..=count {
             let mut now = vec![(f64::INFINITY, 0); n + 1];
-            for b in k..=n {
-                for a in (k - 1..b).rev() {
+            // The first line starts at the first word, and the last one ends at the last.
+            for b in if k == count { n..=n } else { k..=n } {
+                for a in (k - 1..if k == 1 { 1 } else { b }).rev() {
                     if !fits(a, b) {
                         break;
                     }

@@ -37,6 +37,8 @@ pub struct Doc {
     cues: Arc<Vec<Cue>>,
     /// Grows with every change, for the caches of the screens.
     rev: u64,
+    /// The `rev` in which the recordings or the main track changed for the last time.
+    track_rev: u64,
     saved: Arc<Project>,
     changed: Instant,
     saving: Option<(Arc<Project>, Receiver<Saved>)>,
@@ -54,6 +56,7 @@ impl Doc {
             cues: Arc::new(takeo_core::captions::cues(&p, &map)),
             map,
             rev: 1,
+            track_rev: 1,
             saved: p,
             history,
             dir,
@@ -76,6 +79,10 @@ impl Doc {
     }
     pub fn rev(&self) -> u64 {
         self.rev
+    }
+    /// Like `rev`, for what depends only on the recordings and on what was cut from them.
+    pub fn track_rev(&self) -> u64 {
+        self.track_rev
     }
     pub fn duration(&self) -> Us {
         self.map.duration
@@ -139,13 +146,14 @@ impl Doc {
         self.rev += 1;
         self.changed = Instant::now();
         // A drag of a colour must not lay out the captions of a whole lecture again.
-        let track = before.clips == p.clips;
+        let (track, takes) = (before.clips == p.clips, before.takes == p.takes);
+        if !track || !takes {
+            self.track_rev = self.rev;
+        }
         if !track {
             self.map = Arc::new(TimelineMap::new(&p));
         }
-        let same_text = before.captions == p.captions
-            && before.canvas.aspect == p.canvas.aspect
-            && before.takes == p.takes;
+        let same_text = takes && before.captions == p.captions && before.canvas.aspect == p.canvas.aspect;
         if !track || !same_text {
             self.cues = Arc::new(takeo_core::captions::cues(&p, &self.map));
         }

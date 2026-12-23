@@ -1087,6 +1087,22 @@ fn an_export_begins_without_stopping_the_window() {
 }
 
 #[test]
+fn the_text_is_only_laid_out_again_when_words_or_cuts_change() {
+    let mut r = rig();
+    let doc = &mut r.d().doc;
+    let first = doc.track_rev();
+    doc.op(EditOp::Rename { name: "Outro".into() });
+    assert_eq!(doc.track_rev(), first);
+    let take = doc.p().takes[0].id.clone();
+    let words = vec![0];
+    assert!(doc.op(EditOp::CutWords { take, words }));
+    let cut = doc.track_rev();
+    assert!(cut > first);
+    doc.undo();
+    assert!(doc.track_rev() > cut);
+}
+
+#[test]
 fn what_changes_is_saved_by_itself_and_a_failure_is_shown() {
     let mut r = rig();
     r.d().doc.op(EditOp::Rename { name: "Novo".into() });
