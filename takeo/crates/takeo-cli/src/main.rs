@@ -12,6 +12,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub static STOP: AtomicBool = AtomicBool::new(false);
 
 fn main() -> ExitCode {
+    // Transcribing runs in another copy of this program.
+    if let Some(code) = takeo_speech::worker_main(std::env::args_os()) {
+        std::process::exit(code);
+    }
     let filter = tracing_subscriber::EnvFilter::try_from_env("TAKEO_LOG")
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("error"));
     tracing_subscriber::fmt()
