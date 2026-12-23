@@ -200,7 +200,8 @@ fn record(r: Record) -> Result<()> {
     let p = finish_recording(&dir, project, take, &new)?;
     println!("{}", dir.dir.display());
     if r.edit {
-        run_edit(&dir, p, &Edit::default())?;
+        let e = Edit::default();
+        run_edit(&dir, p, &e, &request(&e)?)?;
     }
     Ok(())
 }
@@ -230,6 +231,7 @@ fn is_project(path: &Path) -> bool {
     path.is_dir() || path.file_name().is_some_and(|n| n == takeo_engine::DOCUMENT)
 }
 fn edit(e: Edit) -> Result<()> {
+    let req = request(&e)?;
     let (dir, p) = if is_project(&e.input) {
         open(&e.input)?
     } else {
@@ -257,10 +259,11 @@ fn edit(e: Edit) -> Result<()> {
         )?;
         (dir, p)
     };
-    run_edit(&dir, p, &e)
+    run_edit(&dir, p, &e, &req)
 }
 
-fn run_edit(dir: &ProjectDir, p: Project, e: &Edit) -> Result<()> {
+/// Everything that was asked for, checked before anything is created.
+fn request(e: &Edit) -> Result<AutoRequest> {
     let ai =
         e.ai.map(|provider| {
             Ok::<_, anyhow::Error>(AiConfig {
@@ -291,7 +294,7 @@ fn run_edit(dir: &ProjectDir, p: Project, e: &Edit) -> Result<()> {
             }
         },
     };
-    let req = AutoRequest {
+    Ok(AutoRequest {
         options: AutoEditOptions {
             captions: !e.no_captions,
             zooms: !e.no_zoom,
@@ -309,11 +312,14 @@ fn run_edit(dir: &ProjectDir, p: Project, e: &Edit) -> Result<()> {
             (c, o)
         }),
         models_dir,
-    };
+    })
+}
+
+fn run_edit(dir: &ProjectDir, p: Project, e: &Edit, req: &AutoRequest) -> Result<()> {
     let done = auto_edit(
         dir,
         &p,
-        &req,
+        req,
         &mut |stage, k| {
             let what = match stage {
                 Stage::Analyzing => "Analisando",
@@ -332,14 +338,14 @@ fn run_edit(dir: &ProjectDir, p: Project, e: &Edit) -> Result<()> {
     }
     let r = &done.report;
     println!(
-        "De {} para {}: {} pausas, {} hesitações e {} repetições a menos, {} trechos acelerados, {} zooms.",
+        "De {} para {}. Cortes: {}, {} e {}. Também: {} e {}.",
         clock(r.original),
         clock(r.edited),
-        r.silences_cut,
-        r.fillers_cut,
-        r.retakes_cut,
-        r.sped_up,
-        r.zooms
+        count(r.silences_cut, "pausa", "pausas"),
+        count(r.fillers_cut, "hesitação", "hesitações"),
+        count(r.retakes_cut, "repetição", "repetições"),
+        count(r.sped_up, "trecho acelerado", "trechos acelerados"),
+        count(r.zooms, "zoom", "zooms")
     );
     if !done.summary.is_empty() {
         println!("{}", done.summary);
@@ -350,6 +356,9 @@ fn run_edit(dir: &ProjectDir, p: Project, e: &Edit) -> Result<()> {
         export(dir, done.project, &for_file(s, out), out)?;
     }
     Ok(())
+}
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 /// The model to use, downloading the one that was asked for.
 fn speech_model(e: &Edit, dir: &Path) -> Result<Option<String>> {
@@ -480,16 +489,13 @@ fn demo(d: Demo) -> Result<()> {
         }
         return Ok(());
     }
-    run_edit(
-        &dir,
-        p,
-        &Edit {
-            // It comes with its own words.
-            transcribe: Transcribe::Off,
-            export: d.export,
-            ..Default::default()
-        },
-    )
+    let e = Edit {
+        // It comes with its own words.
+        transcribe: Transcribe::Off,
+        export: d.export,
+        ..Default::default()
+    };
+    run_edit(&dir, p, &e, &request(&e)?)
 }
 
 #[cfg(test)]

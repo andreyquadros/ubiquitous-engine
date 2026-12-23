@@ -297,7 +297,6 @@ fn overlay(ctx: &SceneContext, o: &Overlay, r: TimeRange, t: Us, place: &Place, 
         }
         // Kept apart, with no animation (`SceneContext::redactions`).
         OverlayKind::Redact { .. } => return,
-        OverlayKind::Ink { .. } | OverlayKind::Board { .. } => return,
         OverlayKind::Image { rect, path, radius } => {
             if path.is_empty() {
                 return;

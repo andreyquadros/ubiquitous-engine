@@ -258,9 +258,8 @@ impl Pool {
             thread,
         }
     }
-    /// Closes the files and waits for the threads. Dropping the pool does not wait.
+    /// Answers what is queued, closes the files and waits for the threads. Dropping the pool does not wait.
     pub fn finish(self) {
-        self.live.fetch_add(1, Ordering::Relaxed);
         for w in self.workers {
             drop(w.tx);
             if let Some(t) = w.thread {

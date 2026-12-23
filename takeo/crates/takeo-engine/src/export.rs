@@ -424,6 +424,9 @@ fn scenes(plan: &Plan, state: &State, tx: Sender<Job>) -> Result<()> {
         }
     }
     drop(tx);
+    if state.stopped() {
+        pool.abandon();
+    }
     pool.finish();
     Ok(())
 }
