@@ -474,7 +474,8 @@ impl Editor {
             return;
         }
         ui.ctx().request_repaint_after(left);
-        let (text, bad, undo) = (k.text.clone(), k.bad, k.undo);
+        let undo = k.undo == Some(self.desk.doc.rev());
+        let (text, bad) = (k.text.clone(), k.bad);
         let bottom = ui.ctx().content_rect().bottom();
         let y = (bottom * 0.62).max(bottom - 400.0);
         let (mut close, mut back) = (false, false);

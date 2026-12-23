@@ -61,7 +61,8 @@ pub enum Side {
 pub struct Toast {
     pub text: String,
     pub bad: bool,
-    pub undo: bool,
+    /// Offers to undo while the document is still at this version: later, it would undo something else.
+    pub undo: Option<u64>,
     pub since: Instant,
 }
 impl Toast {
@@ -139,7 +140,7 @@ impl Desk {
         self.toast = Some(Toast {
             text: text.into(),
             bad: false,
-            undo,
+            undo: undo.then(|| self.doc.rev()),
             since: Instant::now(),
         });
     }
@@ -147,7 +148,7 @@ impl Desk {
         self.toast = Some(Toast {
             text: text.into(),
             bad: true,
-            undo: false,
+            undo: None,
             since: Instant::now(),
         });
     }

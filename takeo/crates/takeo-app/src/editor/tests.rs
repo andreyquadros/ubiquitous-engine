@@ -953,6 +953,21 @@ fn the_assistant_answers_with_edits_that_can_be_undone() {
 }
 
 #[test]
+fn the_undo_of_a_message_never_undoes_something_else() {
+    let mut r = rig();
+    r.d().range = Some(TimeRange::new(8 * SEC, 12 * SEC));
+    r.key(Modifiers::NONE, Key::Delete);
+    r.h.get_by_label_contains(&tf(K::CutDone, &[("n", &super::doc::length(4 * SEC))]));
+    let undo = |r: &Rig| r.h.query_all_by_label(t(K::Undo)).count();
+    let with = undo(&r);
+    r.d().doc.op(EditOp::Rename {
+        name: "Depois".into(),
+    });
+    r.h.run_steps(2);
+    assert_eq!(undo(&r) + 1, with, "it would take back the new name, not the cut");
+}
+
+#[test]
 fn what_changes_is_saved_by_itself_and_a_failure_is_shown() {
     let mut r = rig();
     r.d().doc.op(EditOp::Rename { name: "Novo".into() });
