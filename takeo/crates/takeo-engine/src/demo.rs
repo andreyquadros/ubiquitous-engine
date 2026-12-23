@@ -42,21 +42,14 @@ pub fn demo_project(
     }
 }
 
-/// Somebody circles what has just appeared in the list, where the pointer is resting.
+/// Somebody circles the "new" badge of the report that has just appeared, and clears it before scrolling.
 fn mark_the_new_report(dir: &ProjectDir, path: &str) -> Result<()> {
-    const FROM: Us = 17_250 * MS;
+    let point = |t: Us, x: f32, y: f32| InkPoint { t, x, y };
     let mut t = dir.read_telemetry(path)?;
-    let Some(at) = t.cursor_at(FROM) else {
-        return Ok(());
-    };
-    let point = |ms: Us, x: f32, y: f32| InkPoint {
-        t: FROM + ms * MS,
-        x: (at.x + x).clamp(0.0, 1.0),
-        y: (at.y + y).clamp(0.0, 1.0),
-    };
     t.ink.push(InkStroke {
         tool: InkTool::Ellipse,
-        points: vec![point(0, -0.13, -0.05), point(700, 0.13, 0.05)],
+        points: vec![point(16_200 * MS, 0.45, 0.265), point(16_800 * MS, 0.555, 0.355)],
+        erased: Some(17_250 * MS),
         ..Default::default()
     });
     project::replace(&dir.resolve(path), &serde_json::to_vec(&t)?)?;

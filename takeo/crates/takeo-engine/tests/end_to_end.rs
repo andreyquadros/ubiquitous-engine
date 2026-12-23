@@ -311,6 +311,20 @@ fn automatic_edit_goes_on_without_what_fails() {
 }
 
 #[test]
+fn a_cancelled_demonstration_leaves_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let stop = AtomicBool::new(false);
+    let mut stop_soon = |k: f32| {
+        if k > 0.0 {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed)
+        }
+    };
+    let e = takeo_engine::demo_project(tmp.path(), &Default::default(), &mut stop_soon, &stop).unwrap_err();
+    assert_eq!(e.downcast_ref(), Some(&Error::Cancelled), "{e:#}");
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn a_cover_of_the_project() {
     let tmp = tempfile::tempdir().unwrap();
     let (dir, p) = recording(tmp.path(), 640, 360, 5 * SEC);
