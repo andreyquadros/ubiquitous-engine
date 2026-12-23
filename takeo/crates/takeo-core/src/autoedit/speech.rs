@@ -467,7 +467,7 @@ fn words_to_drop(words: &[Spoken], lang: &str, o: &AutoEditOptions) -> Vec<Optio
         }
     }
     if o.remove_retakes {
-        mark_retakes(words, &mut drop);
+        mark_retakes(words, lang, &mut drop);
     }
     drop
 }
@@ -516,14 +516,70 @@ fn is_emphatic(key: &str) -> bool {
     ];
     T.contains(&key)
 }
+/// Words that stand twice in a row in a correct sentence: "vous vous connectez", "die, die wir brauchen",
+/// "ele para para pensar". A stutter on one of them stays, which costs less than breaking a sentence.
+fn is_double(key: &str, lang: &str) -> bool {
+    let list: &[&str] = match lang {
+        "en" => &["is", "do", "her", "in", "on"],
+        "pt" => &["para", "se"],
+        "es" => &["para"],
+        "fr" => &["nous", "vous"],
+        "de" => &["die", "der", "das", "dem", "den", "sie"],
+        _ => &[],
+    };
+    list.contains(&key)
+}
+/// Part of a number, a code or a spelled name, where repeating is the content. The articles spelled like "one"
+/// are in it: losing the cut of a stutter is nothing next to teaching a wrong number.
+fn is_dictated(key: &str, lang: &str) -> bool {
+    let list = match lang {
+        "en" => {
+            "zero oh one two three four five six seven eight nine ten eleven twelve teen twenty thirty forty \
+             fifty sixty seventy eighty ninety hundred thousand point dot dash slash double"
+        }
+        "pt" => {
+            "zero um uma dois duas três quatro cinco seis meia sete oito nove dez onze doze treze torze quinze \
+             vinte trinta quarenta cinquenta sessenta setenta oitenta noventa cem cento centos mil ponto \
+             vírgula traço barra dáblio"
+        }
+        "es" => {
+            "cero un uno una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince \
+             veinte veinti treinta cuarenta cincuenta sesenta setenta ochenta noventa cien ciento cientos mil \
+             punto coma guion guión barra"
+        }
+        "fr" => {
+            "zéro un une deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize \
+             vingt trente quarante cinquante soixante cent mille point virgule tiret slash"
+        }
+        "de" => {
+            "null ein eins eine zwei zwo drei vier fünf sechs sieben acht neun zehn elf zwölf zwanzig dreißig \
+             vierzig fünfzig sechzig siebzig achtzig neunzig hundert tausend punkt komma strich"
+        }
+        "it" => {
+            "zero un uno una due tre quattro cinque sei sette otto nove dieci undici dodici tredici quattordici \
+             quindici sedici venti trenta quaranta cinquanta sessanta settanta ottanta novanta cento mille \
+             punto virgola trattino barra"
+        }
+        _ => "",
+    };
+    let mut c = key.chars();
+    let letter = matches!((c.next(), c.next()), (Some(l), None) if !"aeioyéàó".contains(l));
+    letter
+        || key.chars().any(char::is_numeric)
+        || list.split(' ').any(|n| {
+            // "ventidue", "sixteen", "zweiundzwanzig"
+            key == n || n.chars().count() > 3 && (key.starts_with(n) || key.ends_with(n))
+        })
+}
 
 /// The same words said again: the first attempt goes.
 ///
 /// Only what is certainly a restart: the attempt is repeated in full (at once when it is short, after a pause
 /// when it is a whole sentence), or stopped in the middle of a word. Two sentences that merely begin alike
 /// ("Quero aprender. Quero crescer.") are rhetoric and stay.
-fn mark_retakes(words: &[Spoken], drop: &mut [Option<CutReason>]) {
+fn mark_retakes(words: &[Spoken], lang: &str, drop: &mut [Option<CutReason>]) {
     const LONGEST: usize = 25;
+    let listed = ["en", "pt", "es", "fr", "de", "it"].contains(&lang);
     let live: Vec<usize> = (0..words.len()).filter(|i| drop[*i].is_none()).collect();
     let word = |k: usize| &words[live[k]];
     let mut k = 0;
@@ -538,10 +594,17 @@ fn mark_retakes(words: &[Spoken], drop: &mut [Option<CutReason>]) {
                 .take_while(|j| word(k + j).key == word(k + n + j).key)
                 .count();
             if same == n {
-                let numbers = (0..n).all(|j| word(k + j).key.chars().all(char::is_numeric));
-                return !numbers
+                let dictated = (0..n).filter(|j| is_dictated(&word(k + j).key, lang)).count();
+                // A long sentence may have a number in it; something short, or mostly digits, is one. In a
+                // language without lists here there is no telling what something short is.
+                return (n > 3 && dictated * 2 < n || dictated == 0 && listed)
                     && match n {
-                        1 => gap < 1500 * MS && !is_pausing(&last.text) && !is_emphatic(&last.key),
+                        1 => {
+                            gap < 1500 * MS
+                                && !is_pausing(&last.text)
+                                && !is_emphatic(&last.key)
+                                && !is_double(&last.key, lang)
+                        }
                         2 => gap < 1500 * MS && !is_pausing(&last.text),
                         // "aqui eu digito, aqui eu digito o nome" goes on; "eu te amo, eu te amo, viu" does not.
                         3 => {

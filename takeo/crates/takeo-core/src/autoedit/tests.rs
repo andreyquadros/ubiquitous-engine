@@ -1233,3 +1233,27 @@ fn a_drawing_made_in_silence_is_not_cut() {
     let cuts = ranges(&tel);
     assert!(cuts.iter().all(|r| r.intersect(&during).is_none()), "{cuts:?}");
 }
+#[test]
+fn numbers_and_doubles_of_the_grammar_are_not_restarts() {
+    for (lang, text) in [
+        ("pt", "O código é nove nove oito oito zero um."),
+        ("pt", "Agora a versão dois ponto zero ponto zero ponto um saiu."),
+        ("pt", "Ligue zero ponto zero um zero ponto zero um agora."),
+        ("en", "dial nine nine one now"),
+        ("en", "page sixteen sixteen is the code"),
+        ("en", "the key is B B seven"),
+        ("fr", "Maintenant vous vous connectez au site."),
+        ("de", "Das ist die die wir brauchen."),
+        ("es", "Se para para pensar."),
+        ("pl", "numer to dwa dwa osiem"),
+    ] {
+        assert_eq!(left(&cut(lang, talk(&[(text, 0.1)]), 6.0)), text);
+    }
+    // Repeating a whole sentence that has a number in it is still a restart, and so is a stutter.
+    let s = "Hoje vamos ver dois jeitos.";
+    assert_eq!(left(&cut("pt", talk(&[(s, 0.1), (s, 2.2)]), 4.5)), s);
+    assert_eq!(
+        left(&cut("fr", talk(&[("je je clique ici", 0.1)]), 2.0)),
+        "je clique ici"
+    );
+}
