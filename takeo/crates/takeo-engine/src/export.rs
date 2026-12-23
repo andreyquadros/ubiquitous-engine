@@ -377,7 +377,7 @@ fn run(plan: &Plan, state: &State) -> Result<()> {
         )
     })?;
     // The video is done and good; what lies beside it does not undo it.
-    if let Err(e) = subtitles(plan) {
+    if let Err(e) = subtitles(plan, state) {
         state.warn(format!("As legendas não foram gravadas: {e:#}"));
     }
     Ok(())
@@ -746,8 +746,9 @@ fn open_encoder(plan: &Plan, state: &State, part: &Path) -> Result<Box<dyn Encod
 }
 
 /// `.srt` and `.vtt` beside the video: when asked for, and always when the captions exist but are not in the
-/// picture, or they would be lost.
-fn subtitles(plan: &Plan) -> Result<()> {
+/// picture, or they would be lost. Nobody was asked about files already there, which may have been corrected by
+/// hand, so those are set aside.
+fn subtitles(plan: &Plan, state: &State) -> Result<()> {
     let s = &plan.settings;
     if !s.sidecar_captions && (s.burn_captions || !plan.project.captions.enabled) {
         return Ok(());
@@ -758,10 +759,40 @@ fn subtitles(plan: &Plan) -> Result<()> {
     }
     for (ext, text) in [("srt", captions::to_srt(&cues)), ("vtt", captions::to_vtt(&cues))] {
         let f = plan.out.with_extension(ext);
-        crate::project::replace(&f, text.as_bytes())
-            .map_err(|e| explain(e.into(), &format!("não foi possível gravar {}", f.display())))?;
+        let failed =
+            |e: std::io::Error| explain(e.into(), &format!("não foi possível gravar {}", f.display()));
+        if std::fs::read(&f).is_ok_and(|old| old == text.as_bytes()) {
+            continue;
+        }
+        if std::fs::symlink_metadata(&f).is_ok() {
+            let old = free_name(&f, "anterior");
+            std::fs::rename(&f, &old).map_err(failed)?;
+            state.warn(format!(
+                "Já havia legendas em {}: elas agora estão em {}.",
+                name_of(&f),
+                name_of(&old)
+            ));
+        }
+        crate::project::replace(&f, text.as_bytes()).map_err(failed)?;
     }
     Ok(())
+}
+fn name_of(f: &Path) -> String {
+    f.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+/// "aula.srt" -> "aula (anterior).srt", "aula (anterior 2).srt"...
+fn free_name(f: &Path, tag: &str) -> PathBuf {
+    let part = |s: Option<&std::ffi::OsStr>| s.unwrap_or_default().to_string_lossy().into_owned();
+    let (stem, ext) = (part(f.file_stem()), part(f.extension()));
+    let mut n = 1;
+    loop {
+        let n_ = if n == 1 { String::new() } else { format!(" {n}") };
+        let free = f.with_file_name(format!("{stem} ({tag}{n_}).{ext}"));
+        if std::fs::symlink_metadata(&free).is_err() {
+            return free;
+        }
+        n += 1;
+    }
 }
 
 #[cfg(test)]

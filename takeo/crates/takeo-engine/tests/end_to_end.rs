@@ -489,3 +489,47 @@ fn what_a_killed_export_left_is_cleaned_by_the_next() {
     assert!(alive.join(".takeo-0123456789.video.mp4").exists() && theirs.exists());
     assert_eq!(leftovers(&dir).len(), 2, "{:?}", leftovers(&dir));
 }
+
+#[test]
+fn subtitles_corrected_by_hand_are_not_lost() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, mut p) = recording(tmp.path(), 320, 180, 3 * SEC);
+    p.captions.enabled = true;
+    let s = ExportSettings {
+        burn_captions: false,
+        ..small()
+    };
+    let subtitles = || {
+        let mut v: Vec<String> = std::fs::read_dir(&dir.dir)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".srt"))
+            .collect();
+        v.sort();
+        v
+    };
+    let read = |n: &str| std::fs::read_to_string(dir.dir.join(n)).unwrap();
+    std::fs::write(dir.dir.join("aula.srt"), "corrigida").unwrap();
+    let out = dir.dir.join("aula.mp4");
+    let warnings = || {
+        let job = ExportJob::start(&dir, Arc::new(p.clone()), &s, &out).unwrap();
+        while job.progress().done.is_none() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let w = job.progress().warnings;
+        job.wait().unwrap();
+        w.into_iter().filter(|w| w.contains("aula")).collect::<Vec<_>>()
+    };
+    let w = warnings();
+    assert!(w.len() == 1 && w[0].contains("aula (anterior).srt"), "{w:?}");
+    assert_eq!(subtitles(), ["aula (anterior).srt", "aula.srt"]);
+    assert_eq!(read("aula (anterior).srt"), "corrigida");
+    assert!(read("aula.srt").contains("-->"));
+    // The same text again: nothing to keep.
+    assert_eq!(warnings(), [""; 0]);
+    assert_eq!(subtitles().len(), 2);
+    std::fs::write(dir.dir.join("aula.srt"), "outra").unwrap();
+    warnings();
+    assert_eq!(read("aula (anterior).srt"), "corrigida");
+    assert_eq!(read("aula (anterior 2).srt"), "outra");
+}
