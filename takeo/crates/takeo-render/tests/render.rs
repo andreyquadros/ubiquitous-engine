@@ -1453,6 +1453,30 @@ fn enormous_shapes_cover_exactly_what_they_should() {
     );
 }
 
+/// Straight to the log: what a test prints is lost when the step of the CI runs out of time.
+fn say(s: &str) {
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{s}\n").as_bytes());
+}
+/// The fewest layers that still make the driver hang, each try on a device of its own.
+fn shrink(mut layers: Vec<Draw>, hangs: &dyn Fn(&[Draw]) -> bool) -> Vec<Draw> {
+    let mut i = 0;
+    while i < layers.len() {
+        let mut less = layers.clone();
+        less.remove(i);
+        if !less.is_empty() && hangs(&less) {
+            layers = less;
+        } else {
+            i += 1;
+        }
+    }
+    if let [Draw::Group(g)] = &layers[..] {
+        let with = |layers: Vec<Draw>| Draw::Group(Group { layers, ..g.clone() });
+        let inner = shrink(g.layers.clone(), &|l| hangs(&[with(l.to_vec())]));
+        return vec![with(inner)];
+    }
+    layers
+}
+
 #[test]
 fn hostile_numbers_never_break_a_frame() {
     let bad = [
@@ -1474,9 +1498,6 @@ fn hostile_numbers_never_break_a_frame() {
     };
     let mut r = own();
     let mut src = Source::with("a", nv12(20, 20, (128, 128), |_, _| 235));
-    let mut broken = vec![];
-    // Straight to the log: what the test prints is lost when the step of the CI runs out of time.
-    let say = |s: &str| std::io::Write::write_all(&mut std::io::stderr(), format!("{s}\n").as_bytes());
     let began = std::time::Instant::now();
     for v in bad {
         for rect in [
@@ -1583,22 +1604,35 @@ fn hostile_numbers_never_break_a_frame() {
                 };
                 let t = std::time::Instant::now();
                 if let Err(e) = r.render_rgba(&f, &mut src) {
-                    let what = format!("{v} {rect:?}: {e}\n{:?}", f.layers.first());
-                    say(&what).expect("stderr");
-                    broken.push(what);
-                    // Waiting for the driver that hangs would hang this too.
-                    std::mem::forget(std::mem::replace(&mut r, own()));
+                    say(&format!("{v} {rect:?}: {e}"));
+                    let hangs = |layers: &[Draw]| {
+                        let mut r = own();
+                        let layers = layers.to_vec();
+                        let bad = r
+                            .render_rgba(
+                                &Frame { layers, ..f.clone() },
+                                &mut Source::with("a", nv12(20, 20, (128, 128), |_, _| 235)),
+                            )
+                            .is_err();
+                        // Waiting for the driver that hangs would hang this too.
+                        std::mem::forget(r);
+                        bad
+                    };
+                    let few = shrink(f.layers.clone(), &hangs);
+                    say(&format!("the fewest layers: {few:#?}"));
+                    panic!("{v} {rect:?}: {e}");
                 }
                 if t.elapsed().as_secs() >= 5 {
-                    let first = f.layers.first();
-                    say(&format!("{v} {rect:?} took {:?}\n{first:?}", t.elapsed())).expect("stderr");
+                    say(&format!(
+                        "{v} {rect:?}: {} layers took {:?}",
+                        f.layers.len(),
+                        t.elapsed()
+                    ));
                 }
-                assert!(broken.len() < 4, "{}", broken.join("\n\n"));
             }
         }
     }
-    say(&format!("hostile numbers: {:?}", began.elapsed())).expect("stderr");
-    assert!(broken.is_empty(), "{}", broken.join("\n\n"));
+    say(&format!("hostile numbers: {:?}", began.elapsed()));
     let p = shoot(&mut r, &mut src, 32, 32, vec![fill(32, 32, Color::WHITE)]);
     assert_eq!(p.r(16, 16), 255);
 }
