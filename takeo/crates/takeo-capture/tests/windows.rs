@@ -87,7 +87,7 @@ fn show_window(colour: u32, title: &str, orders: std::sync::mpsc::Receiver<Strin
                 // The test is gone.
                 Err(_) => "close".into(),
             };
-            let n: Vec<i32> = order.split(' ').filter_map(|v| v.parse().ok()).collect();
+            let n: Vec<i32> = order.split(' ').skip(1).map(|v| v.parse().unwrap()).collect();
             match order.split(' ').next() {
                 Some("move") => MoveWindow(h, n[0], n[1], n[2], n[3], true).unwrap(),
                 Some("minimise") => drop(ShowWindow(h, SW_MINIMIZE)),
@@ -395,8 +395,10 @@ fn region_recording() {
     let mut other = Helper::new();
     let (w, h) = (display.width as f32, display.height as f32);
     // The window fills the region.
-    other.say(&format!("move 0 0 {} {}", w * 0.7, h * 0.8));
+    other.say(&format!("move 0 0 {} {}", (w * 0.7) as i32, (h * 0.8) as i32));
     sleep(500);
+    let b = other.bounds();
+    assert!(b.w > w * 0.6 && b.h > h * 0.7, "{b:?}");
     let rect = Rect::new(0.2, 0.3, 0.25, 0.25);
     let source = Source::Region {
         display: display.id,
