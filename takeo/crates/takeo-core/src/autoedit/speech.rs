@@ -459,7 +459,10 @@ fn words_to_drop(words: &[Spoken], lang: &str, o: &AutoEditOptions) -> Vec<Optio
             let after = words.get(i + 1).map_or(Us::MAX, |n| n.at.start - w.at.end);
             // "So." alone is an answer, and an opening "So" is the speaker's style.
             let isolated = [before, after].iter().all(|g| *g >= 150 * MS && *g < Us::MAX);
-            let soft = isolated && !w.ends && is_soft_filler(&w.key, lang);
+            // Whoever speaks slowly pauses around every word, so the pauses alone prove nothing: the transcript
+            // must also have set the word apart from the sentence.
+            let apart = w.text.ends_with(',') && i.checked_sub(1).is_some_and(|j| is_pausing(&words[j].text));
+            let soft = isolated && apart && is_soft_filler(&w.key, lang);
             let hard = is_hesitation(&w.key, lang) && !w.text.ends_with('?') && w.at.len() >= MIN_WORD_CUT;
             if soft || hard {
                 drop[i] = Some(CutReason::Filler);
@@ -498,7 +501,7 @@ fn is_hesitation(key: &str, lang: &str) -> bool {
         // A held "ééé" is a hesitation; "é" is a verb.
         || (lang == "pt" && c == "é" && key.chars().count() >= 2)
 }
-/// Real words, fillers only when a pause isolates them.
+/// Real words, fillers only when pauses and commas isolate them.
 fn is_soft_filler(key: &str, lang: &str) -> bool {
     let list: &[&str] = match lang {
         "en" => &["like", "so", "well", "right", "okay", "basically"],

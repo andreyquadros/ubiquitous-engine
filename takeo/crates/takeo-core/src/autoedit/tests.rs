@@ -154,14 +154,14 @@ fn hesitations_go_and_words_that_look_like_them_stay() {
     let p = cut("pt-BR", talk(&[(text, 0.2)]), 4.2);
     assert_eq!(left(&p), "Este é um botão e ele abre um menu.");
     // a filler word goes only when pauses isolate it
-    let mut words = talk(&[("O menu", 0.2)]);
+    let mut words = talk(&[("O menu,", 0.2)]);
     words.extend([
-        w("tipo", 1.2, 1.5),
+        w("tipo,", 1.2, 1.5),
         w("abre", 1.8, 2.1),
         w("tipo", 2.15, 2.4),
         w("isso.", 2.45, 2.8),
     ]);
-    assert_eq!(left(&cut("pt", words, 3.0)), "O menu abre tipo isso.");
+    assert_eq!(left(&cut("pt", words, 3.0)), "O menu, abre tipo isso.");
     let p = cut("pt", vec![w("Hum?", 0.5, 0.9), w("Sim.", 1.0, 1.4)], 1.6);
     assert_eq!(left(&p), "Hum? Sim.");
 }
@@ -1255,5 +1255,26 @@ fn numbers_and_doubles_of_the_grammar_are_not_restarts() {
     assert_eq!(
         left(&cut("fr", talk(&[("je je clique ici", 0.1)]), 2.0)),
         "je clique ici"
+    );
+}
+#[test]
+fn a_real_word_between_pauses_is_not_a_filler() {
+    let slow = |text: &str| -> Vec<Word> {
+        text.split(' ')
+            .enumerate()
+            .map(|(i, x)| w(x, 0.2 + i as f64 * 0.5, 0.5 + i as f64 * 0.5))
+            .collect()
+    };
+    for (lang, text) in [
+        ("pt", "O resultado é dez reais."),
+        ("pt", "Primeiro, clique aí e espere."),
+        ("en", "Turn right now please."),
+        ("es", "Abra este archivo."),
+    ] {
+        assert_eq!(left(&cut(lang, slow(text), 3.5)), text);
+    }
+    assert_eq!(
+        left(&cut("pt", slow("O menu, tipo, abre assim."), 3.5)),
+        "O menu, abre assim."
     );
 }
