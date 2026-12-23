@@ -67,6 +67,14 @@ pub fn installed(models_dir: &Path, id: &str) -> Option<PathBuf> {
         .then_some(path)
 }
 
+/// Deletes an installed model: to have the space back, or to download again one that was damaged on the disk.
+pub fn remove(models_dir: &Path, id: &str) -> std::io::Result<()> {
+    match installed(models_dir, id) {
+        Some(path) => std::fs::remove_file(path),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,5 +105,8 @@ mod tests {
         f.set_len(m.bytes).unwrap();
         assert_eq!(installed(dir.path(), m.id), Some(path));
         assert_eq!(installed(dir.path(), "../base-q5_1"), None);
+        remove(dir.path(), m.id).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        remove(dir.path(), m.id).unwrap();
     }
 }

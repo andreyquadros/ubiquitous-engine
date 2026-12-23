@@ -114,6 +114,8 @@ crate::messages! {
     InUse: "Em uso", "In use";
     Use: "Usar", "Use";
     DownloadFailed: "O download parou. {why}", "The download stopped. {why}";
+    RemoveModel: "Remover modelo: {name}", "Remove model: {name}";
+    RemoveFailed: "Não foi possível remover o modelo. {why}", "Could not remove the model. {why}";
     Speech: "Idioma da sua voz", "Language you speak";
     Detect: "Detectar sozinho", "Detect it";
 
@@ -1042,10 +1044,12 @@ pub fn models(ui: &mut Ui, chosen: &mut Option<String>, voice: &mut Voice) {
                 );
             }
             Model::Installed if now == Some(m.id) => {
+                remove(ui, voice, m.id, &label);
                 ui.label(RichText::new(t(K::InUse)).size(13.0).color(Tokens::OK));
                 ui.label(RichText::new(ic::CHECK).size(15.0).color(Tokens::OK));
             }
             Model::Installed => {
+                remove(ui, voice, m.id, &label);
                 if button(ui, Kind::Secondary, "", t(K::Use)).clicked() {
                     *chosen = Some(m.id.into());
                 }
@@ -1058,10 +1062,21 @@ pub fn models(ui: &mut Ui, chosen: &mut Option<String>, voice: &mut Voice) {
                 }
             }
         });
+        if let Some((_, why)) = voice.stuck.as_ref().filter(|s| s.0 == m.id) {
+            ui.add_space(8.0);
+            message(ui, Tone::Bad, tf(K::RemoveFailed, &[("why", why)]).trim());
+        }
         if let Model::Failed(why) = &state {
             ui.add_space(8.0);
             message(ui, Tone::Bad, tf(K::DownloadFailed, &[("why", why)]).trim());
         }
+    }
+}
+/// Also the way out of a file that was damaged after the download.
+fn remove(ui: &mut Ui, voice: &mut Voice, id: &str, name: &str) {
+    let r = crate::widgets::icon_button(ui, ic::TRASH, &tf(K::RemoveModel, &[("name", &name)]));
+    if r.clicked() {
+        voice.remove(id);
     }
 }
 fn size(bytes: u64) -> String {

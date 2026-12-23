@@ -22,7 +22,7 @@ mod worker;
 
 pub use download::download;
 pub use host::transcribe;
-pub use models::{installed, models, ModelInfo};
+pub use models::{installed, models, remove, ModelInfo};
 pub use worker::worker_main;
 
 // Built from another folder, cargo would miss the settings and ggml would tune itself to this very processor.

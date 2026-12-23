@@ -299,6 +299,28 @@ fn a_key_is_tested_kept_and_never_written_in_the_settings() {
 }
 
 #[test]
+fn a_damaged_voice_model_can_be_removed_and_downloaded_again() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Arc::new(Fake::default());
+    fake.installed.lock().push("turbo".into());
+    fake.remove_fails.store(true, Relaxed);
+    let mut h = app(fake.clone(), settings(Lang::PtBr), vec2(1360.0, 840.0), 1.0);
+    h.state_mut().screen = Screen::Settings;
+    h.state_mut().prefs.tab = Tab::Voice;
+    h.run_steps(3);
+    assert_eq!(h.query_all_by_label("Baixar").count(), 2);
+    h.get_by_label("Remover modelo: Equilibrado").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("arquivo em uso").is_some());
+    fake.remove_fails.store(false, Relaxed);
+    h.get_by_label("Remover modelo: Equilibrado").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("arquivo em uso").is_none());
+    assert!(fake.installed.lock().is_empty());
+    assert_eq!(h.query_all_by_label("Baixar").count(), 3);
+}
+
+#[test]
 fn the_voice_is_only_said_to_stay_when_it_stays() {
     let _turn = speak(Lang::PtBr);
     let mut s = settings(Lang::PtBr);

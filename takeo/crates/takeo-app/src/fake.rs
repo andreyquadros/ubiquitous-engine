@@ -47,6 +47,7 @@ pub struct Fake {
     pub notes: Mutex<Vec<String>>,
     pub models: Vec<ModelInfo>,
     pub download_waits: Arc<AtomicBool>,
+    pub remove_fails: AtomicBool,
 }
 impl Default for Fake {
     fn default() -> Self {
@@ -83,6 +84,7 @@ impl Default for Fake {
                 model("large", "Mais preciso", 1080, false),
             ],
             download_waits: Default::default(),
+            remove_fails: Default::default(),
         }
     }
 }
@@ -319,6 +321,13 @@ impl Platform for Fake {
             std::thread::sleep(Duration::from_millis(5));
         }
         self.installed.lock().push(id.into());
+        Ok(())
+    }
+    fn remove_model(&self, id: &str) -> std::io::Result<()> {
+        if self.remove_fails.load(Relaxed) {
+            return Err(std::io::Error::other("arquivo em uso"));
+        }
+        self.installed.lock().retain(|m| m != id);
         Ok(())
     }
     fn test_ai(&self, c: AiConfig) -> Result<String, AiError> {

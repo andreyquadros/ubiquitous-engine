@@ -122,6 +122,9 @@ pub trait Platform: Send + Sync + 'static {
     ) -> Result<(), SpeechError> {
         takeo_speech::download(&Settings::models_dir(), id, progress, cancel).map(|_| ())
     }
+    fn remove_model(&self, id: &str) -> std::io::Result<()> {
+        takeo_speech::remove(&Settings::models_dir(), id)
+    }
     /// The model that answered.
     fn test_ai(&self, cfg: AiConfig) -> Result<String, AiError> {
         Ai::new(cfg).test()
