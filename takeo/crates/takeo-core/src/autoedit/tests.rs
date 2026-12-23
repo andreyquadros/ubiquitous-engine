@@ -178,6 +178,10 @@ fn restarts_go_and_rhetoric_stays() {
         go("pt", &[("eu quero eu quero mostrar isso", 0.1)]),
         ("eu quero mostrar isso".into(), 1)
     );
+    assert_eq!(
+        go("pt", &[("Aqui eu digito, aqui eu digito o nome.", 0.1)]),
+        ("aqui eu digito o nome.".into(), 1)
+    );
     // three attempts of a whole sentence
     let s = "Hoje vamos exportar um vídeo.";
     assert_eq!(go("pt", &[(s, 0.1), (s, 2.1), (s, 4.1)]).0, s);
@@ -199,6 +203,8 @@ fn restarts_go_and_rhetoric_stays() {
         "Clique no botão azul. Clique no botão verde.",
         "um dois três 10 10 quatro",
         "Vamos lá, vamos lá, gente",
+        "Eu te amo, eu te amo, viu",
+        "Eu te amo. Eu te amo muito.",
     ] {
         assert_eq!(go("pt", &[(keep, 0.1)]), (keep.into(), 0));
     }

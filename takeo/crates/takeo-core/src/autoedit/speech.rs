@@ -542,7 +542,13 @@ fn mark_retakes(words: &[Spoken], drop: &mut [Option<CutReason>]) {
                 return !numbers
                     && match n {
                         1 => gap < 1500 * MS && !is_pausing(&last.text) && !is_emphatic(&last.key),
-                        2 | 3 => gap < 1500 * MS && !is_pausing(&last.text),
+                        2 => gap < 1500 * MS && !is_pausing(&last.text),
+                        // "aqui eu digito, aqui eu digito o nome" goes on; "eu te amo, eu te amo, viu" does not.
+                        3 => {
+                            let goes_on = k + 6 < live.len() && !is_pausing(&word(k + 5).text);
+                            let broken = is_pausing(&last.text) && !(goes_on && !ends_sentence(&last.text));
+                            gap < 1500 * MS && !broken
+                        }
                         _ => gap < 8 * SEC,
                     };
             }
