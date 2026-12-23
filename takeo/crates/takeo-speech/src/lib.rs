@@ -1,8 +1,35 @@
 //! Speech to text on this computer: no key, no upload.
+//!
+//! Whisper (whisper.cpp, through whisper-rs) runs in a process of its own, because ggml answers a problem of the
+//! graphics card or of the memory by aborting, which would take the editor and the unsaved work with it. The
+//! process is another copy of the program that is already running, so there is nothing else to install or sign:
+//! **every program that calls [`transcribe`] must call [`worker_main`] first thing in `main`**.
+//!
+//! macOS uses Metal and falls back to the processor. Windows uses only the processor, on purpose: ggml's Vulkan
+//! backend imports `vulkan-1.dll`, so a computer without a Vulkan driver could not even open the app; loading
+//! the DLL late is not enough either, because this ggml touches Vulkan while listing its devices, also when it
+//! was told not to use the GPU.
+//!
+//! The C++ part is configured in `whisper.cmake`.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use takeo_core::model::Transcript;
+mod download;
+mod engine;
+mod host;
+mod models;
+mod plan;
+mod words;
+mod worker;
+
+pub use download::download;
+pub use host::transcribe;
+pub use models::{installed, models, ModelInfo};
+pub use worker::worker_main;
+
+// Built from another folder, cargo would miss the settings and ggml would tune itself to this very processor.
+const _: &str = env!(
+    "CMAKE_PROJECT_INCLUDE",
+    "run cargo from the takeo folder, so that takeo/.cargo/config.toml is read"
+);
 
 #[derive(Debug, thiserror::Error)]
 pub enum SpeechError {
@@ -18,42 +45,3 @@ pub enum SpeechError {
     Io(#[from] std::io::Error),
 }
 pub type Result<T, E = SpeechError> = std::result::Result<T, E>;
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ModelInfo {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub url: &'static str,
-    pub bytes: u64,
-    pub sha256: &'static str,
-    /// Suggested for most computers.
-    pub recommended: bool,
-}
-pub fn models() -> &'static [ModelInfo] {
-    &[]
-}
-/// Path of an installed model.
-pub fn installed(_models_dir: &Path, _id: &str) -> Option<PathBuf> {
-    None
-}
-/// Downloads to a temporary file, resumes if interrupted, checks the hash and only then installs.
-/// `progress` receives (bytes so far, total).
-pub fn download(
-    _models_dir: &Path,
-    _id: &str,
-    _progress: &mut dyn FnMut(u64, u64),
-    _cancel: &AtomicBool,
-) -> Result<PathBuf> {
-    todo!()
-}
-/// `samples`: 16 kHz mono. `lang` `None` detects the language. Word times are in the time of `samples`.
-/// `progress` goes from 0 to 1.
-pub fn transcribe(
-    _model: &Path,
-    _samples: &[f32],
-    _lang: Option<&str>,
-    _progress: &mut dyn FnMut(f32),
-    _cancel: &AtomicBool,
-) -> Result<Transcript> {
-    todo!()
-}
