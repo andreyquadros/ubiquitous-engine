@@ -24,6 +24,14 @@ pub enum Kind {
     Camera,
     Microphone,
 }
+impl Kind {
+    pub fn gone_message(self) -> &'static str {
+        match self {
+            Kind::Camera => "a câmera foi desconectada",
+            Kind::Microphone => "o microfone foi desconectado",
+        }
+    }
+}
 fn media(kind: Kind) -> &'static AVMediaType {
     // SAFETY: constants of AVFoundation.
     k(unsafe {
@@ -109,7 +117,6 @@ define_class!(
 );
 
 pub struct Device {
-    kind: Kind,
     device: Retained<AVCaptureDevice>,
     session: Retained<AVCaptureSession>,
     /// The outputs keep neither of these two alive by contract.
@@ -119,8 +126,6 @@ pub struct Device {
 // SAFETY: AVCaptureSession and AVCaptureDevice may be used from any thread (Apple recommends a background one
 // for start and stop), and the output only holds `Send + Sync` state besides the session.
 unsafe impl Send for Device {}
-// SAFETY: as above; `&self` only reads thread-safe properties and stops the session, which is idempotent.
-unsafe impl Sync for Device {}
 
 impl Device {
     /// Blocks for 0.3 to 2 s with a camera. The permission has been granted: without it the session would run and
@@ -176,7 +181,6 @@ impl Device {
                 device.unlockForConfiguration();
             }
             let this = Self {
-                kind,
                 device,
                 session,
                 _output: output,
@@ -195,14 +199,8 @@ impl Device {
         // SAFETY: thread-safe properties.
         unsafe { self.device.isConnected() && self.session.isRunning() }
     }
-    pub fn gone_message(&self) -> &'static str {
-        match self.kind {
-            Kind::Camera => "a câmera foi desconectada",
-            Kind::Microphone => "o microfone foi desconectado",
-        }
-    }
     /// After this no sample arrives any more.
-    pub fn stop(&self) {
+    fn stop(&self) {
         autoreleasepool(|_| {
             // SAFETY: may be called from any thread; blocks until the session has stopped.
             unsafe {

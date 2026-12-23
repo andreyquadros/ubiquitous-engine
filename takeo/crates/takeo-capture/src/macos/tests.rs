@@ -64,7 +64,7 @@ fn session(cfg: RecordConfig) -> (Session, Arc<Sink>) {
         devices: vec![],
         streams: None,
         input: None,
-        ticker: Some(Ticker::start(sink.clone(), None, vec![]).unwrap()),
+        ticker: Some(Ticker::start(sink.clone(), None).unwrap()),
         _awake: Awake::new(),
         done: false,
     };

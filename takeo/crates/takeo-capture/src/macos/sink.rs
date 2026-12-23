@@ -236,6 +236,12 @@ impl Sink {
             }),
         }
     }
+    /// Nothing comes from it now, and the meter must not stay where it was.
+    pub fn mic_gone(&self) {
+        if let Some(t) = &self.mic.lock().track {
+            t.silent();
+        }
+    }
     /// Gives the tracks back to the session, whatever still holds this sink.
     pub fn release_sound(&self) {
         self.mic.lock().track = None;

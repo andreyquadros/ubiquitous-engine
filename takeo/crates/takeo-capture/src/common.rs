@@ -222,6 +222,11 @@ impl AudioTrack {
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Relaxed))
     }
+    /// The source is gone: the level is zero, not the last one. On Windows the track gets silence instead.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn silent(&self) {
+        self.level.store(0f32.to_bits(), Relaxed);
+    }
     /// The sound is not reaching the disk now: why. It goes on by itself when the disk lets it.
     pub fn trouble(&self) -> Option<String> {
         self.trouble.lock().clone()
@@ -977,6 +982,8 @@ mod tests {
         clock.resume(20 * S);
         t.push(20 * S, &tone);
         assert!(t.level() > 0.4);
+        t.silent();
+        assert_eq!(t.level(), 0.0);
         let r = t.finish().unwrap().unwrap();
         assert_eq!(r.path, "a.wav");
         let b = std::fs::read(dir.path().join("a.wav")).unwrap();
