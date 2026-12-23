@@ -48,7 +48,7 @@ pub fn worker_main(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
             return Some(2);
         }
     };
-    follow_parent();
+    follow_parent(&job);
     let event = match run(&job, &mut |p| emit(&Event::Progress(p))) {
         Ok(t) => Event::Done(t),
         Err(e) => Event::Failed(e),
@@ -73,11 +73,17 @@ fn emit(e: &Event) {
     }
 }
 
-/// If the app closes or crashes, the input ends: nobody wants the rest.
-fn follow_parent() {
-    let watch = || {
+/// If the app closes or crashes, the input ends: nobody wants the rest, and nobody else will delete the recording's
+/// sound from the temporary folder.
+fn follow_parent(job: &Job) {
+    let folder = job.samples.parent().map(|p| p.to_path_buf());
+    let files = [job.samples.clone(), job.vad.clone()];
+    let watch = move || {
         let mut buf = [0; 256];
         while matches!(std::io::stdin().read(&mut buf), Ok(n) if n > 0) {}
+        // They may be gone already: this also happens when the app is stopping this process.
+        files.iter().for_each(|f| drop(std::fs::remove_file(f)));
+        folder.iter().for_each(|f| drop(std::fs::remove_dir(f)));
         quit(0);
     };
     if let Err(e) = std::thread::Builder::new().name("parent".into()).spawn(watch) {
