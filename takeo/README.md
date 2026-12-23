@@ -50,6 +50,9 @@ packaging/windows/bundle.ps1  # instalador (PowerShell)
 | `takeo-engine` | Projeto, processo automático, prévia e exportação |
 | `takeo-app`, `takeo-cli` | Interface e linha de comando |
 
+O reconhecimento de voz compila o whisper.cpp: precisa de CMake, de um compilador de C++ e da libclang (no Windows,
+instale o LLVM), e o `cargo` tem de rodar dentro desta pasta, onde está a configuração em `.cargo/config.toml`.
+
 No Linux o Takeo compila e roda para desenvolvimento, com o `ffmpeg` no lugar dos codificadores do sistema.
 
 ## Licença

@@ -93,8 +93,11 @@ fn plain(t: &Transcript) -> Vec<String> {
 fn portuguese(model: &Path, voice: &[f32]) {
     let start = Instant::now();
     let t = run(model, voice, None);
-    // A build without optimisation or with too many threads takes minutes.
-    assert!(start.elapsed() < Duration::from_secs(60), "{:?}", start.elapsed());
+    // A build without optimisation or with too many threads takes minutes. On macOS the time may include the wait
+    // for a virtual graphics card that does not answer.
+    if !cfg!(target_os = "macos") {
+        assert!(start.elapsed() < Duration::from_secs(60), "{:?}", start.elapsed());
+    }
     assert_eq!(t.lang, "pt");
     let expected = [
         "uma", "raposa", "velha", "não", "consegue", "aprender", "nenhum", "ofício",
@@ -174,13 +177,12 @@ fn cancel(model: &Path, voice: &[f32]) {
     assert!(asked.join().unwrap().elapsed() < Duration::from_secs(1));
 }
 
-/// A voice whose words are known: several sentences, so several passes and pauses.
+/// Another language, with the hesitation that only the prompt of `engine.rs` brings back.
 fn synthetic_voice(model: &Path) {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("v.wav");
-    let text =
-        "Welcome to this short tutorial. First, open the settings page. Then choose the output folder. \
-                Finally, press the export button and wait for the video.";
+    let text = "So, um, welcome to this short tutorial. First, open the settings page. \
+                Then choose the output folder. Finally, um, press the export button and wait for the video.";
     let made = Command::new("flite")
         .args(["-voice", "slt", "-t", text, "-o"])
         .arg(&wav)
@@ -198,9 +200,5 @@ fn synthetic_voice(model: &Path) {
         .collect();
     let right = expected.iter().filter(|w| heard.contains(w)).count();
     assert!(right * 10 >= expected.len() * 9, "{heard:?}");
-    assert_eq!(
-        t.words.iter().filter(|w| w.text.ends_with('.')).count(),
-        4,
-        "{heard:?}"
-    );
+    assert!(heard.contains(&"um".to_string()), "{heard:?}");
 }
