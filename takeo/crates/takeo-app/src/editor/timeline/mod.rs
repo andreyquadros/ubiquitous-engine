@@ -15,7 +15,7 @@ use super::engine::Engine;
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
-use crate::theme::{mono, semibold, Tokens};
+use crate::theme::{mono, Tokens};
 use crate::widgets::icon_button;
 use egui::{
     pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Id as UiId, Key, Layout, Modifiers,
@@ -143,11 +143,6 @@ impl Timeline {
             self.width / 2.0
         };
         self.zoom(factor, x, d.doc.duration());
-    }
-    #[cfg(test)]
-    pub fn lanes_of(&mut self, d: &Desk) -> Vec<(Kind, usize)> {
-        self.refresh(d);
-        self.lanes.lanes.iter().map(|l| (l.kind, l.items.len())).collect()
     }
     fn refresh(&mut self, d: &Desk) {
         if self.lanes.rev != d.doc.rev() {
@@ -733,7 +728,7 @@ impl Timeline {
                 else {
                     return;
                 };
-                let w = ((s.x(r.end) - s.x(r.start)).min(260.0)).max(20.0);
+                let w = (s.x(r.end) - s.x(r.start)).clamp(20.0, 260.0);
                 let left = q.x - grab.min(w - 10.0);
                 let ghost = Rect::from_min_size(pos2(left, row.top() - 4.0), vec2(w, row.height()));
                 p.rect_filled(ghost, 7, Tokens::VIDEO.gamma_multiply(0.75));
@@ -1120,7 +1115,7 @@ impl Timeline {
                     TimeRange::new(r.start.min(d.playhead), d.playhead)
                 };
                 d.sel = Sel::None;
-                d.range = (r.len() > 0).then_some(r);
+                d.range = (!r.is_empty()).then_some(r);
             }
         }
     }

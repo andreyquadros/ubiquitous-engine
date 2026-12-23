@@ -186,16 +186,11 @@ impl Pen {
                 });
             }
         }
-        if !resp.is_pointer_button_down_on() && !resp.dragged() {
-            if self.began.take().is_some() {
-                // A single click is a dot with the pen and nothing with the rest.
-                if self
-                    .strokes
-                    .last()
-                    .is_some_and(|s| s.points.len() < 2 && s.tool != InkTool::Pen)
-                {
-                    self.strokes.pop();
-                }
+        if !resp.is_pointer_button_down_on() && !resp.dragged() && self.began.take().is_some() {
+            // A single click is a dot with the pen and nothing with the rest.
+            let dot = |s: &InkStroke| s.points.len() < 2 && s.tool != InkTool::Pen;
+            if self.strokes.last().is_some_and(dot) {
+                self.strokes.pop();
             }
         }
         for s in &self.strokes {

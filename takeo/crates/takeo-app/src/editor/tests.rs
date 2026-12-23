@@ -355,15 +355,30 @@ impl eframe::App for Bench {
     }
 }
 struct Rig {
+    patience: Duration,
+    /// Rounds without news before the picture counts as finished: real files take a while to answer.
+    calm: u32,
     h: Harness<'static, Bench>,
     fake: Arc<Fake>,
     _one: MutexGuard<'static, ()>,
 }
 fn rig_with(lang: Lang, size: (f32, f32), ppp: f32, p: Project, fake: Fake, ai: bool) -> Rig {
+    let fake = Arc::new(fake);
+    let dir = ProjectDir { dir: "/none".into() };
+    rig_on(lang, size, ppp, (dir, p, None), fake.clone(), fake, ai)
+}
+fn rig_on(
+    lang: Lang,
+    size: (f32, f32),
+    ppp: f32,
+    (dir, p, auto): (ProjectDir, Project, Option<AutoRequest>),
+    engine: Arc<dyn Engine>,
+    fake: Arc<Fake>,
+    ai: bool,
+) -> Rig {
     let one = ONE.lock();
     i18n::set(lang);
-    let fake = Arc::new(fake);
-    let engine = fake.clone();
+    let auto_runs = auto.is_some();
     let h = Harness::builder()
         .with_size(vec2(size.0, size.1))
         .with_pixels_per_point(ppp)
@@ -381,8 +396,7 @@ fn rig_with(lang: Lang, size: (f32, f32), ppp: f32, p: Project, fake: Fake, ai: 
                 shell.settings.ai.enabled = true;
                 shell.keys.insert(shell.settings.ai.provider, "k".into());
             }
-            let dir = ProjectDir { dir: "/none".into() };
-            let mut e = Editor::open_with(&cc.egui_ctx, &shell.gpu, engine, dir, p, None);
+            let mut e = Editor::open_with(&cc.egui_ctx, &shell.gpu, engine, dir, p, auto);
             fn none(rx: Option<PathBuf>) -> Receiver<Option<PathBuf>> {
                 let (tx, r) = std::sync::mpsc::channel();
                 tx.send(rx).unwrap();
@@ -395,7 +409,13 @@ fn rig_with(lang: Lang, size: (f32, f32), ppp: f32, p: Project, fake: Fake, ai: 
             };
             Bench { e, shell, went: None }
         });
-    let mut r = Rig { h, fake, _one: one };
+    let mut r = Rig {
+        h,
+        fake,
+        patience: Duration::from_secs(if auto_runs { 240 } else { 8 }),
+        calm: if auto_runs { 80 } else { 4 },
+        _one: one,
+    };
     r.settle();
     r
 }
@@ -411,9 +431,9 @@ impl Rig {
     }
     /// Until the preview shows what was asked, and nothing moves on the screen.
     fn settle(&mut self) {
-        let end = Instant::now() + Duration::from_secs(8);
+        let end = Instant::now() + self.patience;
         let (mut calm, mut drawn) = (0, 0);
-        while calm < 4 && Instant::now() < end {
+        while calm < self.calm && Instant::now() < end {
             self.h.run_steps(2);
             std::thread::sleep(Duration::from_millis(12));
             let now = self.h.state_mut().e.preview.poll();
@@ -429,7 +449,7 @@ impl Rig {
             };
             calm = if still { calm + 1 } else { 0 };
         }
-        assert!(calm >= 4, "the preview did not settle");
+        assert!(calm >= self.calm, "the preview did not settle");
     }
     fn at(&mut self, t: Us) {
         self.d().go(t);
@@ -966,4 +986,111 @@ fn what_is_dropped_lands_where_it_belongs() {
     r.h.state_mut().e.import(vec!["/x/planilha.xlsx".into()]);
     r.settle();
     r.h.get_by_label_contains("planilha.xlsx");
+}
+
+/// The same editor over the real engine and the real compositor, with files on the disk.
+#[test]
+#[ignore = "makes and exports a real video: needs ffmpeg and some minutes"]
+fn the_real_engine_edits_shows_and_exports_the_demonstration() {
+    let home = tempfile::tempdir().unwrap();
+    let new = takeo_engine::NewProject::default();
+    let began = Instant::now();
+    let (dir, p) =
+        takeo_engine::demo_project(home.path(), &new, &mut |_| {}, &AtomicBool::new(false)).unwrap();
+    println!("demonstration in {:?}", began.elapsed());
+    let request = AutoRequest {
+        options: takeo_core::autoedit::AutoEditOptions::default(),
+        ..Default::default()
+    };
+    let raw = p.clone();
+    let mut r = rig_on(
+        Lang::PtBr,
+        (1440.0, 900.0),
+        1.0,
+        (dir.clone(), p, Some(request)),
+        Arc::new(super::engine::Native),
+        Arc::new(Fake::default()),
+        false,
+    );
+    let began = Instant::now();
+    while r.h.state().e.auto.running() {
+        assert!(
+            began.elapsed() < Duration::from_secs(300),
+            "the automatic edit never ends"
+        );
+        r.h.run_steps(1);
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    println!("edited in {:?}", began.elapsed());
+    r.settle();
+    r.shot("real-auto");
+    r.click(t(K::SeeResult));
+    r.d().play = Some(false);
+    r.settle();
+    assert!(!r.p().zooms.is_empty(), "the automatic edit made no zoom");
+    let all = r.d().doc.duration();
+    println!("{} s of video, {:?}", all / SEC, r.p().zooms.len());
+    for k in 0..8 {
+        r.at(all * (2 * k + 1) / 16);
+        r.shot(&format!("real-{k}"));
+    }
+    // Playing really moves, and draws new pictures while it does.
+    r.at(4 * SEC);
+    let before = r.h.state_mut().e.preview.poll();
+    r.d().play = Some(true);
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(2) {
+        r.h.run_steps(1);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let after = r.h.state_mut().e.preview.poll();
+    println!(
+        "played {} ms and drew {} pictures in 2 s",
+        (after.position - before.position) / 1000,
+        after.drawn - before.drawn
+    );
+    assert!(after.position > before.position && after.drawn > before.drawn + 2);
+    r.d().play = Some(false);
+    r.settle();
+
+    r.d().add_full();
+    let full = r.d().playhead;
+    r.at(full + SEC);
+    r.shot("real-full-screen");
+    r.key(Modifiers::NONE, Key::B);
+    let q = r.picture();
+    r.drag(at(q, 0.3, 0.4), at(q, 0.6, 0.6));
+    r.drag(at(q, 0.6, 0.35), at(q, 0.35, 0.65));
+    r.key(Modifiers::NONE, Key::Enter);
+    r.shot("real-board");
+    r.key(Modifiers::NONE, Key::V);
+    r.shot("real-theater");
+    r.key(Modifiers::NONE, Key::V);
+
+    // The document on the disk opens again just as it is here.
+    r.h.state_mut().e.save().unwrap();
+    let (_, read) = ProjectDir::open(&dir.dir).unwrap();
+    assert_eq!(read, *r.p());
+    assert_ne!(read, raw);
+
+    // The whole way of an export, small so it is quick.
+    let out = home.path().join("saida.mp4");
+    let mut p = r.p().clone();
+    let clip = p.clips.iter().position(|c| c.take_id().is_some()).unwrap();
+    p.clips = vec![p.clips[clip].clone()];
+    p.clips[0].range.end = p.clips[0].range.start + 6 * SEC;
+    let s = ExportSettings {
+        resolution: 360,
+        fps: 30,
+        ..p.export.clone()
+    };
+    let job = super::engine::Native.export(&dir, Arc::new(p), &s, &out).unwrap();
+    let end = loop {
+        if let Some(d) = job.progress().done {
+            break d;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(end.unwrap(), out);
+    assert!(std::fs::metadata(&out).unwrap().len() > 20_000);
 }

@@ -13,7 +13,10 @@ pub fn command() -> &'static str {
         "Ctrl"
     }
 }
-fn groups() -> [(K, Vec<(Vec<&'static str>, K)>); 4] {
+/// Keys held together, and what they do.
+type Line = (Vec<&'static str>, K);
+
+fn groups() -> [(K, Vec<Line>); 4] {
     let c = command();
     [
         (

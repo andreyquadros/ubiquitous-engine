@@ -7,11 +7,14 @@ pub const IMAGES: &[&str] = &["png", "jpg", "jpeg", "webp"];
 pub const SOUNDS: &[&str] = &["mp3", "wav", "m4a", "aac", "flac", "ogg"];
 pub const VIDEOS: &[&str] = &["mp4", "mov", "mkv", "webm", "m4v", "avi"];
 
+/// The file the person picks, `None` when they change their mind.
+pub type Chosen = Receiver<Option<PathBuf>>;
+
 /// What reaches outside the window. Replaced in the tests, which have none and must not touch the person's files.
 #[derive(Clone, Copy)]
 pub struct Dialogs {
-    pub open: fn(&eframe::Frame, &egui::Context, &str, &[&str]) -> Receiver<Option<PathBuf>>,
-    pub save: fn(&eframe::Frame, &egui::Context, &str, &str, &str) -> Receiver<Option<PathBuf>>,
+    pub open: fn(&eframe::Frame, &egui::Context, &str, &[&str]) -> Chosen,
+    pub save: fn(&eframe::Frame, &egui::Context, &str, &str, &str) -> Chosen,
     pub reveal: fn(&Path) -> std::io::Result<()>,
 }
 impl Default for Dialogs {
@@ -23,7 +26,7 @@ impl Default for Dialogs {
 fn wait(
     ctx: &egui::Context,
     f: impl std::future::Future<Output = Option<rfd::FileHandle>> + Send + 'static,
-) -> Receiver<Option<PathBuf>> {
+) -> Chosen {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
@@ -33,19 +36,13 @@ fn wait(
     });
     rx
 }
-fn open(frame: &eframe::Frame, ctx: &egui::Context, name: &str, ext: &[&str]) -> Receiver<Option<PathBuf>> {
+fn open(frame: &eframe::Frame, ctx: &egui::Context, name: &str, ext: &[&str]) -> Chosen {
     let d = rfd::AsyncFileDialog::new()
         .add_filter(name, ext)
         .set_parent(frame);
     wait(ctx, d.pick_file())
 }
-fn save(
-    frame: &eframe::Frame,
-    ctx: &egui::Context,
-    title: &str,
-    name: &str,
-    ext: &str,
-) -> Receiver<Option<PathBuf>> {
+fn save(frame: &eframe::Frame, ctx: &egui::Context, title: &str, name: &str, ext: &str) -> Chosen {
     let mut d = rfd::AsyncFileDialog::new()
         .set_title(title)
         .add_filter(ext.to_uppercase(), &[ext])

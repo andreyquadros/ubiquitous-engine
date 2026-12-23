@@ -26,6 +26,9 @@ pub enum SaveState {
     Failed(String),
 }
 
+/// How a save ended.
+type Saved = Result<(), String>;
+
 pub struct Doc {
     pub dir: ProjectDir,
     engine: Arc<dyn Engine>,
@@ -36,7 +39,7 @@ pub struct Doc {
     rev: u64,
     saved: Arc<Project>,
     changed: Instant,
-    saving: Option<(Arc<Project>, Receiver<Result<(), String>>)>,
+    saving: Option<(Arc<Project>, Receiver<Saved>)>,
     failed: Option<(String, Instant)>,
     /// Last refused edit, until someone shows it.
     pub error: Option<String>,

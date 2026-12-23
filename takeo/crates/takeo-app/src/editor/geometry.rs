@@ -66,11 +66,6 @@ impl Places {
     }
 }
 
-/// Position of `p` inside `r`, 0..1.
-pub fn unit(r: Rect, p: Vec2) -> Vec2 {
-    Vec2::new((p.x - r.x) / r.w.max(1e-3), (p.y - r.y) / r.h.max(1e-3))
-}
-
 /// These two have a place of their own, whatever the document says.
 pub fn space_of(o: &Overlay) -> Space {
     match o.kind {
@@ -265,6 +260,11 @@ pub fn active<'a, T>(map: &TimelineMap, list: &'a [T], span: impl Fn(&T) -> &Spa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Position of `p` inside `r`, 0..1.
+    fn unit(r: Rect, p: Vec2) -> Vec2 {
+        Vec2::new((p.x - r.x) / r.w, (p.y - r.y) / r.h)
+    }
     use takeo_core::scene::{Group, VideoRef};
 
     fn video(path: &str, rect: Rect, uv: Rect) -> Draw {

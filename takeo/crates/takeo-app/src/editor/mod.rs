@@ -562,7 +562,7 @@ impl Editor {
                 self.desk.complain(tf(K::UnknownFile, &[("name", &name)]));
                 continue;
             };
-            self.work.import(ctx, &mut self.desk, &self.engine, what, f);
+            self.work.import(ctx, &self.desk, &self.engine, what, f);
         }
     }
 
