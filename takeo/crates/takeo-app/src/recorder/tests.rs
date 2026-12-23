@@ -327,7 +327,8 @@ fn from_the_first_click_to_the_project() {
         bar::contents(ui, sh)
     });
     h.run_steps(2);
-    h.get_by_label("Som do PC: Ligado").click();
+    let computer = if cfg!(target_os = "macos") { "Mac" } else { "PC" };
+    h.get_by_label(format!("Som do {computer}: Ligado").as_str()).click();
     h.run_steps(2);
     h.get_by_label("Gravar").click();
     until(&mut h, "recording", |d| {
