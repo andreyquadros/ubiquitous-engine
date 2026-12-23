@@ -463,3 +463,29 @@ fn what_the_computer_played_in_a_pause_is_heard_in_the_video() {
     takeo_media::audio::write_wav(&dir.resolve("take-1-system.wav"), &tone).unwrap();
     assert_eq!(lost(), 0);
 }
+
+#[test]
+fn what_a_killed_export_left_is_cleaned_by_the_next() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, p) = recording(tmp.path(), 320, 180, SEC);
+    let left_by = |id: &str| {
+        let d = dir.dir.join(format!(".takeo-{id}"));
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join(".takeo-0123456789.video.mp4"), "meio").unwrap();
+        let lock = std::fs::File::create(d.join("lock")).unwrap();
+        (d, lock)
+    };
+    let (dead, lock) = left_by("00000000aa");
+    drop(lock);
+    // Another export, still running, and a folder that only looks like one.
+    let (alive, lock) = left_by("00000000bb");
+    lock.lock().unwrap();
+    let theirs = dir.dir.join(".takeo-minhas-notas");
+    std::fs::create_dir(&theirs).unwrap();
+    std::fs::write(theirs.join("lock"), "").unwrap();
+    let out = export(&dir, &p, &small(), "video.mp4");
+    assert!(probe(&out).is_ok());
+    assert!(!dead.exists());
+    assert!(alive.join(".takeo-0123456789.video.mp4").exists() && theirs.exists());
+    assert_eq!(leftovers(&dir).len(), 2, "{:?}", leftovers(&dir));
+}
