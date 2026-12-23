@@ -39,6 +39,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: takeo
+          # A failed test is no reason to compile everything again.
+          cache-on-failure: true
       - name: System libraries
         run: |
           sudo apt-get update
@@ -74,6 +76,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: takeo
+          # A failed test is no reason to compile everything again.
+          cache-on-failure: true
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Also when the lint fails: one run should tell everything that is wrong on a system we have no machine for.
       - name: Tests (native codecs, no ffmpeg on the machine)
@@ -117,6 +121,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: takeo
+          # A failed test is no reason to compile everything again.
+          cache-on-failure: true
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
         # A test that hangs shows its name in the log only when the step ends.
