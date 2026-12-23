@@ -5,7 +5,7 @@ use super::desk::*;
 use super::engine::{Engine, Export, Playback, Result};
 use super::*;
 use crate::app::Shell;
-use crate::i18n::{self, Lang};
+use crate::i18n::Lang;
 use crate::settings::Settings;
 use egui::{pos2, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -22,9 +22,6 @@ use takeo_core::scene::{Frame as Shot, SceneContext};
 use takeo_core::telemetry::Telemetry;
 use takeo_core::time::TimeRange;
 use takeo_engine::{AutoOutcome, ExportProgress, Stage};
-
-/// The language is global, and so is the graphics card.
-static ONE: Mutex<()> = Mutex::new(());
 
 // ------------------------------------------------------------------------------------------ stand-in
 
@@ -376,8 +373,7 @@ fn rig_on(
     fake: Arc<Fake>,
     ai: bool,
 ) -> Rig {
-    let one = ONE.lock();
-    i18n::set(lang);
+    let one = crate::fake::speak(lang);
     let auto_runs = auto.is_some();
     let h = Harness::builder()
         .with_size(vec2(size.0, size.1))
