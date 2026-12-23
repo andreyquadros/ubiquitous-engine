@@ -17,7 +17,7 @@ use crate::runs::{runs, Run};
 use crate::scene::SceneContext;
 use crate::telemetry::Telemetry;
 use crate::time::{merge_ranges, TimeRange, Us, MS, SEC};
-use crate::timeline::TimelineMap;
+use crate::timeline::{keep_music, TimelineMap};
 use serde::{Deserialize, Serialize};
 use speech::{covered, overlaps_any, subtract, TakePlan};
 use std::collections::HashMap;
@@ -121,6 +121,7 @@ pub fn auto_edit(
     opts: &AutoEditOptions,
 ) -> AutoEditReport {
     let mut report = AutoEditReport::default();
+    let before = TimelineMap::new(project).duration;
     let nothing = TakeAnalysis::default();
     let plans: HashMap<Id, TakePlan> = project
         .takes
@@ -145,6 +146,7 @@ pub fn auto_edit(
     put_cards(project, opts);
 
     let map = TimelineMap::new(project);
+    keep_music(&mut project.music, before, map.duration);
     let runs = runs(project, &map);
     let mut layouts = camera_layouts(project, &map, &runs, &plans, opts);
     let zooms = zoom::plan(project, &map, &runs, &plans, &layouts, opts);

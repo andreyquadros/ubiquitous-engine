@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use takeo_core::model::*;
 use takeo_core::ops::{repair, validate};
 use takeo_core::telemetry::Telemetry;
+use takeo_core::timeline::{keep_music, TimelineMap};
 use takeo_media::MediaError;
 
 pub const DOCUMENT: &str = "project.json";
@@ -658,8 +659,11 @@ pub fn finish_recording(
     while p.takes.iter().any(|t| t.id == take.id) {
         take.id = new_id("take");
     }
+    let before = TimelineMap::new(&p).duration;
     p.clips.push(Clip::take(&take.id, 0, take.duration));
     p.takes.push(take);
+    let now = TimelineMap::new(&p).duration;
+    keep_music(&mut p.music, before, now);
     repair(&mut p);
     dir.save(&p)?;
     Ok(p)

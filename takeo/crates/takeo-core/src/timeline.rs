@@ -3,7 +3,7 @@
 //! The map is rebuilt from the clips whenever they change and is the only place that knows about speed and
 //! cuts: everything else asks it.
 
-use crate::model::{Anchor, Clip, Project, Span};
+use crate::model::{Anchor, Clip, MusicTrack, Project, Span};
 use crate::time::{merge_ranges, subtract_ranges, TimeRange, Us, MS};
 
 /// A stretch played without interruption at one speed. A clip with cuts gives several.
@@ -141,6 +141,16 @@ impl TimelineMap {
                 }
             }
             _ => Span::timeline(r.start, r.end),
+        }
+    }
+}
+
+/// Music that went to the end of the video still does when the video grows from `before` to `now`. When it gets
+/// shorter nothing changes: what is beyond the end is not heard, and is there if the video grows back.
+pub fn keep_music(music: &mut [MusicTrack], before: Us, now: Us) {
+    for m in music {
+        if m.span.anchor == Anchor::Timeline && before > 0 && m.span.end >= before {
+            m.span.end = m.span.end.max(now);
         }
     }
 }

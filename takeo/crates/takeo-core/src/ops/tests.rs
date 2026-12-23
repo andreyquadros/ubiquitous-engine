@@ -2022,3 +2022,32 @@ fn any_file_that_can_be_read_is_repaired() {
         "the damage says little: {read} read, {broken} broken"
     );
 }
+#[test]
+fn music_that_goes_to_the_end_still_does_when_the_video_grows() {
+    let mut p = project();
+    let end = |p: &Project| TimelineMap::new(p).duration;
+    let track = |id: &str, a, b| MusicTrack {
+        id: id.into(),
+        path: "a.mp3".into(),
+        span: Span::timeline(a, b),
+        ..Default::default()
+    };
+    p.music = vec![track("all", 0, end(&p)), track("intro", 0, end(&p) / 2)];
+    let (before, intro) = (end(&p), p.music[1].clone());
+    let card = EditOp::InsertCard {
+        index: 0,
+        card: Card::default(),
+        duration: 3 * SEC,
+    };
+    apply(&mut p, &card).unwrap();
+    assert_eq!(end(&p), before + 3 * SEC);
+    assert_eq!(p.music[0].span, Span::timeline(0, end(&p)));
+    // Shorter and long again: still to the end.
+    apply(&mut p, &EditOp::CutRange { start: 0, end: SEC }).unwrap();
+    apply(&mut p, &card).unwrap();
+    assert!(p.music[0].span.end >= end(&p));
+    assert_eq!(
+        p.music[1], intro,
+        "what ends before the video stays where it was put"
+    );
+}
