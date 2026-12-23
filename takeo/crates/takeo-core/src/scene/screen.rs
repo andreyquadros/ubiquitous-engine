@@ -135,12 +135,12 @@ fn screen(
         ..Video::new(screen_ref(take, src), view.visible)
     }));
     redactions(ctx, t, view.full, view.visible, view.unit, cv, &mut layers);
-    screen_boards(ctx, t, view, &mut layers);
     let place = Place {
         area: view.full,
         unit: view.unit,
         cv: *cv,
     };
+    screen_boards(ctx, t, view, &place, &mut layers);
     screen_overlays(ctx, t, &place, &mut layers);
     pointer(ctx, i, t, view, cv, &mut layers);
     if clipped {

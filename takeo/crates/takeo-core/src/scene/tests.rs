@@ -743,6 +743,46 @@ fn a_whiteboard_covers_the_recording_and_what_it_hides_stays_under_it() {
 }
 
 #[test]
+fn a_whiteboard_added_later_covers_what_was_drawn_on_the_screen() {
+    use crate::ink::{InkPoint, InkStroke};
+    let overlay = |start: Us, kind: OverlayKind| Overlay {
+        span: Span::take(RECORDED, start, 20 * SEC),
+        space: Space::Screen,
+        kind,
+        ..Overlay::default()
+    };
+    let ink = |start: Us, y: f32| {
+        let points = [(0, 0.2), (SEC, 0.8)].map(|(t, x)| InkPoint { t, x, y }).to_vec();
+        let strokes = vec![InkStroke {
+            points,
+            ..InkStroke::default()
+        }];
+        overlay(start, OverlayKind::Ink { strokes })
+    };
+    let style = BoardStyle::White;
+    // The one drawn on the board comes first in the list: what counts is when.
+    let ctx = plain(|p| {
+        p.overlays = vec![
+            ink(12 * SEC, 0.7),
+            ink(5 * SEC, 0.3),
+            overlay(10 * SEC, OverlayKind::Board { style }),
+        ]
+    });
+    let order = |t: Us| {
+        let mut v = vec![];
+        walk(&ctx.frame(t, 1920, 1080, false).layers, &mut |d| match d {
+            Draw::Shape(s) if s.fill == Paint::Solid(style.background()) => v.push("board"),
+            Draw::Line(l) if l.points[0].y < 540.0 => v.push("screen ink"),
+            Draw::Line(_) => v.push("board ink"),
+            _ => {}
+        });
+        v
+    };
+    assert_eq!(order(8 * SEC), ["screen ink"]);
+    assert_eq!(order(15 * SEC), ["screen ink", "board", "board ink"]);
+}
+
+#[test]
 fn the_camera_shrinks_in_its_corner_while_zoomed() {
     let ctx = plain(|p| {
         p.zooms = vec![Zoom {

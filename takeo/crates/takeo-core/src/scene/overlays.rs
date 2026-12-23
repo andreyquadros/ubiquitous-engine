@@ -140,8 +140,20 @@ fn drawing_time(ctx: &SceneContext, o: &Overlay, r: TimeRange, t: Us) -> Us {
     }
 }
 
+/// A mark made on the screen before a whiteboard was opened over it.
+fn under_board(ctx: &SceneContext, t: Us, o: &Overlay, r: TimeRange) -> bool {
+    matches!(o.kind, OverlayKind::Ink { .. })
+        && active(ctx, t)
+            .any(|(b, br)| matches!(b.kind, OverlayKind::Board { .. }) && !on_canvas(b) && r.start < br.start)
+}
+
 /// Whiteboards lie right over the recording, under every other element, and end where it ends.
-pub fn screen_boards(ctx: &SceneContext, t: Us, view: &View, out: &mut Vec<Draw>) {
+pub fn screen_boards(ctx: &SceneContext, t: Us, view: &View, place: &Place, out: &mut Vec<Draw>) {
+    for (o, r) in active(ctx, t).filter(|(o, _)| !on_canvas(o)) {
+        if under_board(ctx, t, o, r) {
+            overlay(ctx, o, r, t, place, out);
+        }
+    }
     for (o, r) in active(ctx, t).filter(|(o, _)| !on_canvas(o)) {
         if let OverlayKind::Board { style } = o.kind {
             let opacity = anim(o, r, t, view.unit).opacity;
@@ -164,7 +176,9 @@ pub fn screen_overlays(ctx: &SceneContext, t: Us, place: &Place, out: &mut Vec<D
     for (o, r) in
         active(ctx, t).filter(|(o, _)| !on_canvas(o) && !matches!(o.kind, OverlayKind::Board { .. }))
     {
-        overlay(ctx, o, r, t, place, out);
+        if !under_board(ctx, t, o, r) {
+            overlay(ctx, o, r, t, place, out);
+        }
     }
 }
 pub fn canvas_overlays(ctx: &SceneContext, t: Us, cv: &Canvas, out: &mut Vec<Draw>) {
