@@ -1213,6 +1213,21 @@ fn tilt_is_a_perspective_around_the_centre() {
 }
 
 #[test]
+fn a_deep_zoom_of_a_tilted_picture_is_drawn() {
+    // Whole, the sheet would be 40 times the canvas and fit in no texture.
+    let g = Group {
+        layers: vec![fill(1000, 500, Color::WHITE)],
+        tilt: Vec2::new(1.0, 0.5),
+        scale: 40.0,
+        ..Default::default()
+    };
+    let p = draw(1000, 500, vec![Draw::Group(g)]);
+    for (x, y) in [(0, 0), (999, 0), (500, 250), (0, 499), (999, 499)] {
+        assert_eq!(p.r(x, y), 255, "{x} {y}");
+    }
+}
+
+#[test]
 fn motion_blur_leaves_no_stripes() {
     // One bright column exposed over 24 pixels is an even grey band, not a comb.
     let column = solid(Rect::new(50.0, 0.0, 1.0, 20.0), Color::WHITE);
@@ -1460,6 +1475,9 @@ fn hostile_numbers_never_break_a_frame() {
     let mut r = own();
     let mut src = Source::with("a", nv12(20, 20, (128, 128), |_, _| 235));
     let mut broken = vec![];
+    // Straight to the log: what the test prints is lost when the step of the CI runs out of time.
+    let say = |s: &str| std::io::Write::write_all(&mut std::io::stderr(), format!("{s}\n").as_bytes());
+    let began = std::time::Instant::now();
     for v in bad {
         for rect in [
             Rect::new(v, 0.0, 10.0, 10.0),
@@ -1563,14 +1581,23 @@ fn hostile_numbers_never_break_a_frame() {
                     height: 32,
                     layers,
                 };
+                let t = std::time::Instant::now();
                 if let Err(e) = r.render_rgba(&f, &mut src) {
-                    broken.push(format!("{v} {rect:?}: {e}\n{:?}", f.layers.first()));
-                    r = own();
+                    let what = format!("{v} {rect:?}: {e}\n{:?}", f.layers.first());
+                    say(&what).expect("stderr");
+                    broken.push(what);
+                    // Waiting for the driver that hangs would hang this too.
+                    std::mem::forget(std::mem::replace(&mut r, own()));
+                }
+                if t.elapsed().as_secs() >= 5 {
+                    let first = f.layers.first();
+                    say(&format!("{v} {rect:?} took {:?}\n{first:?}", t.elapsed())).expect("stderr");
                 }
                 assert!(broken.len() < 4, "{}", broken.join("\n\n"));
             }
         }
     }
+    say(&format!("hostile numbers: {:?}", began.elapsed())).expect("stderr");
     assert!(broken.is_empty(), "{}", broken.join("\n\n"));
     let p = shoot(&mut r, &mut src, 32, 32, vec![fill(32, 32, Color::WHITE)]);
     assert_eq!(p.r(16, 16), 255);

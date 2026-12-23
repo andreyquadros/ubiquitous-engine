@@ -1633,8 +1633,24 @@ impl Painter<'_> {
         if let Some((r, _)) = clip {
             need = cut(need, grow(r, 1.0));
         }
-        if !tilted {
-            need = cut(need, t.area.rect());
+        let rows = if tilted {
+            tilt_rows(g.tilt, self.canvas, own.s, parent)
+        } else {
+            IDENTITY
+        };
+        // Only what will be seen: a deep zoom of a tilted picture would not fit in a texture.
+        let seen = if tilted {
+            seen_through(&rows, grow(t.area.rect(), 16.0))
+        } else {
+            Some(t.area.rect())
+        };
+        if let Some(seen) = seen {
+            need = cut(need, seen);
+        }
+        // Nothing sensible goes behind the eye or that far, and software adapters take minutes to draw it.
+        if tilted && !lands_near(&rows, grow(need, 2.0)) {
+            tracing::warn!("grupo inclinado demais; não foi desenhado");
+            return;
         }
         let mut full = need;
         let reach = if blurred {
@@ -1670,13 +1686,8 @@ impl Painter<'_> {
             self.build_mips(&s);
         }
 
-        let rows = if tilted {
-            tilt_rows(g.tilt, self.canvas, own.s, parent)
-        } else {
-            IDENTITY
-        };
         // The quad: the visible part of the group's canvas.
-        let quad = if tilted { cut(sheet, area.rect()) } else { need };
+        let quad = need;
         let (clip, radius) = clip.unwrap_or((grow(quad, 8.0), 0.0));
         let (e, n) = corner_pair(radius, clip);
         let centre = own.pt(g.blur.center);
@@ -1743,6 +1754,44 @@ fn tilt_rows(tilt: Vec2, canvas: Vec2, dense: f32, parent: Xf) -> [[f32; 4]; 3] 
         row(y, cy, parent.t.y),
         [w[0], w[1], w[2], 0.0],
     ]
+}
+
+/// Bounds, in the group's pixels, of what is seen inside `r` of the parent. `None` when the horizon is in it.
+fn seen_through(rows: &[[f32; 4]; 3], r: Rect) -> Option<Rect> {
+    let m = rows.map(|r| [f64::from(r[0]), f64::from(r[1]), f64::from(r[2])]);
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    // Columns of the inverse, times the determinant.
+    let inv = [cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1])];
+    let det = (0..3).map(|i| m[0][i] * inv[0][i]).sum::<f64>();
+    let mut b: Option<Rect> = None;
+    for (x, y) in corners_of(r) {
+        let at = |i: usize| (inv[0][i] * x + inv[1][i] * y + inv[2][i]) / det;
+        let w = at(2);
+        if !w.is_finite() || w < 1e-3 {
+            return None;
+        }
+        let p = Rect::new((at(0) / w) as f32, (at(1) / w) as f32, 0.0, 0.0);
+        b = Some(b.map_or(p, |b| join(b, p)));
+    }
+    b.filter(|b| finite(&arr(*b)))
+}
+fn corners_of(r: Rect) -> [(f64, f64); 4] {
+    let (l, t, right, b) = (r.x.into(), r.y.into(), r.right().into(), r.bottom().into());
+    [(l, t), (right, t), (l, b), (right, b)]
+}
+/// Whether a rectangle of the group is drawn in front of the eye and at coordinates a rasteriser can work with.
+fn lands_near(rows: &[[f32; 4]; 3], r: Rect) -> bool {
+    corners_of(r).iter().all(|(x, y)| {
+        let at = |r: [f32; 4]| f64::from(r[0]) * x + f64::from(r[1]) * y + f64::from(r[2]);
+        let w = at(rows[2]);
+        w > 0.02 && (at(rows[0]) / w).abs() < 65536.0 && (at(rows[1]) / w).abs() < 65536.0
+    })
 }
 
 /// Bounds of a rectangle after it turns around its centre.
@@ -1950,5 +1999,33 @@ mod tests {
             w(0.0) > 1.0 && w(100.0) < 1.0,
             "a positive angle takes the top away"
         );
+    }
+
+    #[test]
+    fn what_is_seen_of_a_tilted_sheet_is_what_lands_on_the_picture() {
+        let here = Xf {
+            s: 1.0,
+            t: Vec2::ZERO,
+        };
+        let c = Vec2::new(200.0, 100.0);
+        let rows = tilt_rows(Vec2::new(20.0, -15.0), c, 1.0, here);
+        let screen = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let seen = seen_through(&rows, screen).expect("no horizon");
+        let mut land = Rect::new(100.0, 50.0, 0.0, 0.0);
+        for (x, y) in corners_of(seen) {
+            let d = |r: [f32; 4]| r[0] * x as f32 + r[1] * y as f32 + r[2];
+            let p = Rect::new(d(rows[0]) / d(rows[2]), d(rows[1]) / d(rows[2]), 0.0, 0.0);
+            land = join(land, p);
+        }
+        assert_eq!(
+            cut(land, screen),
+            screen,
+            "a part that is seen is missing: {land:?}"
+        );
+        assert!(land.w < 400.0 && land.h < 200.0, "{land:?}");
+        assert!(lands_near(&rows, seen));
+        // Far to the left of a sheet whose left side comes closer: behind the eye.
+        let steep = tilt_rows(Vec2::new(75.0, 0.0), c, 1.0, here);
+        assert!(!lands_near(&steep, Rect::new(-1e6, 0.0, 200.0, 100.0)));
     }
 }
