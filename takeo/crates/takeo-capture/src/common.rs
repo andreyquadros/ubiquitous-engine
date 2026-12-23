@@ -7,7 +7,7 @@
 use crate::{CaptureError, InkEvent, RecordConfig, RecordStatus, Recording, Result};
 use parking_lot::Mutex;
 use std::fs::File;
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
@@ -132,10 +132,12 @@ pub struct AudioTrack {
     path: PathBuf,
     level: Arc<AtomicU32>,
     lost: AtomicU64,
+    trouble: Trouble,
 }
 impl AudioTrack {
     pub fn create(path: &Path, clock: Arc<SessionClock>) -> std::io::Result<Self> {
-        let mut wav = WavWriter::create(path)?;
+        let mut wav = WavWriter::new(File::create(path)?)?;
+        let trouble = wav.trouble.clone();
         // About ten seconds of buffers: the callback of the audio device must never wait for the disk.
         let (tx, rx) = crossbeam_channel::bounded::<(i64, Vec<f32>)>(1000);
         let thread = std::thread::Builder::new()
@@ -144,8 +146,8 @@ impl AudioTrack {
                 let mut al = Aligner { next: 0 };
                 for (t, pcm) in rx {
                     let p = al.place(t, pcm.len() / 2);
-                    wav.silence(p.silence)?;
-                    wav.write(&pcm[p.skip * 2..])?;
+                    wav.silence(p.silence);
+                    wav.write(&pcm[p.skip * 2..]);
                 }
                 wav.finish()
             })?;
@@ -156,6 +158,7 @@ impl AudioTrack {
             path: path.into(),
             level: Arc::default(),
             lost: AtomicU64::new(0),
+            trouble,
         })
     }
     /// Interleaved stereo f32 at 48 kHz; `host_ns` is the capture time of the first sample.
@@ -183,6 +186,10 @@ impl AudioTrack {
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Relaxed))
     }
+    /// The sound is not reaching the disk now: why. It goes on by itself when the disk lets it.
+    pub fn trouble(&self) -> Option<String> {
+        self.trouble.lock().clone()
+    }
     /// `None` when not a single sample arrived. The file is removed in that case.
     pub fn finish(mut self) -> Result<Option<MediaRef>> {
         drop(self.tx.take());
@@ -206,68 +213,123 @@ impl AudioTrack {
     }
 }
 
-struct WavWriter {
-    f: BufWriter<File>,
-    frames: u64,
+/// Every write says where it goes, so one that failed half way (the disk was full for a moment) is simply done again.
+struct WavWriter<F> {
+    f: F,
+    /// Samples that are not on the disk yet, and where they go, in bytes of sound.
+    buf: Vec<u8>,
+    at: u64,
+    /// Sound on the disk without a doubt.
+    safe: u64,
+    /// After a failure the next try waits for this much in the buffer.
+    due: usize,
     header_at: u64,
+    trouble: Trouble,
 }
-impl WavWriter {
-    fn create(path: &Path) -> std::io::Result<Self> {
+/// Why the last write failed, while it does.
+type Trouble = Arc<Mutex<Option<String>>>;
+impl<F: Write + Seek> WavWriter<F> {
+    const HEADER: u64 = 44;
+    const CHUNK: usize = 256 << 10;
+    /// Over 40 s of waiting for the disk. Past this the oldest sound is lost, or a long recording would fill the memory.
+    const MOST: usize = 8 << 20;
+    fn new(f: F) -> std::io::Result<Self> {
         let mut w = Self {
-            f: BufWriter::with_capacity(256 << 10, File::create(path)?),
-            frames: 0,
+            f,
+            buf: vec![],
+            at: 0,
+            safe: 0,
+            due: Self::CHUNK,
             header_at: 0,
+            trouble: Trouble::default(),
         };
         w.header()?;
         Ok(w)
     }
     fn header(&mut self) -> std::io::Result<()> {
         // Sizes saturate: a file past 4 GB (over six hours) is still read to its end by our own reader.
-        let data = u32::try_from(self.frames * 4).unwrap_or(u32::MAX - 36);
-        let f = &mut self.f;
-        f.seek(SeekFrom::Start(0))?;
-        f.write_all(b"RIFF")?;
-        f.write_all(&(data + 36).to_le_bytes())?;
-        f.write_all(b"WAVEfmt ")?;
-        f.write_all(&16u32.to_le_bytes())?;
-        f.write_all(&1u16.to_le_bytes())?;
-        f.write_all(&2u16.to_le_bytes())?;
-        f.write_all(&RATE.to_le_bytes())?;
-        f.write_all(&(RATE * 4).to_le_bytes())?;
-        f.write_all(&4u16.to_le_bytes())?;
-        f.write_all(&16u16.to_le_bytes())?;
-        f.write_all(b"data")?;
-        f.write_all(&data.to_le_bytes())?;
-        f.seek(SeekFrom::End(0))?;
-        self.header_at = self.frames;
+        let data = u32::try_from(self.safe).unwrap_or(u32::MAX - 36);
+        let mut h = Vec::with_capacity(Self::HEADER as usize);
+        h.extend(b"RIFF");
+        h.extend((data + 36).to_le_bytes());
+        h.extend(b"WAVEfmt ");
+        h.extend(16u32.to_le_bytes());
+        h.extend(1u16.to_le_bytes());
+        h.extend(2u16.to_le_bytes());
+        h.extend(RATE.to_le_bytes());
+        h.extend((RATE * 4).to_le_bytes());
+        h.extend(4u16.to_le_bytes());
+        h.extend(16u16.to_le_bytes());
+        h.extend(b"data");
+        h.extend(data.to_le_bytes());
+        self.f.seek(SeekFrom::Start(0))?;
+        self.f.write_all(&h)?;
+        self.header_at = self.safe;
         Ok(())
     }
-    fn write(&mut self, pcm: &[f32]) -> std::io::Result<()> {
-        let mut buf = Vec::with_capacity(pcm.len() * 2);
-        for v in pcm {
-            buf.extend_from_slice(&((v.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
-        }
-        self.f.write_all(&buf)?;
-        self.frames += (pcm.len() / 2) as u64;
-        if self.frames - self.header_at > 5 * RATE as u64 {
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.f.seek(SeekFrom::Start(Self::HEADER + self.at))?;
+        self.f.write_all(&self.buf)?;
+        self.at += self.buf.len() as u64;
+        self.safe = self.at;
+        self.buf.clear();
+        if self.safe - self.header_at > 20 * RATE as u64 {
             self.header()?;
         }
         Ok(())
     }
-    fn silence(&mut self, mut frames: usize) -> std::io::Result<()> {
-        let zero = [0u8; 4096];
-        self.frames += frames as u64;
+    fn add(&mut self, bytes: impl IntoIterator<Item = u8>) {
+        self.buf.extend(bytes);
+        if self.buf.len() < self.due {
+            return;
+        }
+        match self.flush() {
+            Ok(()) => {
+                self.due = Self::CHUNK;
+                *self.trouble.lock() = None;
+            }
+            Err(e) => {
+                let mut t = self.trouble.lock();
+                if t.is_none() {
+                    tracing::error!("audio file: {e}");
+                }
+                *t = Some(e.to_string());
+                if self.buf.len() >= Self::MOST {
+                    // Skipped in the file too, where it reads as silence: what comes after stays in step.
+                    self.at += self.buf.len() as u64;
+                    self.buf.clear();
+                }
+                self.due = self.buf.len() + Self::CHUNK;
+            }
+        }
+    }
+    fn write(&mut self, pcm: &[f32]) {
+        self.add(
+            pcm.iter()
+                .flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes()),
+        );
+    }
+    fn silence(&mut self, mut frames: usize) {
         while frames > 0 {
-            let n = frames.min(zero.len() / 4);
-            self.f.write_all(&zero[..n * 4])?;
+            let n = frames.min(1024);
+            self.add(std::iter::repeat_n(0, n * 4));
             frames -= n;
         }
-        Ok(())
     }
+    /// Frames in the file. An error only when there is nothing in it: a track without its end is still a voice.
     fn finish(mut self) -> std::io::Result<u64> {
-        self.header()?;
-        self.f.flush()?;
-        Ok(self.frames)
+        let r = self.flush().and_then(|()| self.header());
+        match r {
+            Err(e) if self.safe == 0 => Err(e),
+            Err(e) => {
+                tracing::error!("the end of an audio file was lost: {e}");
+                if let Err(e) = self.header() {
+                    tracing::warn!("header of an audio file: {e}");
+                }
+                Ok(self.safe / 4)
+            }
+            Ok(()) => Ok(self.safe / 4),
+        }
     }
 }
 
@@ -675,6 +737,14 @@ impl Recording for Session {
     }
     fn status(&self) -> RecordStatus {
         let h = &self.shared.health;
+        for (track, what) in [
+            (&self.shared.mic, "o som do microfone"),
+            (&self.shared.system, "o som do sistema"),
+        ] {
+            if let Some(why) = track.as_ref().and_then(|t| t.trouble()) {
+                h.warn(format!("{what} não está sendo guardado: {why}"));
+            }
+        }
         RecordStatus {
             elapsed: self.shared.clock.position(self.backend.now_ns()) / 1000,
             paused: self.shared.clock.paused(),
@@ -834,5 +904,90 @@ mod tests {
                 (us(7), us(9), BoardStyle::Black)
             ]
         );
+    }
+
+    /// A file on a disk that somebody else may fill.
+    #[derive(Default, Clone)]
+    struct Disk(Arc<Mutex<(Vec<u8>, usize)>>, usize);
+    impl Seek for Disk {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            let SeekFrom::Start(at) = to else {
+                return Err(std::io::ErrorKind::Unsupported.into());
+            };
+            self.1 = at as usize;
+            Ok(at)
+        }
+    }
+    impl Write for Disk {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            let (data, room) = &mut *self.0.lock();
+            // As much as fits, like a real one: a write may stop half way.
+            let n = b.len().min(room.saturating_sub(self.1));
+            if n == 0 && !b.is_empty() {
+                return Err(std::io::ErrorKind::StorageFull.into());
+            }
+            data.resize(data.len().max(self.1 + n), 0);
+            data[self.1..self.1 + n].copy_from_slice(&b[..n]);
+            self.1 += n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_disk_that_is_full_for_a_moment_costs_nothing() {
+        let disk = Disk::default();
+        disk.0.lock().1 = usize::MAX;
+        let mut w = WavWriter::new(disk.clone()).unwrap();
+        let second = |v: f32| vec![v; RATE as usize * 2];
+        (0..3).for_each(|_| w.write(&second(0.25)));
+        let full = disk.0.lock().0.len() + 1001;
+        disk.0.lock().1 = full;
+        (0..3).for_each(|_| w.write(&second(0.5)));
+        assert!(w.trouble.lock().is_some());
+        disk.0.lock().1 = usize::MAX;
+        (0..3).for_each(|_| w.write(&second(0.75)));
+        assert_eq!(*w.trouble.lock(), None);
+        assert_eq!(w.finish().unwrap(), 9 * RATE as u64);
+        let b = &disk.0.lock().0;
+        assert_eq!(b.len(), 44 + 9 * RATE as usize * 4);
+        let at = |s: f32| {
+            let i = 44 + (s * RATE as f32) as usize * 4;
+            i16::from_le_bytes([b[i], b[i + 1]])
+        };
+        assert_eq!([at(1.5), at(4.5), at(7.5)], [8192, 16384, 24575]);
+    }
+
+    #[test]
+    fn a_disk_that_stays_full_leaves_what_was_recorded_and_bounded_memory() {
+        let disk = Disk::default();
+        disk.0.lock().1 = usize::MAX;
+        let mut w = WavWriter::new(disk.clone()).unwrap();
+        let second = vec![0.25; RATE as usize * 2];
+        (0..10).for_each(|_| w.write(&second));
+        let full = disk.0.lock().0.len();
+        disk.0.lock().1 = full;
+        for _ in 0..100 {
+            w.write(&second);
+            assert!(w.buf.len() <= WavWriter::<Disk>::MOST + second.len() * 2);
+        }
+        let header = |b: &[u8]| u32::from_le_bytes(b[40..44].try_into().unwrap()) as usize;
+        // The disk has room again after more than what waits: the rest keeps its place, the hole is silent.
+        disk.0.lock().1 = usize::MAX;
+        (0..3).for_each(|_| w.write(&second));
+        disk.0.lock().1 = 0;
+        w.write(&second);
+        let kept = w.finish().unwrap() as usize;
+        let b = &disk.0.lock().0;
+        assert!(
+            (112 * RATE as usize..=114 * RATE as usize).contains(&kept),
+            "{kept}"
+        );
+        assert!(header(b) >= 100 * RATE as usize * 4 && header(b) <= kept * 4);
+        let at =
+            |s: usize| i16::from_le_bytes([b[44 + s * RATE as usize * 4], b[45 + s * RATE as usize * 4]]);
+        assert_eq!([at(5), at(20), at(111)], [8192, 0, 8192]);
     }
 }
