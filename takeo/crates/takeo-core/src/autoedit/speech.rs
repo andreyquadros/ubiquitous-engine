@@ -38,7 +38,7 @@ pub(super) struct TakePlan {
     pub cuts: Vec<(TimeRange, CutReason)>,
     /// Silent but busy: worth seeing, not worth waiting for.
     pub busy: Vec<TimeRange>,
-    /// Pauses as a whole (clicks excluded), fast-forwarded when they are not cut.
+    /// Pauses as a whole (clicks and the computer's sound excluded), fast-forwarded when they are not cut.
     pub quiet: Vec<TimeRange>,
     /// Speech that stays.
     pub speech: Vec<TimeRange>,
@@ -94,14 +94,21 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
             }
         },
     };
+    // Somebody on the other side of a call, or the video being shown: as much a part of the take as the voice.
+    let playing = match (&a.system, &take.system) {
+        (Some(l), Some(m)) => sounding(l, m.offset.clamp(-duration, duration), whole),
+        _ => vec![],
+    };
     if words.is_empty() && voice.is_empty() {
-        plan.quiet = idle_stretches(&plan.activity, whole);
+        plan.quiet = idle_stretches(&plan.activity, &playing, whole);
         return plan;
     }
 
     // ---- words to drop, unless a click happens on them
     let mut drop = words_to_drop(&words, &lang, o);
-    let near_word = click_windows(&plan.telemetry, duration, CLICK_BEFORE_WORD, CLICK_AFTER_WORD);
+    let mut near_word = click_windows(&plan.telemetry, duration, CLICK_BEFORE_WORD, CLICK_AFTER_WORD);
+    near_word.extend(&playing);
+    let near_word = merge_ranges(near_word, 0);
     let dropped = {
         let mut v: Vec<(TimeRange, CutReason)> = vec![];
         let mut i = 0;
@@ -160,7 +167,9 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         .collect();
 
     // ---- the gaps between kept speech
-    let clicks = click_windows(&plan.telemetry, duration, CLICK_BEFORE, CLICK_AFTER);
+    let mut untouched = click_windows(&plan.telemetry, duration, CLICK_BEFORE, CLICK_AFTER);
+    untouched.extend(&playing);
+    let untouched = merge_ranges(untouched, 0);
     let breath = 2 * o.padding.clamp(0, 2 * SEC);
     let min_silence = o.min_silence.max(MIN_CUT);
     let mut raw: Vec<(TimeRange, CutReason)> = vec![];
@@ -209,7 +218,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         }
         let words_inside: Vec<TimeRange> = inside.iter().map(|d| d.0).collect();
         for pause in subtract(span, &words_inside) {
-            for idle in subtract(pause, &clicks) {
+            for idle in subtract(pause, &untouched) {
                 plan.quiet.push(idle);
                 let (busy, still) = plan.activity.split(idle);
                 plan.busy
@@ -221,7 +230,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         }
     }
     plan.cuts = join_cuts(raw, |island| {
-        overlaps_any(&keep, island) || overlaps_any(&clicks, island) || plan.activity.is_busy(island)
+        overlaps_any(&keep, island) || overlaps_any(&untouched, island) || plan.activity.is_busy(island)
     });
     plan.speech = keep;
     plan
@@ -372,6 +381,28 @@ fn voiced(l: &LevelTrack, offset: Us, whole: TimeRange) -> Option<Vec<TimeRange>
     let mut v = merge_ranges(v, 150 * MS);
     v.retain(|r| r.len() >= 60 * MS);
     Some(v.iter().filter_map(|r| r.intersect(&whole)).collect())
+}
+
+/// When the computer was playing something. Its sound is recorded digitally, so silence is silence and a fixed
+/// level is right here. The short silences inside what plays belong to it.
+fn sounding(l: &LevelTrack, offset: Us, whole: TimeRange) -> Vec<TimeRange> {
+    const AUDIBLE_DB: f32 = -60.0;
+    const AROUND: Us = 200 * MS;
+    const INSIDE: Us = SEC;
+    if !(MS..=SEC).contains(&l.hop) {
+        return vec![];
+    }
+    let mut v: Vec<TimeRange> = vec![];
+    for (i, _) in l.db.iter().enumerate().filter(|(_, d)| **d >= AUDIBLE_DB) {
+        let at = offset + i as Us * l.hop;
+        match v.last_mut() {
+            Some(r) if at - r.end <= INSIDE => r.end = at + l.hop,
+            _ => v.push(TimeRange::new(at, at + l.hop)),
+        }
+    }
+    v.iter()
+        .filter_map(|r| TimeRange::new(r.start - AROUND, r.end + AROUND).intersect(&whole))
+        .collect()
 }
 
 /// With no words to confirm it, energy is speech only if there is enough of it away from the keyboard and the
@@ -800,11 +831,13 @@ fn movements(cursor: &[CursorSample]) -> Vec<TimeRange> {
 }
 
 /// A demo without voice: silence is its normal state, so nothing is cut and only the waiting goes faster.
-fn idle_stretches(a: &Activity, whole: TimeRange) -> Vec<TimeRange> {
+fn idle_stretches(a: &Activity, playing: &[TimeRange], whole: TimeRange) -> Vec<TimeRange> {
     if !a.known {
         return vec![];
     }
-    subtract(whole, &a.any)
+    let mut busy = a.any.clone();
+    busy.extend(playing);
+    subtract(whole, &merge_ranges(busy, 0))
         .into_iter()
         .map(|r| TimeRange::new(r.start + IDLE_MARGIN, r.end - IDLE_MARGIN))
         .filter(|r| r.len() >= MIN_SPEED_SPAN)

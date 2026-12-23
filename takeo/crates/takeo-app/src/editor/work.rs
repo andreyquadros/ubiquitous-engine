@@ -146,7 +146,7 @@ impl Work {
                         take.id.clone(),
                         TakeAnalysis {
                             telemetry,
-                            levels: None,
+                            ..Default::default()
                         },
                     );
                 }

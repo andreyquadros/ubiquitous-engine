@@ -434,3 +434,32 @@ fn the_player_shows_the_exact_picture_and_never_waits() {
     assert_eq!(pl.position(), at);
     assert_eq!(pl.warnings(), [""; 0]);
 }
+
+#[test]
+fn what_the_computer_played_in_a_pause_is_heard_in_the_video() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, p) = recording(tmp.path(), 320, 180, LENGTH);
+    let lost = || {
+        let quiet = AtomicBool::new(false);
+        let done = auto_edit(&dir, &p, &AutoRequest::default(), &mut |_, _| {}, &quiet).unwrap();
+        let map = TimelineMap::new(&done.project);
+        let pause = takeo_core::time::TimeRange::new(PAUSE.0 + 500 * MS, PAUSE.1 - 500 * MS);
+        let heard: Us = map
+            .segments
+            .iter()
+            .filter(|s| s.take.is_some() && s.speed == 1.0)
+            .filter_map(|s| s.src.intersect(&pause))
+            .map(|r| r.len())
+            .sum();
+        pause.len() - heard
+    };
+    assert!(lost() > SEC, "silence is cut");
+    let tone: Vec<f32> = (0..LENGTH * 48 / 1000)
+        .flat_map(|i| {
+            let on = (PAUSE.0..PAUSE.1).contains(&(i * 1000 / 48));
+            [if on { 0.2 * (i as f32 * 0.06).sin() } else { 0.0 }; 2]
+        })
+        .collect();
+    takeo_media::audio::write_wav(&dir.resolve("take-1-system.wav"), &tone).unwrap();
+    assert_eq!(lost(), 0);
+}

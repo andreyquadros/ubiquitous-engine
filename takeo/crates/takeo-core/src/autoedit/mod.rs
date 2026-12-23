@@ -83,6 +83,8 @@ impl LevelTrack {
 pub struct TakeAnalysis {
     pub telemetry: Option<Telemetry>,
     pub levels: Option<LevelTrack>,
+    /// Level of what the computer was playing (`Take::system`), `offset` not applied either.
+    pub system: Option<LevelTrack>,
 }
 
 /// What was done, to show to the person ("3 min 12 s removidos").

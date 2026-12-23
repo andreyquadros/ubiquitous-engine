@@ -60,7 +60,12 @@ fn hand(clicks: Vec<Click>) -> Telemetry {
     }
 }
 fn with(telemetry: Option<Telemetry>, levels: Option<LevelTrack>) -> HashMap<String, TakeAnalysis> {
-    HashMap::from([("t".to_string(), TakeAnalysis { telemetry, levels })])
+    let analysis = TakeAnalysis {
+        telemetry,
+        levels,
+        ..Default::default()
+    };
+    HashMap::from([("t".to_string(), analysis)])
 }
 fn only_cuts() -> AutoEditOptions {
     AutoEditOptions {
@@ -1277,4 +1282,43 @@ fn a_real_word_between_pauses_is_not_a_filler() {
         left(&cut("pt", slow("O menu, tipo, abre assim."), 3.5)),
         "O menu, abre assim."
     );
+}
+/// Levels of the computer's own sound: silent except in these stretches, in seconds.
+fn playing(dur: f64, on: &[(f64, f64)]) -> LevelTrack {
+    let mut db = vec![-120.0f32; (dur * 100.0) as usize];
+    for (a, b) in on {
+        db[(a * 100.0) as usize..(b * 100.0) as usize].fill(-30.0);
+    }
+    LevelTrack {
+        hop: LevelTrack::HOP,
+        db,
+        voice: vec![],
+    }
+}
+#[test]
+fn what_the_computer_plays_is_neither_cut_nor_hurried() {
+    let edited = |words: Vec<Word>, dur: f64, on: &[(f64, f64)]| {
+        let lang = if words.is_empty() { "" } else { "pt" };
+        let mut p = project(lang, words, dur);
+        p.takes[0].system = Some(MediaRef::new("system.wav"));
+        let t = hand(vec![click(1.0, 0.5, 0.5), click(dur - 3.0, 0.5, 0.5)]);
+        let mut a = with(Some(t), None);
+        a.get_mut("t").unwrap().system = Some(playing(dur, on));
+        auto_edit(&mut p, &a, &only_cuts());
+        let c = &p.clips[0];
+        let mut changed: Vec<TimeRange> = c.cuts.iter().map(|c| c.range).collect();
+        changed.extend(c.speeds.iter().map(|s| s.range));
+        changed
+    };
+    let touches =
+        |v: &[TimeRange], a: f64, b: f64| v.iter().any(|r| r.overlaps(&TimeRange::new(secs(a), secs(b))));
+    // "listen to this", twenty seconds of a clip, and the narrator again
+    let words = talk(&[("Escutem isto aqui.", 0.2), ("Muito bom não é.", 34.0)]);
+    let v = edited(words, 36.0, &[(3.0, 23.0)]);
+    assert!(!touches(&v, 3.0, 23.0), "{v:?}");
+    assert!(touches(&v, 25.0, 33.0), "the silence after it still goes: {v:?}");
+    // a call without a microphone
+    let v = edited(vec![], 60.0, &[(3.0, 20.0), (20.5, 40.0)]);
+    assert!(!touches(&v, 3.0, 40.0), "{v:?}");
+    assert!(touches(&v, 42.0, 55.0), "{v:?}");
 }
