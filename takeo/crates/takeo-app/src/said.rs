@@ -632,6 +632,8 @@ mod tests {
     }
     /// The texts between quotes, with `{}` for whatever is filled in, up to the tests of the file.
     fn texts(code: &str) -> Vec<String> {
+        // Git may check the sources out with the line ends of Windows.
+        let code = code.replace("\r\n", "\n");
         let code = code.split("#[cfg(test)]\nmod ").next().unwrap_or_default();
         let mut out = vec![];
         for line in code.replace("\\\n", "\u{1}").lines() {
