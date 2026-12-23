@@ -23,4 +23,4 @@ jobs:
         with:
           workspaces: takeo
           cache-on-failure: true
-      - run: cargo test --locked -p takeo-render --test render hostile -- --nocapture
+      - run: cargo test --locked -p takeo-render --test render hunt -- --exact --ignored --nocapture

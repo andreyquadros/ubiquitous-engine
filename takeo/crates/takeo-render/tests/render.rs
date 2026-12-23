@@ -1477,6 +1477,203 @@ fn shrink(mut layers: Vec<Draw>, hangs: &dyn Fn(&[Draw]) -> bool) -> Vec<Draw> {
     layers
 }
 
+/// One layer of each kind, with `v` wherever a number goes.
+fn hostile(v: f32, rect: Rect) -> Vec<Draw> {
+    let shadow = Some(Shadow {
+        offset: Vec2::new(v, 0.0),
+        blur: v,
+        spread: v,
+        color: Color::BLACK,
+    });
+    let stroke = Some((v, Color::WHITE));
+    let p = Vec2::new(v, 5.0);
+    let mut b = text("oi", rect, 20.0);
+    (b.shadow, b.outline, b.scale, b.rotation) = (shadow, stroke, v, v);
+    b.spans[0].scale = v;
+    b.spans[0].pill = Some((Color::WHITE, v, v));
+    let blurs = [BackdropMode::Blur(v), BackdropMode::Pixelate(v)];
+    let backdrop = |mode| {
+        Draw::Backdrop(Backdrop {
+            rect,
+            radius: v,
+            mode,
+            opacity: 1.0,
+        })
+    };
+    let layers = vec![
+        Draw::Shape(Shape {
+            rect,
+            radius: v,
+            stroke,
+            shadow,
+            rotation: v,
+            ..Default::default()
+        }),
+        Draw::Mesh(Mesh {
+            colors: vec![],
+            phase: v,
+            opacity: 1.0,
+        }),
+        Draw::Mesh(Mesh {
+            colors: vec![Color::rgba(v, v, v, v)],
+            phase: v,
+            opacity: v,
+        }),
+        Draw::Video(Video {
+            uv: Rect::new(v, 0.0, 1.0, v),
+            radius: v,
+            blur: v,
+            brightness: v,
+            shadow,
+            stroke,
+            ..Video::new(vref("a"), rect)
+        }),
+        Draw::Text(b),
+        Draw::Text(text("oi", rect, v)),
+        Draw::Line(Line {
+            width: v,
+            draw: v,
+            shadow,
+            ..line(&[(v, 0.0), (5.0, 5.0), (9.0, v)])
+        }),
+        Draw::Cursor(Cursor {
+            shape: CursorShape::Hand,
+            skin: CursorSkin::Dark,
+            at: p,
+            size: v,
+            rotation: v,
+            velocity: p,
+            opacity: v,
+        }),
+        backdrop(blurs[0]),
+        backdrop(blurs[1]),
+        Draw::Spotlight(Spotlight {
+            rect,
+            radius: v,
+            dim: 0.5,
+            feather: v,
+        }),
+    ];
+    let g = Group {
+        layers: layers.clone(),
+        clip: Some((rect, v)),
+        tilt: Vec2::new(v, 5.0),
+        offset: p,
+        scale: 1.1,
+        blur: MotionBlur {
+            pan: p,
+            zoom: v,
+            center: p,
+        },
+        ..Default::default()
+    };
+    let mut all = layers;
+    all.push(Draw::Group(g));
+    all
+}
+
+/// Temporary: which numbers of one figure freeze the software graphics of Windows. Each case has a process of its own.
+#[test]
+#[ignore = "temporary"]
+fn hunt() {
+    let cases = |only: Option<usize>| -> Vec<String> {
+        let mut names = vec![];
+        let mut case = |name: &str, warm: bool, layers: Vec<Draw>| {
+            if only == Some(names.len()) {
+                let opts = RendererOptions { base: PathBuf::new() };
+                let mut r = Renderer::new(Gpu::headless().expect("adapter"), opts).expect("renderer");
+                let mut src = Source::with("a", nv12(20, 20, (128, 128), |_, _| 235));
+                let mut go = |layers: Vec<Draw>| {
+                    let t = std::time::Instant::now();
+                    let f = Frame {
+                        width: 32,
+                        height: 32,
+                        layers,
+                    };
+                    let r = r
+                        .render_rgba(&f, &mut src)
+                        .map(|_| "ok")
+                        .map_err(|e| e.to_string());
+                    say(&format!("CASE {name}: {r:?} {:?}", t.elapsed()));
+                };
+                if warm {
+                    go(hostile(3.0, Rect::new(5.0, 5.0, 20.0, 20.0)));
+                }
+                go(layers.clone());
+                go(layers);
+                std::process::exit(0);
+            }
+            names.push(name.to_string());
+        };
+        for (n, v, rect) in [
+            ("A", 1e6, Rect::new(0.0, 0.0, 1e6, 10.0)),
+            ("B", 3000.0, Rect::new(0.0, 0.0, 3000.0, 10.0)),
+            ("C", 1e6, Rect::new(5.0, 5.0, 20.0, 20.0)),
+        ] {
+            let all = hostile(v, rect);
+            let Draw::Shape(base) = all[0].clone() else {
+                unreachable!()
+            };
+            let mut one = |what: &str, warm: bool, f: &dyn Fn(&mut Shape)| {
+                let mut s = base.clone();
+                f(&mut s);
+                case(&format!("{n} {what}"), warm, vec![Draw::Shape(s)]);
+            };
+            let sh = |s: &mut Shape, f: &dyn Fn(&mut Shadow)| f(s.shadow.as_mut().unwrap());
+            one("whole", false, &|_| {});
+            one("whole, warm", true, &|_| {});
+            one("no shadow", false, &|s| s.shadow = None);
+            one("only shadow", false, &|s| {
+                s.stroke = None;
+                s.fill = Paint::Solid(Color::CLEAR);
+            });
+            one("rotation 0", false, &|s| s.rotation = 0.0);
+            one("rotation 30", false, &|s| s.rotation = 30.0);
+            one("radius 0", false, &|s| s.radius = 0.0);
+            one("blur 10", false, &|s| sh(s, &|x| x.blur = 10.0));
+            one("spread 10", false, &|s| sh(s, &|x| x.spread = 10.0));
+            one("offset 0", false, &|s| sh(s, &|x| x.offset = Vec2::ZERO));
+            case(&format!("{n} everything"), false, all.clone());
+            case(&format!("{n} everything, warm"), true, all.clone());
+            case(&format!("{n} all but the shape, warm"), true, all[1..].to_vec());
+        }
+        names
+    };
+    if let Ok(n) = std::env::var("HUNT") {
+        cases(n.parse().ok());
+        return;
+    }
+    let mut stacks = 0;
+    for (i, name) in cases(None).iter().enumerate() {
+        let mut c = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["hunt", "--exact", "--ignored", "--nocapture"])
+            .env("HUNT", i.to_string())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let began = std::time::Instant::now();
+        while c.try_wait().unwrap().is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if began.elapsed().as_secs() < 20 {
+                continue;
+            }
+            say(&format!("CASE {name}: FROZEN"));
+            if stacks < 3 {
+                stacks += 1;
+                let cdb = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe";
+                let _ = std::process::Command::new(cdb)
+                    .args(["-p", &c.id().to_string(), "-y"])
+                    .arg(r"srv*C:\sym*https://msdl.microsoft.com/download/symbols")
+                    .args(["-c", "!runaway 7; ~*kn 30; qd"])
+                    .status();
+            }
+            let _ = c.kill();
+            let _ = c.wait();
+            break;
+        }
+    }
+}
+
 #[test]
 fn hostile_numbers_never_break_a_frame() {
     let bad = [
@@ -1505,96 +1702,7 @@ fn hostile_numbers_never_break_a_frame() {
             Rect::new(0.0, 0.0, v, 10.0),
             Rect::new(5.0, 5.0, 20.0, 20.0),
         ] {
-            let shadow = Some(Shadow {
-                offset: Vec2::new(v, 0.0),
-                blur: v,
-                spread: v,
-                color: Color::BLACK,
-            });
-            let stroke = Some((v, Color::WHITE));
-            let p = Vec2::new(v, 5.0);
-            let mut b = text("oi", rect, 20.0);
-            (b.shadow, b.outline, b.scale, b.rotation) = (shadow, stroke, v, v);
-            b.spans[0].scale = v;
-            b.spans[0].pill = Some((Color::WHITE, v, v));
-            let blurs = [BackdropMode::Blur(v), BackdropMode::Pixelate(v)];
-            let backdrop = |mode| {
-                Draw::Backdrop(Backdrop {
-                    rect,
-                    radius: v,
-                    mode,
-                    opacity: 1.0,
-                })
-            };
-            let layers = vec![
-                Draw::Shape(Shape {
-                    rect,
-                    radius: v,
-                    stroke,
-                    shadow,
-                    rotation: v,
-                    ..Default::default()
-                }),
-                Draw::Mesh(Mesh {
-                    colors: vec![],
-                    phase: v,
-                    opacity: 1.0,
-                }),
-                Draw::Mesh(Mesh {
-                    colors: vec![Color::rgba(v, v, v, v)],
-                    phase: v,
-                    opacity: v,
-                }),
-                Draw::Video(Video {
-                    uv: Rect::new(v, 0.0, 1.0, v),
-                    radius: v,
-                    blur: v,
-                    brightness: v,
-                    shadow,
-                    stroke,
-                    ..Video::new(vref("a"), rect)
-                }),
-                Draw::Text(b),
-                Draw::Text(text("oi", rect, v)),
-                Draw::Line(Line {
-                    width: v,
-                    draw: v,
-                    shadow,
-                    ..line(&[(v, 0.0), (5.0, 5.0), (9.0, v)])
-                }),
-                Draw::Cursor(Cursor {
-                    shape: CursorShape::Hand,
-                    skin: CursorSkin::Dark,
-                    at: p,
-                    size: v,
-                    rotation: v,
-                    velocity: p,
-                    opacity: v,
-                }),
-                backdrop(blurs[0]),
-                backdrop(blurs[1]),
-                Draw::Spotlight(Spotlight {
-                    rect,
-                    radius: v,
-                    dim: 0.5,
-                    feather: v,
-                }),
-            ];
-            let g = Group {
-                layers: layers.clone(),
-                clip: Some((rect, v)),
-                tilt: Vec2::new(v, 5.0),
-                offset: p,
-                scale: 1.1,
-                blur: MotionBlur {
-                    pan: p,
-                    zoom: v,
-                    center: p,
-                },
-                ..Default::default()
-            };
-            let mut all = layers;
-            all.push(Draw::Group(g));
+            let all = hostile(v, rect);
             // One at a time first, to know which.
             for layers in all.iter().map(|l| vec![l.clone()]).chain([all.clone()]) {
                 let f = Frame {
