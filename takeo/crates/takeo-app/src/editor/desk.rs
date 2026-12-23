@@ -98,7 +98,7 @@ pub enum Ask {
     ReplaceImage(Id),
     Record,
     AutoEdit,
-    OpenSettings,
+    OpenAiSettings,
     /// Zooms on the clicks, made again with this strength.
     AutoZoom(f32),
     Translate(String),

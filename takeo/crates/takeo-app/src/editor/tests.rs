@@ -1309,7 +1309,7 @@ fn a_project_that_cannot_be_saved_does_not_hold_the_window() {
 #[test]
 fn the_video_stops_when_another_screen_covers_the_editor() {
     let mut p = program(Fake::default());
-    let to = [Go::Settings, Go::Record(None)];
+    let to = [Go::Settings(crate::prefs::Tab::General), Go::Record(None)];
     for go in to {
         p.h.state_mut().editor.as_mut().unwrap().desk.play = Some(true);
         until(&mut p.h, "playing", |a| a.editor.as_ref().unwrap().desk.playing);
@@ -1324,6 +1324,14 @@ fn the_video_stops_when_another_screen_covers_the_editor() {
         assert!(!p.h.state_mut().editor.as_mut().unwrap().preview.poll().playing);
         p.h.state_mut().screen = Screen::Editor;
     }
+}
+
+#[test]
+fn the_settings_open_where_the_editor_says_something_is_missing() {
+    let mut p = program(Fake::default());
+    p.h.state_mut().editor.as_mut().unwrap().desk.ask = Some(Ask::OpenAiSettings);
+    p.h.run_steps(4);
+    assert_eq!(p.h.state().prefs.tab, crate::prefs::Tab::Ai);
 }
 
 /// The same editor over the real engine and the real compositor, with files on the disk.

@@ -586,7 +586,7 @@ impl Editor {
             Ask::PickMusic => self.pick(ctx, frame, ask, K::Sounds, files::SOUNDS),
             Ask::PickVideo => self.pick(ctx, frame, ask, K::Videos, files::VIDEOS),
             Ask::Record => *go = Some(Go::Record(Some(d.doc.dir.clone()))),
-            Ask::OpenSettings => *go = Some(Go::Settings),
+            Ask::OpenAiSettings => *go = Some(Go::Settings(crate::prefs::Tab::Ai)),
             Ask::AutoEdit => self.auto.ask(),
             Ask::AutoZoom(scale) => self.work.zooms(ctx, d, &self.engine, scale),
             Ask::Pen => match self.stage.pen.take() {

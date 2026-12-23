@@ -101,7 +101,7 @@ pub enum Go {
     /// Opens a project folder or a video file.
     Open(PathBuf),
     /// The settings; closing them comes back to where the person was.
-    Settings,
+    Settings(prefs::Tab),
     /// A take has just been recorded: open it and, with `auto`, edit it by itself.
     Edit {
         dir: ProjectDir,
@@ -276,10 +276,11 @@ impl App {
                     self.library.refresh(&self.shell.settings.recent);
                 }
             }
-            Go::Settings => {
+            Go::Settings(tab) => {
                 self.pause();
                 self.before = self.screen;
                 self.prefs = Prefs::default();
+                self.prefs.tab = tab;
                 self.screen = Screen::Settings;
             }
             Go::Record(dir) => {
@@ -473,7 +474,7 @@ impl App {
     fn act(&mut self, ctx: &egui::Context, frame: &eframe::Frame, act: Act) {
         match act {
             Act::Record => self.go(ctx, Go::Record(None)),
-            Act::Settings => self.go(ctx, Go::Settings),
+            Act::Settings => self.go(ctx, Go::Settings(prefs::Tab::General)),
             Act::Open(p) => self.open(ctx, vec![p]),
             Act::Pick => self.pick(Choosing::Open, frame, ctx),
             Act::Forget(p) => self.shell.settings.recent.retain(|r| *r != p),

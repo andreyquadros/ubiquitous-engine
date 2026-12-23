@@ -306,7 +306,7 @@ fn invitation(ui: &mut Ui, d: &mut Desk) {
     );
     ui.vertical_centered(|ui| {
         if kit::strong(ui, t(K::OpenSettings)).clicked() {
-            d.ask = Some(Ask::OpenSettings);
+            d.ask = Some(Ask::OpenAiSettings);
         }
         ui.add_space(12.0);
         ui.set_max_width(ui.available_width().min(260.0));
