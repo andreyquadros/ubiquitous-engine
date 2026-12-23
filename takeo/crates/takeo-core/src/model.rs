@@ -1,7 +1,7 @@
 //! The project document: everything needed to render the video, and nothing that can be derived from it.
 //!
 //! A project lives in a folder `Name.takeo/` holding `project.json` and the recorded files. Paths inside the
-//! document are relative to that folder unless absolute, so a project can be moved or zipped.
+//! document are relative to that folder and never leave it, so a project can be moved, zipped or handed over.
 //!
 //! Two clocks exist. *Take time* runs along a recording (0 = its first video frame, pauses already removed).
 //! *Timeline time* runs along the edited video. Whatever describes something that happened in the recording

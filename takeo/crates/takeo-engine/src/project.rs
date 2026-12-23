@@ -198,11 +198,8 @@ impl ProjectDir {
             .find_map(|(t, f)| Some((t, read_document(&f).ok()?)))
     }
 
-    /// Where a path of the document is on the disk. A relative one never leaves the folder, whatever it says.
+    /// Where a path of the document is on the disk: always inside the folder, whatever it says.
     pub fn resolve(&self, path: &str) -> PathBuf {
-        if Path::new(path).is_absolute() {
-            return path.into();
-        }
         self.dir.join(inside(path))
     }
     /// Folder for what can be computed again.
@@ -408,8 +405,9 @@ fn for_each_path(p: &mut Project, f: &mut dyn FnMut(&mut String, Option<&Id>)) {
     }
 }
 
-/// The parts of a relative path that stay in the folder. A document may come from someone else, and `../..` or a
-/// drive letter in it would read files of this computer.
+/// The parts of a path that stay in the folder. A document may come from someone else, and `../..` or `/home` in it
+/// would put files of this computer in the video; on Windows, only looking for `\\server\share` sends the login to
+/// that server. Nothing here writes absolute paths: what is brought in is copied.
 fn inside(path: &str) -> PathBuf {
     Path::new(path)
         .components()
@@ -419,9 +417,8 @@ fn inside(path: &str) -> PathBuf {
 /// The path as it should have been, when it tries to leave the folder.
 fn confined(path: &str) -> Option<String> {
     let p = Path::new(path);
-    if p.is_absolute()
-        || p.components()
-            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    if p.components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
     {
         return None;
     }
@@ -800,6 +797,59 @@ mod tests {
             o.notes
         );
         assert!(o.notes.iter().any(|n| n == "Arquivo não encontrado: segredo.png"));
+    }
+
+    #[test]
+    fn a_full_path_is_not_followed() {
+        let (t, d) = folder();
+        let secret = t.path().join("segredo.png");
+        picture(&secret);
+        let path = secret.to_string_lossy().into_owned();
+        let mut p = Project::default();
+        p.canvas.background = Background::Image {
+            path: path.clone(),
+            blur: 0.0,
+        };
+        p.brand.logo = Some(path.clone());
+        p.takes.push(Take {
+            id: "t".into(),
+            screen: MediaRef::new(path.clone()),
+            telemetry: Some(path.clone()),
+            duration: 1_000_000,
+            width: 4,
+            height: 2,
+            ..Default::default()
+        });
+        assert!(d.resolve(&path).starts_with(&d.dir));
+        std::fs::write(d.dir.join(DOCUMENT), serde_json::to_vec(&p).unwrap()).unwrap();
+        let o = ProjectDir::open_with_notes(&d.dir).unwrap();
+        assert!(
+            o.notes.iter().any(|n| n.contains("saía da pasta")),
+            "{:?}",
+            o.notes
+        );
+        let mut found = 0;
+        for_each_path(&mut o.project.clone(), &mut |p, _| {
+            found += 1;
+            assert!(Path::new(p).is_relative() && !d.resolve(p).exists(), "{p}");
+        });
+        assert_eq!(found, 4);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn another_computer_is_never_asked_for_a_file() {
+        let (_t, d) = folder();
+        for (path, want) in [
+            (r"\\evil.host\share\x.png", "x.png"),
+            (r"\\?\UNC\evil.host\share\x.png", "x.png"),
+            (r"//evil.host/share/x.png", "x.png"),
+            (r"C:\Users\x.png", "Users/x.png"),
+            (r"C:x.png", "x.png"),
+        ] {
+            assert_eq!(confined(path).as_deref(), Some(want));
+            assert_eq!(d.resolve(path), d.dir.join(want), "{path}");
+        }
     }
 
     #[test]
