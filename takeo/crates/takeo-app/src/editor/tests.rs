@@ -1278,6 +1278,34 @@ fn a_recording_only_begins_when_nothing_else_changes_the_project() {
     );
 }
 
+#[test]
+fn a_project_that_cannot_be_saved_does_not_hold_the_window() {
+    let mut p = program(Fake::default());
+    p.fake.fail_save.store(true, Relaxed);
+    let d = &mut p.h.state_mut().editor.as_mut().unwrap().desk;
+    d.doc.op(EditOp::Rename { name: "Outro".into() });
+    p.close_window();
+    assert!(p.h.state().closing.as_ref().is_some_and(|q| q.unsaved));
+    p.shot("unsaved");
+    p.press("Continuar aqui");
+    assert!(p.h.state().editor.is_some());
+    // The disk has room again: nothing to ask.
+    p.fake.fail_save.store(false, Relaxed);
+    p.press(t(K::Projects));
+    assert!(p.h.state().editor.is_none());
+    drop(p);
+
+    let mut p = program(Fake::default());
+    p.fake.fail_save.store(true, Relaxed);
+    let d = &mut p.h.state_mut().editor.as_mut().unwrap().desk;
+    d.doc.op(EditOp::Rename { name: "Outro".into() });
+    p.close_window();
+    p.press("Sair sem salvar");
+    let root = &p.h.output().viewport_output[&egui::ViewportId::ROOT];
+    assert!(p.h.state().editor.is_none());
+    assert!(!root.commands.contains(&egui::ViewportCommand::CancelClose));
+}
+
 /// The same editor over the real engine and the real compositor, with files on the disk.
 #[test]
 #[ignore = "makes and exports a real video: needs ffmpeg and some minutes"]

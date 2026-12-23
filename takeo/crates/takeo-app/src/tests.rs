@@ -211,6 +211,7 @@ fn messages_and_questions() {
         };
         h.state_mut().closing = Some(Question {
             what: what.into(),
+            unsaved: false,
             then: Next::Close,
         });
         h.run_steps(8);

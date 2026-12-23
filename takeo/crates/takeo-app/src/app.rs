@@ -41,6 +41,9 @@ crate::messages! {
     CloseTitle: "Fechar mesmo assim?", "Close anyway?";
     StopTitle: "Parar o que está em andamento?", "Stop what is running?";
     StopLeave: "Parar e continuar", "Stop and go on";
+    UnsavedTitle: "Sair sem salvar?", "Leave without saving?";
+    UnsavedLeave: "Sair sem salvar", "Leave without saving";
+    UnsavedLoses: "Se você sair agora, as últimas mudanças se perdem.", "If you leave now, the last changes are lost.";
     StopLoses: "Se você sair agora, isso para e o resultado se perde.", "If you leave now it stops, and its result is lost.";
     CloseStay: "Continuar aqui", "Stay here";
     CloseLeave: "Fechar", "Close";
@@ -149,6 +152,8 @@ pub(crate) enum Next {
 /// Asked before doing it, because something would be lost.
 pub(crate) struct Question {
     pub(crate) what: String,
+    /// It is not about something running: the project could not be saved.
+    pub(crate) unsaved: bool,
     pub(crate) then: Next,
 }
 
@@ -305,19 +310,23 @@ impl App {
             Go::Edit { dir, project, auto } => self.edit(ctx, dir, *project, auto),
         }
     }
-    /// Saves the project before it is left. False when that has to wait for an answer or it could not be saved: it
-    /// stays open.
+    /// Saves the project before it is left. False when that has to wait for an answer: it stays open.
     fn may_leave(&mut self, then: Next) -> bool {
-        self.closing = self
-            .editor
-            .as_ref()
-            .and_then(Editor::busy)
-            .map(|what| Question { what, then });
-        self.closing.is_none() && self.save_editor()
+        let busy = self.editor.as_ref().and_then(Editor::busy);
+        let unsaved = busy.is_none();
+        self.closing = busy
+            .or_else(|| self.save_editor())
+            .map(|what| Question { what, unsaved, then });
+        self.closing.is_none()
     }
     /// The person accepted what would be lost.
     fn leave(&mut self, ctx: &egui::Context, q: Question) {
-        if let Some(e) = &mut self.editor {
+        if q.unsaved {
+            self.editor = None;
+            if self.screen == Screen::Editor {
+                self.screen = Screen::Home;
+            }
+        } else if let Some(e) = &mut self.editor {
             e.stop();
         }
         match q.then {
@@ -332,16 +341,10 @@ impl App {
             Next::Record(dir) => self.go(ctx, Go::Record(dir)),
         }
     }
-    /// False when it could not be saved: the project stays open.
-    fn save_editor(&mut self) -> bool {
-        let r = self.editor.as_mut().map_or(Ok(()), Editor::save);
-        match r {
-            Ok(()) => true,
-            Err(e) => {
-                self.say(Tone::Bad, tf(K::SaveFailed, &[("why", &format!("{e:#}"))]));
-                false
-            }
-        }
+    /// Why it could not be saved.
+    fn save_editor(&mut self) -> Option<String> {
+        let e = self.editor.as_mut()?.save().err()?;
+        Some(tf(K::SaveFailed, &[("why", &format!("{e:#}"))]))
     }
     fn edit(&mut self, ctx: &egui::Context, dir: ProjectDir, project: Project, auto: bool) {
         let path = dir.dir.clone();
@@ -685,10 +688,12 @@ impl App {
         if let Some(q) = self.closing.take() {
             let (mut stay, mut leave) = (false, false);
             let closes = matches!(q.then, Next::Close);
-            let (title, yes) = if closes {
-                (K::CloseTitle, K::CloseLeave)
+            let (title, loses, yes) = if q.unsaved {
+                (K::UnsavedTitle, K::UnsavedLoses, K::UnsavedLeave)
+            } else if closes {
+                (K::CloseTitle, K::StopLoses, K::CloseLeave)
             } else {
-                (K::StopTitle, K::StopLeave)
+                (K::StopTitle, K::StopLoses, K::StopLeave)
             };
             let m = egui::Modal::new(egui::Id::unique("closing"))
                 .frame(dialog())
@@ -697,7 +702,7 @@ impl App {
                     ui.label(RichText::new(t(title)).font(display(18.0)).color(Tokens::TEXT));
                     ui.add_space(2.0);
                     ui.label(RichText::new(&q.what).size(13.5).color(Tokens::TEXT2));
-                    ui.label(RichText::new(t(K::StopLoses)).size(13.5).color(Tokens::TEXT2));
+                    ui.label(RichText::new(t(loses)).size(13.5).color(Tokens::TEXT2));
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
                         stay = button(ui, Kind::Secondary, "", t(K::CloseStay)).clicked();
@@ -845,7 +850,10 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         // Finishes and keeps a recording that was still running.
         self.recorder = None;
-        self.save_editor();
+        // There is no window left to say it in.
+        if let Some(why) = self.save_editor() {
+            tracing::error!("{why}");
+        }
         if self.shell.settings != self.kept {
             self.write_settings();
         }
