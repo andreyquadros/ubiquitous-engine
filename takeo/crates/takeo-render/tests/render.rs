@@ -1453,30 +1453,6 @@ fn enormous_shapes_cover_exactly_what_they_should() {
     );
 }
 
-/// Straight to the log: what a test prints is lost when the step of the CI runs out of time.
-fn say(s: &str) {
-    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{s}\n").as_bytes());
-}
-/// The fewest layers that still make the driver hang, each try on a device of its own.
-fn shrink(mut layers: Vec<Draw>, hangs: &dyn Fn(&[Draw]) -> bool) -> Vec<Draw> {
-    let mut i = 0;
-    while i < layers.len() {
-        let mut less = layers.clone();
-        less.remove(i);
-        if !less.is_empty() && hangs(&less) {
-            layers = less;
-        } else {
-            i += 1;
-        }
-    }
-    if let [Draw::Group(g)] = &layers[..] {
-        let with = |layers: Vec<Draw>| Draw::Group(Group { layers, ..g.clone() });
-        let inner = shrink(g.layers.clone(), &|l| hangs(&[with(l.to_vec())]));
-        return vec![with(inner)];
-    }
-    layers
-}
-
 /// One layer of each kind, with `v` wherever a number goes.
 fn hostile(v: f32, rect: Rect) -> Vec<Draw> {
     let shadow = Some(Shadow {
@@ -1572,120 +1548,6 @@ fn hostile(v: f32, rect: Rect) -> Vec<Draw> {
     all
 }
 
-/// Temporary: which numbers of one figure freeze the software graphics of Windows. Each case has a process of its own.
-#[test]
-#[ignore = "temporary"]
-fn hunt() {
-    let cases = |only: Option<usize>| -> Vec<String> {
-        let mut names = vec![];
-        let mut case = |name: &str, warm: bool, layers: Vec<Draw>| {
-            if only == Some(names.len()) {
-                let opts = RendererOptions { base: PathBuf::new() };
-                let mut r = Renderer::new(Gpu::headless().expect("adapter"), opts).expect("renderer");
-                let mut src = Source::with("a", nv12(20, 20, (128, 128), |_, _| 235));
-                let mut go = |layers: Vec<Draw>| {
-                    let t = std::time::Instant::now();
-                    let f = Frame {
-                        width: 32,
-                        height: 32,
-                        layers,
-                    };
-                    let r = r
-                        .render_rgba(&f, &mut src)
-                        .map(|_| "ok")
-                        .map_err(|e| e.to_string());
-                    say(&format!("CASE {name}: {r:?} {:?}", t.elapsed()));
-                };
-                if warm {
-                    go(hostile(3.0, Rect::new(5.0, 5.0, 20.0, 20.0)));
-                }
-                go(layers.clone());
-                go(layers);
-                std::process::exit(0);
-            }
-            names.push(name.to_string());
-        };
-        let white = fill(32, 32, Color::WHITE);
-        let Draw::Shape(a) = hostile(1e6, Rect::new(0.0, 0.0, 1e6, 10.0))[0].clone() else {
-            unreachable!()
-        };
-        let a = Draw::Shape(a);
-        let blocks = |rect: Rect, block: f32| {
-            Draw::Backdrop(Backdrop {
-                rect,
-                radius: 0.0,
-                mode: BackdropMode::Pixelate(block),
-                opacity: 1.0,
-            })
-        };
-        let all = Rect::new(0.0, 0.0, 32.0, 32.0);
-        for b in [
-            4.0, 15.0, 16.0, 31.0, 32.0, 40.0, 64.0, 100.0, 300.0, 1000.0, 3000.0, 1e5, 1e6,
-        ] {
-            case(
-                &format!("white, whole picture, {b}"),
-                true,
-                vec![white.clone(), blocks(all, b)],
-            );
-        }
-        for b in [16.0, 32.0, 100.0, 3000.0, 1e6] {
-            case(
-                &format!("shape, whole picture, {b}"),
-                true,
-                vec![a.clone(), blocks(all, b)],
-            );
-            case(
-                &format!("nothing, whole picture, {b}"),
-                true,
-                vec![blocks(all, b)],
-            );
-        }
-        for w in [100.0, 1000.0, 3000.0, 1e5, 1e6] {
-            for b in [16.0, 3000.0] {
-                case(
-                    &format!("white, {w} wide, {b}"),
-                    true,
-                    vec![white.clone(), blocks(Rect::new(0.0, 0.0, w, 10.0), b)],
-                );
-            }
-        }
-        names
-    };
-    if let Ok(n) = std::env::var("HUNT") {
-        cases(n.parse().ok());
-        return;
-    }
-    let mut stacks = 0;
-    for (i, name) in cases(None).iter().enumerate() {
-        let mut c = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["hunt", "--exact", "--ignored", "--nocapture"])
-            .env("HUNT", i.to_string())
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
-        let began = std::time::Instant::now();
-        while c.try_wait().unwrap().is_none() {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if began.elapsed().as_secs() < 20 {
-                continue;
-            }
-            say(&format!("CASE {name}: FROZEN"));
-            if stacks < 6 {
-                stacks += 1;
-                let cdb = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe";
-                let _ = std::process::Command::new(cdb)
-                    .args(["-p", &c.id().to_string(), "-y"])
-                    .arg(r"srv*C:\sym*https://msdl.microsoft.com/download/symbols")
-                    .args(["-c", "!runaway 7; ~*kn 30; qd"])
-                    .status();
-            }
-            let _ = c.kill();
-            let _ = c.wait();
-            break;
-        }
-    }
-}
-
 #[test]
 fn hostile_numbers_never_break_a_frame() {
     let bad = [
@@ -1701,13 +1563,9 @@ fn hostile_numbers_never_break_a_frame() {
         1e-30,
     ];
     // On a device of its own: a driver that hangs would take the other tests with it.
-    let own = || {
-        let opts = RendererOptions { base: PathBuf::new() };
-        Renderer::new(Gpu::headless().expect("adapter"), opts).expect("renderer")
-    };
-    let mut r = own();
+    let opts = RendererOptions { base: PathBuf::new() };
+    let mut r = Renderer::new(Gpu::headless().expect("adapter"), opts).expect("renderer");
     let mut src = Source::with("a", nv12(20, 20, (128, 128), |_, _| 235));
-    let began = std::time::Instant::now();
     for v in bad {
         for rect in [
             Rect::new(v, 0.0, 10.0, 10.0),
@@ -1722,37 +1580,12 @@ fn hostile_numbers_never_break_a_frame() {
                     height: 32,
                     layers,
                 };
-                let t = std::time::Instant::now();
                 if let Err(e) = r.render_rgba(&f, &mut src) {
-                    say(&format!("{v} {rect:?}: {e}"));
-                    let hangs = |layers: &[Draw]| {
-                        let mut r = own();
-                        let layers = layers.to_vec();
-                        let bad = r
-                            .render_rgba(
-                                &Frame { layers, ..f.clone() },
-                                &mut Source::with("a", nv12(20, 20, (128, 128), |_, _| 235)),
-                            )
-                            .is_err();
-                        // Waiting for the driver that hangs would hang this too.
-                        std::mem::forget(r);
-                        bad
-                    };
-                    let few = shrink(f.layers.clone(), &hangs);
-                    say(&format!("the fewest layers: {few:#?}"));
-                    panic!("{v} {rect:?}: {e}");
-                }
-                if t.elapsed().as_secs() >= 5 {
-                    say(&format!(
-                        "{v} {rect:?}: {} layers took {:?}",
-                        f.layers.len(),
-                        t.elapsed()
-                    ));
+                    panic!("{v} {rect:?}: {e}\n{:#?}", f.layers);
                 }
             }
         }
     }
-    say(&format!("hostile numbers: {:?}", began.elapsed()));
     let p = shoot(&mut r, &mut src, 32, 32, vec![fill(32, 32, Color::WHITE)]);
     assert_eq!(p.r(16, 16), 255);
 }

@@ -200,6 +200,9 @@ fn oklab_to_srgb(c: vec3f) -> vec3f {
 @group(1) @binding(0) var samp: sampler;
 @group(1) @binding(1) var tex: texture_2d<f32>;
 
+// Turns of a loop. The limit is for the software adapter of Windows: when a target has a single pixel, the lanes left
+// over run too, with the numbers of whatever was drawn before (a stroke's width became a million turns).
+fn taps(n: f32, most: u32) -> u32 { return min(u32(n), most); }
 fn at(l: Inst, p: vec2f) -> vec2f { return l.uv.xy + (p / l.rect.zw + 0.5) * l.uv.zw; }
 fn pick(uv: vec2f, bound: vec4f) -> vec4f { return textureSampleLevel(tex, samp, clamp(uv, bound.xy, bound.zw), 0.0); }
 
@@ -242,7 +245,7 @@ fn pick(uv: vec2f, bound: vec4f) -> vec4f { return textureSampleLevel(tex, samp,
 // Sprite exposed along aux.xy pixels, aux.z taps
 @fragment fn fs_smear(v: V) -> @location(0) vec4f {
   let l = insts[v.i];
-  let n = u32(l.aux.z);
+  let n = taps(l.aux.z, 64u);
   // The travel is in canvas pixels and the sprite may be rotated.
   let r = vec2f(l.aux.x * l.xf.x + l.aux.y * l.xf.y, l.aux.y * l.xf.x - l.aux.x * l.xf.y);
   var c = vec4f(0.0);
@@ -333,7 +336,7 @@ fn luma_sharp(uv: vec2f, b: vec4f) -> f32 {
   let k = -0.5 / (l.aux.z * l.aux.z);
   var c = pick(uv, l.bound);
   var total = 1.0;
-  let n = u32(l.aux.w);
+  let n = taps(l.aux.w, 12u);
   for (var i = 0u; i < n; i++) {
     let x = f32(i) * 2.0 + 1.0;
     let a = exp(k * x * x);
@@ -349,7 +352,7 @@ fn luma_sharp(uv: vec2f, b: vec4f) -> f32 {
 @fragment fn fs_blocks(v: V) -> @location(0) vec4f {
   let l = insts[v.i];
   let uv = at(l, v.p);
-  let n = u32(l.aux.z);
+  let n = taps(l.aux.z, 8u);
   var c = vec4f(0.0);
   for (var j = 0u; j < n; j++) {
     for (var i = 0u; i < n; i++) {
@@ -392,7 +395,7 @@ fn group_mask(l: Inst, p: vec2f, px: vec2f) -> f32 {
   let l = insts[v.i];
   let a = group_mask(l, v.p, vec2f(1.0));
   if (a <= 0.0) { return vec4f(0.0); }
-  let n = u32(l.aux.w);
+  let n = taps(l.aux.w, 48u);
   var c = vec4f(0.0);
   for (var k = 0u; k < n; k++) {
     c += textureSampleLevel(tex, samp, exposure(l, v.p, k), l.c0.w);
@@ -405,7 +408,7 @@ fn group_mask(l: Inst, p: vec2f, px: vec2f) -> f32 {
   let dy = dpdy(v.p);
   let a = group_mask(l, v.p, max(vec2f(1e-4), abs(dx) + abs(dy)));
   if (a <= 0.0) { return vec4f(0.0); }
-  let n = u32(l.aux.w);
+  let n = taps(l.aux.w, 48u);
   var c = vec4f(0.0);
   for (var k = 0u; k < n; k++) {
     c += textureSampleGrad(tex, samp, exposure(l, v.p, k), dx * l.uv.xy, dy * l.uv.xy);
