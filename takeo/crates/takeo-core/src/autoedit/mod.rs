@@ -14,12 +14,14 @@ pub use speech::levels_from_pcm;
 
 use crate::model::*;
 use crate::runs::{runs, Run};
+use crate::scene::SceneContext;
 use crate::telemetry::Telemetry;
 use crate::time::{merge_ranges, TimeRange, Us, MS, SEC};
 use crate::timeline::TimelineMap;
 use serde::{Deserialize, Serialize};
 use speech::{covered, overlaps_any, subtract, TakePlan};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -144,14 +146,16 @@ pub fn auto_edit(
 
     let map = TimelineMap::new(project);
     let runs = runs(project, &map);
-    let layouts = camera_layouts(project, &map, &runs, &plans, opts);
+    let mut layouts = camera_layouts(project, &map, &runs, &plans, opts);
     let zooms = zoom::plan(project, &map, &runs, &plans, &layouts, opts);
+    let full = full_spans(project, analyses, opts);
+    let aside = steps_aside(project, &map, &runs, &plans, (&layouts, &zooms, &full), opts);
+    layouts.extend(aside);
     let music = music_bed(project, &map, opts);
     report.edited = runs.iter().map(|r| r.out.len()).sum();
     report.zooms = zooms.len();
 
     replace_auto(&mut project.camera_spans, layouts, |s| (&mut s.id, s.origin));
-    let full = full_spans(project, analyses, opts);
     replace_auto(&mut project.full_spans, full, |s| (&mut s.id, s.origin));
     let drawn = drawings(project, analyses);
     replace_auto(&mut project.overlays, drawn, |o| (&mut o.id, o.origin));
@@ -610,6 +614,122 @@ fn farewell(r: &Run, t: &TakePlan, slides: &[TimeRange]) -> Option<TimeRange> {
     }
     let s = TimeRange::new(from, r.src.end);
     (!s.is_empty() && is_talk(r, t, s)).then_some(s)
+}
+
+/// The camera changes corner this long before something happens under it, and goes back this long after.
+const ASIDE_BEFORE: Us = 1200 * MS;
+const ASIDE_AFTER: Us = 1500 * MS;
+/// Back for less than this, it only comes and goes.
+const ASIDE_GAP: Us = 5 * SEC;
+
+/// The floating camera is drawn over the recording: for as long as something is done under it, it moves to a
+/// corner where it hides nothing. Asked of the finished picture, because the zoom moves what is clicked.
+fn steps_aside(
+    p: &Project,
+    map: &TimelineMap,
+    runs: &[Run],
+    plans: &HashMap<Id, TakePlan>,
+    (layouts, zooms, full): (&[CameraSpan], &[Zoom], &[FullSpan]),
+    o: &AutoEditOptions,
+) -> Vec<CameraSpan> {
+    let home = p.camera.layout;
+    // The nearest corners first.
+    let others = match home {
+        CameraLayout::Corner { corner } => match corner {
+            Corner::BottomRight => [Corner::BottomLeft, Corner::TopRight, Corner::TopLeft],
+            Corner::BottomLeft => [Corner::BottomRight, Corner::TopLeft, Corner::TopRight],
+            Corner::TopRight => [Corner::TopLeft, Corner::BottomRight, Corner::BottomLeft],
+            Corner::TopLeft => [Corner::TopRight, Corner::BottomLeft, Corner::BottomRight],
+        }
+        .to_vec(),
+        CameraLayout::Free { .. } => vec![
+            Corner::BottomRight,
+            Corner::BottomLeft,
+            Corner::TopRight,
+            Corner::TopLeft,
+        ],
+        _ => return vec![],
+    };
+    let filmed = runs
+        .iter()
+        .any(|r| p.take(r.take).is_some_and(|t| t.camera.is_some()));
+    if !o.camera_layouts || !p.camera.enabled || !filmed {
+        return vec![];
+    }
+    let mut events = zoom::events(p, runs, plans);
+    if events.is_empty() {
+        return vec![];
+    }
+    // In the terms of the whole recording.
+    for e in &mut events {
+        if let Some(t) = p.take(runs[e.run].take) {
+            e.pos = zoom::shown(t.crop).sub(e.pos);
+        }
+    }
+
+    let mut done = p.clone();
+    done.camera_spans.retain(|s| s.origin != Origin::Auto);
+    done.camera_spans.extend_from_slice(layouts);
+    done.zooms.retain(|z| z.origin != Origin::Auto);
+    done.zooms.extend_from_slice(zooms);
+    done.full_spans.retain(|s| s.origin != Origin::Auto);
+    done.full_spans.extend_from_slice(full);
+    // They cost time and nobody asks about them here.
+    done.captions.enabled = false;
+    let taken = merge_ranges(
+        done.camera_spans
+            .iter()
+            .flat_map(|s| map.resolve(&s.span))
+            .collect(),
+        0,
+    );
+    let telemetry = plans
+        .iter()
+        .map(|(id, t)| (id.clone(), Arc::new(t.telemetry.clone())))
+        .collect();
+    let ctx = SceneContext::new(Arc::new(done), &telemetry);
+    let hides = |e: &zoom::Event, l| [e.at, e.end].iter().any(|t| ctx.camera_hides(*t, e.pos, l));
+
+    let mut moments: Vec<(usize, TimeRange)> = vec![];
+    for e in &events {
+        if ctx.camera_at(e.at) != home || !hides(e, home) {
+            continue;
+        }
+        let Some(r) = TimeRange::new(e.at - ASIDE_BEFORE, e.end + ASIDE_AFTER).intersect(&runs[e.run].out)
+        else {
+            continue;
+        };
+        match moments.last_mut() {
+            Some((run, l)) if *run == e.run && r.start - l.end < ASIDE_GAP => l.end = l.end.max(r.end),
+            _ => moments.push((e.run, r)),
+        }
+    }
+    let mut out = vec![];
+    for (run, r) in moments {
+        let first = events.partition_point(|e| e.at < r.start);
+        let inside: Vec<&zoom::Event> = events[first..].iter().take_while(|e| e.at < r.end).collect();
+        let hidden = |l| inside.iter().filter(|e| hides(e, l)).count();
+        let best = others
+            .iter()
+            .map(|c| CameraLayout::Corner { corner: *c })
+            .map(|l| (hidden(l), l))
+            // The first of the best.
+            .min_by_key(|(n, _)| *n);
+        let Some((_, layout)) = best.filter(|(n, _)| *n < hidden(home)) else {
+            continue;
+        };
+        // What the person chose, and the greeting, stay as they are.
+        for piece in subtract(r, &taken) {
+            let src = runs[run].source_range(piece);
+            out.push(CameraSpan {
+                id: new_id("camera"),
+                span: Span::take(runs[run].take, src.start, src.end),
+                layout,
+                origin: Origin::Auto,
+            });
+        }
+    }
+    out
 }
 
 // --------------------------------------------------------------------------------------------- music

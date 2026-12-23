@@ -1381,3 +1381,65 @@ fn slides_shown_for_a_moment_are_not_covered_either() {
         p.camera_spans
     );
 }
+#[test]
+fn the_camera_leaves_the_corner_where_something_is_clicked() {
+    use crate::scene::{Draw, SceneContext, TelemetryMap, Video};
+    fn find<'a>(v: &'a [Draw], path: &str) -> Option<&'a Video> {
+        v.iter().find_map(|d| match d {
+            Draw::Video(v) if v.source.path == path && v.blur == 0.0 => Some(v),
+            Draw::Group(g) => find(&g.layers, path),
+            _ => None,
+        })
+    }
+    let edit = |clicks: Vec<Click>, layout: CameraLayout| {
+        let mut p = project("", vec![], 40.0);
+        p.takes[0].screen = MediaRef::new("screen.mp4");
+        p.camera.layout = layout;
+        let t = hand(clicks);
+        let a = with(Some(t.clone()), None);
+        auto_edit(&mut p, &a, &AutoEditOptions::default());
+        let once = p.clone();
+        auto_edit(&mut p, &a, &AutoEditOptions::default());
+        assert_eq!(p, once, "ids included");
+        let telemetry = TelemetryMap::from([("t".to_string(), std::sync::Arc::new(t))]);
+        let ctx = SceneContext::new(std::sync::Arc::new(p.clone()), &telemetry);
+        (p, ctx)
+    };
+    // Where the camera is at a moment of the recording, and whether it is over a point of the screen.
+    let camera = |ctx: &SceneContext, at: f64, x: f32, y: f32| {
+        let t = ctx.map.source_to_timeline("t", secs(at))[0];
+        let f = ctx.frame(t, 1280, 720, false);
+        let (s, c) = (
+            find(&f.layers, "screen.mp4").unwrap(),
+            find(&f.layers, "camera.mp4").unwrap(),
+        );
+        let q = s.rect.at(Vec2::new((x - s.uv.x) / s.uv.w, (y - s.uv.y) / s.uv.h));
+        (c.rect.center(), c.rect.contains(q))
+    };
+    let corner = |corner| CameraLayout::Corner { corner };
+    let free = CameraLayout::Free {
+        at: Vec2::new(0.9, 0.85),
+    };
+    for (layout, x, y) in [
+        (corner(Corner::BottomRight), 0.93, 0.90),
+        (corner(Corner::BottomLeft), 0.07, 0.90),
+        (corner(Corner::TopRight), 0.93, 0.10),
+        (corner(Corner::TopLeft), 0.07, 0.10),
+        (free, 0.93, 0.90),
+    ] {
+        let clicks = vec![click(10.0, x, y), click(12.0, 0.1, 0.5), click(25.0, x, y)];
+        let (_, ctx) = edit(clicks, layout);
+        let home = camera(&ctx, 2.0, x, y);
+        assert!(home.1, "{layout:?}: the test proves nothing");
+        for at in [9.8, 10.0, 11.0, 25.0, 26.0] {
+            assert!(!camera(&ctx, at, x, y).1, "{layout:?} at {at}");
+        }
+        assert_eq!(
+            camera(&ctx, 19.0, x, y).0,
+            home.0,
+            "{layout:?}: back between them"
+        );
+    }
+    let (p, _) = edit(vec![click(10.0, 0.4, 0.4)], corner(Corner::BottomRight));
+    assert_eq!(p.camera_spans, [], "a click elsewhere does not move it");
+}

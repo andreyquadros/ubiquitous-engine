@@ -368,12 +368,16 @@ impl SceneContext {
 
     fn view(&self, i: usize, t: Us, cv: &Canvas) -> Option<View> {
         let clip = self.clips.get(self.clip_of(i)?)?;
+        let (from, to, k) = self.schedule.at(t, clip.out.start);
+        self.view_with(i, t, from, to, k, cv)
+    }
+    fn view_with(&self, i: usize, t: Us, from: Look, to: Look, k: f32, cv: &Canvas) -> Option<View> {
+        let clip = self.clips.get(self.clip_of(i)?)?;
         let ClipKind::Take(take) = clip.kind else {
             return None;
         };
         let take = self.project.takes.get(take)?;
         let p = &self.project;
-        let (from, to, k) = self.schedule.at(t, clip.out.start);
         let mut stage = stage::arrange(p, &clip.subject, to, cv);
         if k < 1.0 {
             stage = stage::blend(&stage::arrange(p, &clip.subject, from, cv), &stage, k);
@@ -416,6 +420,33 @@ impl SceneContext {
             .filter(|c| c.bubble > 0.5)
             .map(|c| c.rect)
             .reduce(xform::union)
+    }
+    /// The layout asked for at `t`, before anything is animated.
+    pub(crate) fn camera_at(&self, t: Us) -> CameraLayout {
+        self.schedule.settled(t).layout
+    }
+    /// Whether the floating camera, were it in `layout`, would hide this part of the recording (0..1) at `t`.
+    pub(crate) fn camera_hides(&self, t: Us, area: Rect, layout: CameraLayout) -> bool {
+        let (w, h) = self.project.output_size(1080);
+        let cv = Canvas::new(w, h);
+        let look = Look {
+            layout,
+            ..self.schedule.settled(t)
+        };
+        let view = self
+            .segment_at(t)
+            .and_then(|i| self.view_with(i, t, look, look, 1.0, &cv));
+        view.is_some_and(|v| {
+            let (a, b) = (
+                v.at(Vec2::new(area.x, area.y)),
+                v.at(Vec2::new(area.right(), area.bottom())),
+            );
+            // Room for the pointer and for the effect of the click.
+            let seen = xform::grow(Rect::new(a.x, a.y, b.x - a.x, b.y - a.y), cv.s * 0.03);
+            v.cam
+                .filter(|c| c.bubble > 0.5)
+                .is_some_and(|c| xform::intersect(c.rect, seen).is_some())
+        })
     }
     fn seam_at(&self, t: Us, cv: &Canvas) -> Option<f32> {
         self.stages(TimeRange::new(t, t + 1), cv)
