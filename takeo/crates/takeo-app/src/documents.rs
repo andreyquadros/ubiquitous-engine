@@ -5,7 +5,7 @@ use objc2::rc::Retained;
 use objc2::{define_class, msg_send, sel, AnyThread, DefinedClass};
 use objc2_app_kit::NSApplicationWillFinishLaunchingNotification;
 use objc2_foundation::{
-    NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter, NSObject,
+    NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter, NSObject, NSString,
 };
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -59,7 +59,17 @@ fn files(event: &NSAppleEventDescriptor) -> Vec<PathBuf> {
     // Counted from one.
     (1..=list.numberOfItems())
         .filter_map(|i| list.descriptorAtIndex(i)?.fileURLValue()?.to_file_path())
+        .map(composed)
         .collect()
+}
+/// The system gives "a" and "~" apart for "ã": the name would be drawn badly and the project listed twice. Some
+/// disks tell the two forms apart, so the name only changes if it is still the same file.
+fn composed(p: PathBuf) -> PathBuf {
+    let whole = p.to_str().map(|s| {
+        let s = NSString::from_str(s).precomposedStringWithCanonicalMapping();
+        PathBuf::from(s.to_string())
+    });
+    whole.filter(|w| w.exists()).unwrap_or(p)
 }
 
 /// To be called before the event loop starts.
@@ -85,7 +95,7 @@ pub fn listen() -> Receiver<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2_foundation::{NSString, NSURL};
+    use objc2_foundation::NSURL;
 
     fn event(direct: &NSAppleEventDescriptor) -> Retained<NSAppleEventDescriptor> {
         // SAFETY: the types are those of the documentation; the target may be nil and the two numbers are the
@@ -110,11 +120,15 @@ mod tests {
 
     #[test]
     fn the_event_of_finder_gives_the_paths() {
+        let t = tempfile::tempdir().unwrap();
+        let want = ["Aula de violão.takeo", "b.takeo"].map(|n| t.path().join(n));
+        for p in &want {
+            std::fs::write(p, "").unwrap();
+        }
         let list = NSAppleEventDescriptor::listDescriptor();
-        list.insertDescriptor_atIndex(&file("/tmp/Aula de violão.takeo"), 1);
-        list.insertDescriptor_atIndex(&file("/tmp/b.takeo"), 2);
-        let want = ["/tmp/Aula de violão.takeo", "/tmp/b.takeo"].map(PathBuf::from);
+        list.insertDescriptor_atIndex(&file(want[0].to_str().unwrap()), 1);
+        list.insertDescriptor_atIndex(&file(want[1].to_str().unwrap()), 2);
         assert_eq!(files(&event(&list)), want);
-        assert_eq!(files(&event(&file("/tmp/b.takeo"))), want[1..]);
+        assert_eq!(files(&event(&file(want[1].to_str().unwrap()))), want[1..]);
     }
 }
