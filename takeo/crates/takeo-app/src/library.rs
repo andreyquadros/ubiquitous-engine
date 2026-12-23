@@ -52,26 +52,28 @@ pub struct Library {
     pub entries: Vec<Entry>,
     /// Folders with a recording that ended with the program.
     pub interrupted: Vec<PathBuf>,
-    jobs: Sender<Vec<PathBuf>>,
+    /// The folder of the projects and the recent ones.
+    jobs: Sender<(PathBuf, Vec<PathBuf>)>,
     news: Receiver<News>,
-    listed: Vec<PathBuf>,
+    listed: Option<(PathBuf, Vec<PathBuf>)>,
 }
 
 impl Library {
-    pub fn new(ctx: &egui::Context, platform: Arc<dyn Platform>, projects: PathBuf) -> Self {
-        let (jobs, rx) = channel::<Vec<PathBuf>>();
+    pub fn new(ctx: &egui::Context, platform: Arc<dyn Platform>) -> Self {
+        let (jobs, rx) = channel::<(PathBuf, Vec<PathBuf>)>();
         let (tx, news) = channel();
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("takeo-library".into())
             .spawn(move || {
-                let _ = tx.send(News::Interrupted(interrupted(&projects)));
-                ctx.request_repaint();
-                while let Ok(mut list) = rx.recv() {
+                while let Ok(mut asked) = rx.recv() {
                     // Only the newest list matters.
-                    while let Ok(l) = rx.try_recv() {
-                        list = l;
+                    while let Ok(a) = rx.try_recv() {
+                        asked = a;
                     }
+                    let (projects, list) = asked;
+                    let _ = tx.send(News::Interrupted(interrupted(&projects, &list)));
+                    ctx.request_repaint();
                     read(&ctx, &*platform, &tx, list);
                 }
             });
@@ -83,11 +85,11 @@ impl Library {
             interrupted: vec![],
             jobs,
             news,
-            listed: vec![],
+            listed: None,
         }
     }
-    /// Reads the list again: new projects, new names, new pictures.
-    pub fn refresh(&mut self, recent: &[PathBuf]) {
+    /// Reads the list again: new projects, new names, new pictures, recordings that did not end.
+    pub fn refresh(&mut self, projects: &Path, recent: &[PathBuf]) {
         self.entries.retain(|e| recent.contains(&e.path));
         for p in recent {
             if !self.entries.iter().any(|e| e.path == *p) {
@@ -100,12 +102,17 @@ impl Library {
         }
         self.entries
             .sort_by_key(|e| recent.iter().position(|p| *p == e.path));
-        self.listed = recent.to_vec();
-        let _ = self.jobs.send(recent.to_vec());
+        let asked = (projects.to_path_buf(), recent.to_vec());
+        self.listed = Some(asked.clone());
+        let _ = self.jobs.send(asked);
     }
-    pub fn poll(&mut self, recent: &[PathBuf]) {
-        if self.listed != recent {
-            self.refresh(recent);
+    pub fn poll(&mut self, projects: &Path, recent: &[PathBuf]) {
+        if !self
+            .listed
+            .as_ref()
+            .is_some_and(|(p, r)| p == projects && r == recent)
+        {
+            self.refresh(projects, recent);
         }
         while let Ok(n) = self.news.try_recv() {
             let entry = |all: &mut Vec<Entry>, p: &Path| all.iter().position(|e| e.path == p);
@@ -196,12 +203,16 @@ fn cover(platform: &dyn Platform, dir: &ProjectDir, p: &Project) -> Option<Pictu
     }
     Some((w, h, px))
 }
-fn interrupted(projects: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(projects)
+/// In the folder of the projects, and in the ones that are kept elsewhere.
+fn interrupted(projects: &Path, recent: &[PathBuf]) -> Vec<PathBuf> {
+    let mut all: Vec<_> = std::fs::read_dir(projects)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| !pending(p).is_empty())
-        .collect()
+        .collect();
+    let elsewhere = recent.iter().filter(|p| !all.contains(p)).cloned();
+    all.extend(elsewhere.collect::<Vec<_>>());
+    all.retain(|p| !pending(p).is_empty());
+    all
 }

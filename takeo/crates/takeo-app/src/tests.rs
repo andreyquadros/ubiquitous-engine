@@ -1,6 +1,6 @@
 //! The shell seen from outside: every screen in both languages, and the paths a person takes between them.
 
-use crate::app::{App, Notice, Screen, Work};
+use crate::app::{App, Go, Notice, Screen, Work};
 use crate::fake::{look, speak, until, Fake};
 use crate::i18n::Lang;
 use crate::onboarding::Page;
@@ -439,4 +439,41 @@ fn an_interrupted_recording_is_recovered() {
     until(&mut h, "editor", |a| a.editor.is_some());
     assert!(!marker.exists());
     assert!(dir.join("project.json").is_file());
+}
+
+#[test]
+fn interrupted_recordings_are_looked_for_again_and_wherever_the_project_is() {
+    let _turn = speak(Lang::PtBr);
+    let (t, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let lost = |dir: &Path| {
+        std::fs::write(dir.join("take-1-recording"), "").unwrap();
+        std::fs::write(dir.join("take-1-screen.mp4"), vec![0; 9000]).unwrap();
+    };
+    let (far, near) = (
+        project(elsewhere.path(), "Longe", 3),
+        project(t.path(), "Perto", 3),
+    );
+    lost(&far);
+    let s = Settings {
+        projects: t.path().into(),
+        recent: vec![far.clone(), near.clone()],
+        ..settings(Lang::PtBr)
+    };
+    let mut h = app(Arc::default(), s, vec2(960.0, 600.0), 1.0);
+    until(&mut h, "found elsewhere", |a| {
+        a.library.interrupted == [far.clone()]
+    });
+    // A recording that ends badly is offered without starting the program again.
+    let ctx = h.ctx.clone();
+    h.state_mut().go(&ctx, Go::Record(None));
+    lost(&near);
+    h.state().recorder.as_ref().unwrap().shared.close();
+    until(&mut h, "found again", |a| a.library.interrupted.len() == 2);
+    assert_eq!(h.state().library.interrupted[0], near);
+    h.run_steps(2);
+    h.get_all_by_label("Recuperar").next().unwrap().click();
+    until(&mut h, "editor", |a| a.editor.is_some());
+    until(&mut h, "not offered twice", |a| {
+        a.library.interrupted == [far.clone()]
+    });
 }

@@ -197,7 +197,7 @@ impl App {
             .clone()
             .ok_or_else(|| anyhow::anyhow!("sem placa de vídeo"))?;
         crate::i18n::set(settings.lang.unwrap_or_else(crate::i18n::from_system));
-        let library = Library::new(ctx, platform.clone(), settings.projects.clone());
+        let library = Library::new(ctx, platform.clone());
         Ok(Self {
             screen: if settings.onboarded {
                 Screen::Home
@@ -233,6 +233,10 @@ impl App {
             },
         })
     }
+    fn refresh(&mut self) {
+        let s = &self.shell.settings;
+        self.library.refresh(&s.projects, &s.recent);
+    }
     /// Files sent here are opened, from any thread.
     pub fn inbox(&self) -> Sender<Vec<PathBuf>> {
         self.inbox.0.clone()
@@ -252,7 +256,7 @@ impl App {
                 if self.save_editor() {
                     self.editor = None;
                     self.screen = Screen::Home;
-                    self.library.refresh(&self.shell.settings.recent);
+                    self.refresh();
                 }
             }
             Go::Settings => {
@@ -459,19 +463,22 @@ impl App {
             match w.rx.try_recv() {
                 Ok(Ok(o)) => {
                     self.work = None;
+                    // A recovered recording is no longer offered.
+                    self.refresh();
                     self.edit(ctx, o.dir, *o.project, o.auto);
                 }
                 Ok(Err(why)) => {
                     self.work = None;
                     self.say(Tone::Bad, why);
-                    self.library.refresh(&self.shell.settings.recent);
+                    self.refresh();
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.work = None,
                 Err(_) => {}
             }
         }
         self.voice.poll();
-        self.library.poll(&self.shell.settings.recent);
+        let s = &self.shell.settings;
+        self.library.poll(&s.projects, &s.recent);
         self.load_key(ctx);
     }
     /// Only of the service in use, only when it is on: on macOS each one may show a request for the password.
@@ -538,6 +545,8 @@ impl App {
             return;
         };
         self.recorder = None;
+        // It may have left something to recover.
+        self.refresh();
         ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
         ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
         ctx.request_repaint_of(ViewportId::ROOT);
