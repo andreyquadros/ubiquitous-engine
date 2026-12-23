@@ -673,7 +673,10 @@ impl Recorder {
             (Action::Clear, _) => sh.pen(|p, s| p.clear(s)),
             (Action::Leave, Phase::Choosing) => sh.set_phase(Phase::Setup),
             (Action::Leave, Phase::Countdown { .. }) => sh.discard(),
-            (Action::Leave, _) => sh.pen(|p, s| p.leave(s)),
+            (Action::Leave, _) => {
+                sh.job(Job::Press);
+                sh.pen(|p, s| p.leave(s))
+            }
         }
     }
     /// Escape is ours now.

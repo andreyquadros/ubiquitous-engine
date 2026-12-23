@@ -684,3 +684,35 @@ fn a_blocked_microphone_is_never_left_out_in_silence() {
     };
     assert_eq!((camera, mic.as_deref()), (None, Some("yeti")));
 }
+
+#[test]
+fn the_keys_of_the_drawing_are_not_shortcuts_of_the_lesson() {
+    let _turn = speak(Lang::PtBr);
+    for by_the_system in [false, true] {
+        let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, |ui, sh| {
+            overlay::contents(ui, sh)
+        });
+        let sh = start(&mut h);
+        sh.toggle_pen();
+        h.run_steps(2);
+        // Nothing was drawn: neither key has anything to undo or erase.
+        if by_the_system {
+            h.state().rec.as_ref().unwrap().action(Action::Leave);
+        } else {
+            h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+            h.run_steps(1);
+        }
+        let project = std::fs::read_dir(h.state().folder.path()).unwrap().next();
+        let file = project.unwrap().unwrap().path().join("take-1-telemetry.json");
+        // The recording is at 83.4 s.
+        let keys = r#"{"keys":[{"t":60000000,"keys":["Ctrl","S"]},{"t":83390000,"keys":["Ctrl","Z"]}]}"#;
+        std::fs::write(&file, keys).unwrap();
+        h.state().fake.stop_fails.store(true, Relaxed);
+        sh.stop();
+        until(&mut h, "finished", |d| d.end.is_some());
+        let left: takeo_core::telemetry::Telemetry =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let left: Vec<_> = left.keys.iter().map(|k| k.t).collect();
+        assert_eq!(left, [60_000_000], "{by_the_system}");
+    }
+}

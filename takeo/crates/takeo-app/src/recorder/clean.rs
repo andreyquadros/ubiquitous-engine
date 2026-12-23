@@ -4,7 +4,7 @@
 use takeo_core::telemetry::Telemetry;
 use takeo_core::time::{Us, MS};
 
-/// `presses`: when the button went down on one of our windows, in take time. `shortcuts`: as the recording writes
+/// `presses`: when a button or a key went down on one of our windows, in take time. `shortcuts`: as the recording writes
 /// them.
 pub fn clean(t: &mut Telemetry, presses: &[Us], shortcuts: &[Vec<String>]) {
     // The interface learns of the press a little after the system does.
@@ -15,7 +15,7 @@ pub fn clean(t: &mut Telemetry, presses: &[Us], shortcuts: &[Vec<String>]) {
     let same = |a: &[String], b: &[String]| a.len() == b.len() && a.iter().all(|k| b.contains(k));
     t.keys.retain(|k| {
         let leaving = k.keys == ["Esc"] && drawing_ended(&t.ink, &t.boards, k.t);
-        !leaving && !shortcuts.iter().any(|s| same(s, &k.keys))
+        !leaving && !near(k.t) && !shortcuts.iter().any(|s| same(s, &k.keys))
     });
 }
 /// Escape that closed a drawing or a board of ours.
@@ -60,6 +60,8 @@ mod tests {
                 key(300, &["Ctrl", "R"]),
                 key(6000, &["Esc"]),
                 key(8000, &["Esc"]),
+                key(8900, &["Ctrl", "Z"]),
+                key(9500, &["Ctrl", "Z"]),
             ],
             ink: vec![InkStroke {
                 points: vec![p(5000), p(5600)],
@@ -69,11 +71,14 @@ mod tests {
             ..Default::default()
         };
         let ours = vec![vec!["Ctrl".to_string(), "Alt".into(), "R".into()]];
-        clean(&mut t, &[2060 * MS], &ours);
+        clean(&mut t, &[2060 * MS, 9510 * MS], &ours);
         assert_eq!(
             t.clicks.iter().map(|c| c.t / MS).collect::<Vec<_>>(),
             [1000, 9000]
         );
-        assert_eq!(t.keys.iter().map(|k| k.t / MS).collect::<Vec<_>>(), [300, 8000]);
+        assert_eq!(
+            t.keys.iter().map(|k| k.t / MS).collect::<Vec<_>>(),
+            [300, 8000, 8900]
+        );
     }
 }

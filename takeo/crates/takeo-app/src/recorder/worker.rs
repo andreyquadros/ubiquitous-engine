@@ -38,7 +38,7 @@ pub enum Job {
     Resume,
     Mark,
     Draw(InkEvent),
-    /// The person pressed something in one of our windows.
+    /// The person pressed a button or a key in one of our windows.
     Press,
     Stop,
     /// Before it starts: gives up. While recording: throws it away.

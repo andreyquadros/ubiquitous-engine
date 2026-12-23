@@ -213,6 +213,16 @@ const BOARDS: [(BoardStyle, &str, K); 3] = [
 ];
 
 fn keyboard(ui: &Ui, sh: &Shared) {
+    // The keyboard is ours now: what it does here is not a shortcut to teach.
+    let any = |e: &Event| {
+        matches!(
+            e,
+            Event::Key { pressed: true, .. } | Event::Copy | Event::Cut | Event::Paste(_)
+        )
+    };
+    if ui.input(|i| i.events.iter().any(any)) {
+        sh.job(super::Job::Press);
+    }
     let (escape, undo, clear, tool) = ui.input(|i| {
         let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6];
         (
