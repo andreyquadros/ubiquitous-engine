@@ -277,8 +277,7 @@ struct Input {
     part: Rect,
 }
 
-/// Coordinates beyond this, in pixels, are damaged data: 32 bits no longer hold half a pixel there, and a software
-/// adapter spends minutes on a triangle of astronomic size.
+/// Coordinates beyond this, in pixels, are damaged data: 32 bits no longer hold half a pixel there.
 const FARTHEST: f32 = 4e6;
 
 impl Painter<'_> {
@@ -336,7 +335,9 @@ impl Painter<'_> {
         (s, t)
     }
     fn draw(&mut self, t: &Target, pipe: Pipe, bind: Option<&BindGroup>, mut inst: Inst) {
-        if !inst.rect.iter().all(|v| v.abs() <= FARTHEST) {
+        if !inst.rect.iter().all(|v| v.abs() <= FARTHEST)
+            || !finite(bytemuck::cast_ref::<_, [f32; 40]>(&inst))
+        {
             return;
         }
         inst.tgt = [
@@ -345,6 +346,18 @@ impl Painter<'_> {
             t.area.x as f32,
             t.area.y as f32,
         ];
+        let quad = Rect::new(inst.rect[0], inst.rect[1], inst.rect[2], inst.rect[3]);
+        if !matches!(pipe, Pipe::Tilt | Pipe::Group) {
+            let (c, reach) = (quad.center(), quad.w.hypot(quad.h) / 2.0 + inst.xf[3] * 1.5);
+            let seen = Rect::new(inst.tgt[2], inst.tgt[3], inst.tgt[0], inst.tgt[1]);
+            if c.x + reach < seen.x
+                || c.x - reach > seen.right()
+                || c.y + reach < seen.y
+                || c.y - reach > seen.bottom()
+            {
+                return;
+            }
+        }
         if self.rec.passes.last().is_none_or(|p| p.target != t.id) {
             self.pass(t, None);
         }

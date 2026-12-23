@@ -1410,6 +1410,34 @@ fn a_lost_device_is_an_error_for_every_renderer_on_it() {
     c.render_rgba(&f, &mut Source::default()).expect("works");
 }
 
+/// Quads are cut near the attachment, which must not be seen.
+#[test]
+fn enormous_shapes_cover_exactly_what_they_should() {
+    let far = 1e6;
+    let shape = |rect: Rect, rotation: f32| {
+        Draw::Shape(Shape {
+            rect,
+            rotation,
+            fill: Paint::Solid(Color::WHITE),
+            ..Default::default()
+        })
+    };
+    let p = draw(40, 40, vec![shape(Rect::new(10.0, -far, far, 2.0 * far), 0.0)]);
+    assert_eq!(p.ink(128), Some((10, 0, 40, 40)));
+    let p = draw(40, 40, vec![shape(Rect::new(-far, 15.0, far + 25.0, 5.0), 0.0)]);
+    assert_eq!(p.ink(128), Some((0, 15, 25, 20)));
+    // A band 10 pixels wide that turns around the centre of the canvas
+    let band = Rect::new(20.0 - far, 15.0, 2.0 * far, 10.0);
+    let p = draw(40, 40, vec![shape(band, 90.0)]);
+    assert_eq!(p.ink(128), Some((15, 0, 25, 40)));
+    let p = draw(40, 40, vec![shape(band, 45.0)]);
+    assert!(
+        (p.light() - 10.0 * 2f64.sqrt() * 40.0 + 50.0).abs() < 12.0,
+        "{}",
+        p.light()
+    );
+}
+
 #[test]
 fn hostile_numbers_never_break_a_frame() {
     let bad = [
@@ -1424,8 +1452,14 @@ fn hostile_numbers_never_break_a_frame() {
         3000.0,
         1e-30,
     ];
-    let mut r = renderer();
+    // On a device of its own: a driver that hangs would take the other tests with it.
+    let own = || {
+        let opts = RendererOptions { base: PathBuf::new() };
+        Renderer::new(Gpu::headless().expect("adapter"), opts).expect("renderer")
+    };
+    let mut r = own();
     let mut src = Source::with("a", nv12(20, 20, (128, 128), |_, _| 235));
+    let mut broken = vec![];
     for v in bad {
         for rect in [
             Rect::new(v, 0.0, 10.0, 10.0),
@@ -1522,17 +1556,22 @@ fn hostile_numbers_never_break_a_frame() {
             };
             let mut all = layers;
             all.push(Draw::Group(g));
-            r.render(
-                &Frame {
+            // One at a time first, to know which.
+            for layers in all.iter().map(|l| vec![l.clone()]).chain([all.clone()]) {
+                let f = Frame {
                     width: 32,
                     height: 32,
-                    layers: all,
-                },
-                &mut src,
-            )
-            .expect("still a frame");
+                    layers,
+                };
+                if let Err(e) = r.render_rgba(&f, &mut src) {
+                    broken.push(format!("{v} {rect:?}: {e}\n{:?}", f.layers.first()));
+                    r = own();
+                }
+                assert!(broken.len() < 4, "{}", broken.join("\n\n"));
+            }
         }
     }
+    assert!(broken.is_empty(), "{}", broken.join("\n\n"));
     let p = shoot(&mut r, &mut src, 32, 32, vec![fill(32, 32, Color::WHITE)]);
     assert_eq!(p.r(16, 16), 255);
 }

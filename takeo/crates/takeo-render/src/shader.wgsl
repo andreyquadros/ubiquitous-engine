@@ -25,8 +25,23 @@ struct V {
 @vertex fn vs_quad(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
   let l = insts[i];
   let corner = vec2f(f32(v & 1u), f32(v >> 1u)) * 2.0 - 1.0;
-  let p = corner * (l.rect.zw * 0.5 + l.xf.w);
-  let q = l.rect.xy + l.rect.zw * 0.5 + vec2f(p.x * l.xf.x - p.y * l.xf.y, p.x * l.xf.y + p.y * l.xf.x);
+  let half = l.rect.zw * 0.5 + l.xf.w;
+  let centre = l.rect.xy + l.rect.zw * 0.5;
+  var p = corner * half;
+  var q = centre + vec2f(p.x * l.xf.x - p.y * l.xf.y, p.x * l.xf.y + p.y * l.xf.x);
+  // Software adapters take minutes for a triangle that reaches millions of pixels outside the attachment.
+  let lo = l.tgt.zw - 4096.0;
+  let hi = l.tgt.zw + l.tgt.xy + 4096.0;
+  if (l.xf.y == 0.0) {
+    let near = clamp(q, lo, hi);
+    p += (near - q) * l.xf.x;
+    q = near;
+  } else if (max(half.x, half.y) > 32768.0) {
+    // It cannot be cut along its own sides: the attachment is what there is to cover.
+    q = l.tgt.zw + (corner * 0.5 + 0.5) * l.tgt.xy;
+    let d = q - centre;
+    p = vec2f(d.x * l.xf.x + d.y * l.xf.y, d.y * l.xf.x - d.x * l.xf.y);
+  }
   let ndc = (q - l.tgt.zw) / l.tgt.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
   return V(vec4f(ndc, 0.0, 1.0), p, i);
 }
