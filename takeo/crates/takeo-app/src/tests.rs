@@ -116,7 +116,7 @@ fn the_projects() {
     std::fs::write(recent[6].join("project.json"), "{").unwrap();
     let lost = t.path().join("Gravação 22 dez 2026 14h05.takeo");
     std::fs::create_dir_all(&lost).unwrap();
-    std::fs::write(lost.join(crate::recorder::worker::MARKER), "{}").unwrap();
+    std::fs::write(lost.join("take-1-recording"), "").unwrap();
     everywhere(|lang, size, ppp, name| {
         let mut h = app(Arc::default(), settings(lang), size, ppp);
         h.run_steps(3);
@@ -425,8 +425,8 @@ fn an_interrupted_recording_is_recovered() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path().join("Gravação.takeo");
     std::fs::create_dir_all(&dir).unwrap();
-    let marker = dir.join(crate::recorder::worker::MARKER);
-    std::fs::write(&marker, r#"{"prefix":"take-1"}"#).unwrap();
+    let marker = dir.join("take-1-recording");
+    std::fs::write(&marker, "").unwrap();
     std::fs::write(dir.join("take-1-screen.mp4"), vec![0; 9000]).unwrap();
     let s = Settings {
         projects: t.path().into(),

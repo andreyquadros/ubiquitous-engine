@@ -369,20 +369,11 @@ impl App {
         let name = file_name(&path);
         self.work(ctx, t(K::Recovering).into(), name, move |p| {
             let dir = ProjectDir { dir: path };
-            let take = worker::recover(&dir).ok_or_else(|| anyhow::anyhow!(t(K::NothingToRecover)))?;
-            // It may have been the second recording of a project.
-            let project = dir
-                .dir
-                .join("project.json")
-                .is_file()
-                .then(|| p.open_project(&dir.dir))
-                .transpose()?
-                .map(|o| o.1);
-            let project = Box::new(p.add_take(&dir, project, take, &settings)?);
-            std::fs::remove_file(dir.dir.join(worker::MARKER))?;
+            let project = worker::recover(p, &dir, &settings)?;
+            let project = project.ok_or_else(|| anyhow::anyhow!(t(K::NothingToRecover)))?;
             Ok(Opened {
                 dir,
-                project,
+                project: Box::new(project),
                 auto: true,
             })
         });

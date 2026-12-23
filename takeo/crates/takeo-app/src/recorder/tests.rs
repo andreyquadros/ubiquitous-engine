@@ -347,8 +347,9 @@ fn from_the_first_click_to_the_project() {
         .unwrap()
         .flatten()
         .collect();
-    assert!(
-        dirs[0].path().join(worker::MARKER).exists(),
+    assert_eq!(
+        worker::pending(&dirs[0].path()),
+        ["take-1"],
         "a crash now is recovered"
     );
     h.get_by_label("Pausar").click();
@@ -369,7 +370,7 @@ fn from_the_first_click_to_the_project() {
     };
     assert_eq!((project.takes.len(), note), (1, None));
     assert!(dir.dir.starts_with(h.state().folder.path()));
-    assert!(!dir.dir.join(worker::MARKER).exists());
+    assert!(worker::pending(&dir.dir).is_empty());
     assert!(
         !h.state().settings.record.system_audio,
         "remembered for the next time"

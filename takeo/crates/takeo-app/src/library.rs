@@ -1,7 +1,7 @@
 //! The projects shown on the first screen: names, lengths and pictures, read on a thread of their own.
 
 use crate::platform::{Picture, Platform};
-use crate::recorder::worker::MARKER;
+use crate::recorder::worker::pending;
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -202,6 +202,6 @@ fn interrupted(projects: &Path) -> Vec<PathBuf> {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.join(MARKER).is_file())
+        .filter(|p| !pending(p).is_empty())
         .collect()
 }
