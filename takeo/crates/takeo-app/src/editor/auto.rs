@@ -57,6 +57,10 @@ impl Auto {
     pub fn running(&self) -> bool {
         matches!(self.state, Some(State::Running(_)))
     }
+    /// The result replaces the whole document, and until its summary is closed "undo all" refers to it.
+    pub fn holds(&self) -> bool {
+        matches!(self.state, Some(State::Running(_) | State::Summary { .. }))
+    }
     pub fn ask(&mut self) {
         if self.state.is_none() {
             self.state = Some(State::Options { note: String::new() });
@@ -64,6 +68,8 @@ impl Auto {
     }
     pub fn start(&mut self, ctx: &egui::Context, d: &mut Desk, engine: &Arc<dyn Engine>, req: AutoRequest) {
         d.play = Some(false);
+        // Its undo would be lost in the result.
+        d.toast = None;
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let mut steps = vec![Stage::Analyzing];
@@ -212,6 +218,8 @@ impl Auto {
         // While it works, a click outside or Escape must not lose the progress.
         if (close || r.should_close()) && !matches!(state, State::Running(_)) {
             self.state = None;
+            // For what was waiting.
+            ctx.request_repaint();
         }
         if begin.is_some() {
             self.state = None;

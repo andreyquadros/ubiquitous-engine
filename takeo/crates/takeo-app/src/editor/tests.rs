@@ -33,8 +33,9 @@ struct Fake {
     saved: Mutex<Vec<Project>>,
     /// Held while a test looks at something in progress.
     hold: Arc<AtomicBool>,
-    /// The same, for the assistant.
+    /// The same, for the assistant and for a video being copied in.
     think: AtomicBool,
+    copy: AtomicBool,
     fail_save: AtomicBool,
     no_preview: bool,
     reply: Mutex<AssistantReply>,
@@ -244,6 +245,7 @@ impl Engine for Fake {
         Ok(format!("media/{}", f.file_name().unwrap().to_string_lossy()))
     }
     fn import_video(&self, _: &ProjectDir, _: &Path) -> Result<Take> {
+        wait(&self.copy);
         Ok(Take {
             id: "new".into(),
             duration: 5 * SEC,
@@ -1025,6 +1027,34 @@ fn an_answer_about_a_video_that_changed_meanwhile_is_not_applied() {
     assert_eq!(*r.p(), mine, "it cut another part of the video");
     r.h.get_by_label(t(K::VideoChanged));
     assert!(r.h.query_by_label_contains("cortei o trecho").is_none());
+}
+
+#[test]
+fn what_arrives_during_the_automatic_edit_is_added_to_its_result() {
+    let mut r = rig();
+    let before = r.p().clone();
+    r.fake.hold.store(true, Relaxed);
+    r.fake.copy.store(true, Relaxed);
+    r.h.state_mut().e.import(vec!["/x/parte2.mp4".into()]);
+    r.click(&format!("{}  {}", ic::MAGIC_WAND, t(K::AutoEdit)));
+    r.click(t(K::AutoBegin));
+    r.fake.copy.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    r.fake.hold.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    r.click(t(K::SeeResult));
+    r.d().play = Some(false);
+    r.settle();
+    assert_eq!(r.p().name, "Editado");
+    assert!(r.p().take("new").is_some(), "the video that was dropped is gone");
+    // Each is its own step.
+    r.key(Modifiers::COMMAND, Key::Z);
+    assert!(r.p().take("new").is_none());
+    assert_eq!(r.p().name, "Editado");
+    r.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(*r.p(), before);
 }
 
 #[test]

@@ -142,9 +142,12 @@ impl Editor {
         let d = &mut self.desk;
         d.doc.autosave(ctx);
         self.auto.poll(d);
-        self.assistant.poll(d);
         self.exporter.poll(ctx, d, &self.engine);
-        self.work.poll(d);
+        // What arrives during the automatic edit goes on top of its result, or it would be replaced with it.
+        if !self.auto.holds() {
+            self.assistant.poll(d);
+            self.work.poll(d);
+        }
         if let Some((what, rx)) = &self.picking {
             match rx.try_recv() {
                 Ok(file) => {
