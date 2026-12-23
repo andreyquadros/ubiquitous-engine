@@ -244,11 +244,9 @@ impl Shared {
         self.state().closed = true;
         self.wake();
     }
-    /// Everything that depends on what the system allows.
+    /// Everything that depends on what the system allows. Also where it does not ask: there the person may have
+    /// turned the microphone or the camera off for every program.
     fn check_permissions(&self) {
-        if !self.platform.asks_permission() {
-            return;
-        }
         let granted = |p| self.platform.permission(p) == PermissionState::Granted;
         let missing: Vec<_> = [Permission::Screen, Permission::Camera, Permission::Microphone]
             .into_iter()

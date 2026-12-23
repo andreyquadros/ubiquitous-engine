@@ -91,7 +91,8 @@ fn the_bar_in_every_state() {
             h.run_steps(3);
             look(&mut h, &format!("bar-setup-{l}-{ppp}"));
             let sh = shared(&h);
-            sh.state().missing = vec![Permission::Screen];
+            h.state().fake.denied.lock().push(Permission::Screen);
+            sh.check_permissions();
             h.run_steps(2);
             look(&mut h, &format!("bar-blocked-{l}-{ppp}"));
 
@@ -150,7 +151,8 @@ fn the_lists() {
                 let mut h = desk(Fake::default(), lang, size, ppp, paint);
                 let sh = shared(&h);
                 if p == Popover::Mic {
-                    sh.state().missing = vec![Permission::Microphone];
+                    h.state().fake.denied.lock().push(Permission::Microphone);
+                    sh.check_permissions();
                 }
                 sh.state().popover = Some((p, 0.0));
                 sh.load(Load::Sources);
@@ -654,7 +656,8 @@ fn recording_more_joins_the_project_as_it_is_now() {
 fn a_blocked_microphone_is_never_left_out_in_silence() {
     let _turn = speak(Lang::PtBr);
     let fake = Fake {
-        asks: true,
+        // Windows never asks, but the person may have turned it off there.
+        asks: false,
         denied: parking_lot::Mutex::new(vec![Permission::Microphone, Permission::Camera]),
         ..Default::default()
     };

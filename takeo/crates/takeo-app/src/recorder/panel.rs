@@ -23,8 +23,8 @@ crate::messages! {
     NoCamera: "Sem câmera", "No camera";
     NoMic: "Sem microfone", "No microphone";
     NoneFound: "Nada conectado. Ligue o aparelho e abra esta lista de novo.", "Nothing connected. Plug it in and open this list again.";
-    CameraWhy: "O macOS ainda não deixou o Takeo usar a câmera.", "macOS has not let Takeo use the camera yet.";
-    MicWhy: "O macOS ainda não deixou o Takeo usar o microfone.", "macOS has not let Takeo use the microphone yet.";
+    CameraWhy: "O Takeo está sem permissão para usar a câmera.", "Takeo is not allowed to use the camera.";
+    MicWhy: "O Takeo está sem permissão para usar o microfone.", "Takeo is not allowed to use the microphone.";
     Countdown: "Contagem", "Countdown";
     None: "Sem", "None";
     Seconds: "{n} s", "{n} s";
