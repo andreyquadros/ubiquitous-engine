@@ -144,6 +144,7 @@ pub(crate) enum Next {
     Close,
     Home,
     Open(Vec<PathBuf>),
+    Record(Option<ProjectDir>),
 }
 /// Asked before doing it, because something would be lost.
 pub(crate) struct Question {
@@ -276,20 +277,29 @@ impl App {
                 self.screen = Screen::Settings;
             }
             Go::Record(dir) => {
-                // The recording reads the project from the disk to add the take to it.
-                if self.recorder.is_none() && self.save_editor() {
-                    let project = dir.map(|d| {
-                        let name = file_name(&d.dir);
-                        (d, name)
-                    });
-                    self.recorder = Some(Recorder::open(
-                        ctx,
-                        self.platform.clone(),
-                        &self.shell.settings,
-                        project,
-                    ));
-                    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
+                if self.recorder.is_some() {
+                    return;
                 }
+                // The recording reads the project from the disk to add the take to it, so nothing may change it
+                // until the end.
+                if !self.may_leave(Next::Record(dir.clone())) {
+                    // The shortcut also comes from other programs.
+                    return ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+                }
+                if let Some(e) = &mut self.editor {
+                    e.stop();
+                }
+                let project = dir.map(|d| {
+                    let name = file_name(&d.dir);
+                    (d, name)
+                });
+                self.recorder = Some(Recorder::open(
+                    ctx,
+                    self.platform.clone(),
+                    &self.shell.settings,
+                    project,
+                ));
+                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
             }
             Go::Open(path) => self.open(ctx, vec![path]),
             Go::Edit { dir, project, auto } => self.edit(ctx, dir, *project, auto),
@@ -319,6 +329,7 @@ impl App {
             }
             Next::Home => self.go(ctx, Go::Home),
             Next::Open(files) => self.open(ctx, files),
+            Next::Record(dir) => self.go(ctx, Go::Record(dir)),
         }
     }
     /// False when it could not be saved: the project stays open.

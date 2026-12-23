@@ -1174,6 +1174,16 @@ impl Program {
     fn shot(&mut self, name: &str) {
         crate::fake::look(&mut self.h, name);
     }
+    fn go(&mut self, to: Go) {
+        let ctx = self.h.ctx.clone();
+        self.h.state_mut().go(&ctx, to);
+        self.h.run_steps(4);
+    }
+    fn dir(&self) -> ProjectDir {
+        ProjectDir {
+            dir: self.home.path().join("A.takeo"),
+        }
+    }
     fn import_slowly(&mut self) {
         self.fake.copy.store(true, Relaxed);
         self.h
@@ -1241,6 +1251,31 @@ fn leaving_a_project_asks_about_what_is_running() {
         a.editor.as_ref().unwrap().busy().is_none()
     });
     assert_eq!(p.takes(), demo().takes.len() + 1);
+}
+
+#[test]
+fn a_recording_only_begins_when_nothing_else_changes_the_project() {
+    // What a translation or an import brought meanwhile was replaced with the project as it was at the start.
+    let mut p = program(Fake::default());
+    p.import_slowly();
+    let more = Go::Record(Some(p.dir()));
+    p.go(more);
+    assert!(
+        p.h.state().recorder.is_none(),
+        "the import would be lost at its end"
+    );
+    p.press("Continuar aqui");
+    p.fake.copy.store(false, Relaxed);
+    until(&mut p.h, "copied", |a| {
+        a.editor.as_ref().unwrap().busy().is_none()
+    });
+    let more = Go::Record(Some(p.dir()));
+    p.go(more);
+    assert!(p.h.state().recorder.is_some());
+    assert_eq!(
+        p.fake.saved.lock().last().unwrap().takes.len(),
+        demo().takes.len() + 1
+    );
 }
 
 /// The same editor over the real engine and the real compositor, with files on the disk.
