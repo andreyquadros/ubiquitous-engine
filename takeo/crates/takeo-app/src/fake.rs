@@ -81,7 +81,7 @@ impl Default for Fake {
             models: vec![
                 model("small", "Rápido", 190, false),
                 model("turbo", "Equilibrado", 574, true),
-                model("large", "Mais preciso", 1080, false),
+                model("large", "Mais preciso, mais lento", 1080, false),
             ],
             download_waits: Default::default(),
             remove_fails: Default::default(),

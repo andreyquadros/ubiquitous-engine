@@ -1031,7 +1031,7 @@ pub fn models(ui: &mut Ui, chosen: &mut Option<String>, voice: &mut Voice) {
             help = format!("{help}   {}", t(K::Recommended));
         }
         let state = voice.state(m.id);
-        let label = model_label(m.id, m.label);
+        let label = model_label(m.label);
         row(ui, &label, &help, |ui| match &state {
             Model::Downloading(k) => {
                 if button(ui, Kind::Ghost, "", t(K::Cancel)).clicked() {
@@ -1093,11 +1093,11 @@ fn size(bytes: u64) -> String {
     }
 }
 /// The crate names its models in Portuguese.
-fn model_label(_id: &str, label: &str) -> String {
+fn model_label(label: &str) -> String {
     let en = match label {
         "Rápido" => "Fast",
         "Equilibrado" => "Balanced",
-        "Mais preciso" => "Most accurate",
+        "Mais preciso, mais lento" => "Most accurate, slowest",
         other => other,
     };
     if crate::i18n::lang() == Lang::En {
@@ -1116,6 +1116,13 @@ mod tests {
         assert!((contrast(Color::WHITE, Color::BLACK) - 21.0).abs() < 0.01);
         assert!((contrast(Color::BLACK, Color::BLACK) - 1.0).abs() < 1e-6);
         assert!(contrast(Color::hex(0x777777), Color::WHITE) < 4.5);
+    }
+    #[test]
+    fn every_voice_model_has_a_name_in_english() {
+        let _turn = crate::fake::speak(Lang::En);
+        for m in takeo_speech::models() {
+            assert_ne!(model_label(m.label), m.label);
+        }
     }
     #[test]
     fn a_failure_says_what_to_do_and_never_shows_the_key() {
