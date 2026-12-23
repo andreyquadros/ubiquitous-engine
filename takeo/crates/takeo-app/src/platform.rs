@@ -162,18 +162,29 @@ impl Platform for Native {
         take: Take,
         s: &Settings,
     ) -> anyhow::Result<Project> {
-        let mut p = project.unwrap_or_else(|| Project {
-            brand: s.brand.clone(),
-            export: s.export.clone(),
-            ..Default::default()
-        });
-        p.clips
-            .push(takeo_core::model::Clip::take(&take.id, 0, take.duration));
-        p.takes.push(take);
-        dir.save(&p)?;
-        Ok(p)
+        let mut brand = s.brand.clone();
+        if project.is_none() {
+            // A copy of the logo, so that the project still has it on another computer.
+            brand.logo = brand.logo.and_then(|l| {
+                dir.import(Path::new(&l))
+                    .inspect_err(|e| tracing::warn!("logo left out: {e:#}"))
+                    .ok()
+            });
+        }
+        takeo_engine::finish_recording(
+            dir,
+            project,
+            take,
+            &takeo_engine::NewProject {
+                brand,
+                export: s.export.clone(),
+                ..Default::default()
+            },
+        )
     }
-    fn cover(&self, _dir: &ProjectDir, _p: &Project, _max_side: u32) -> anyhow::Result<Picture> {
-        anyhow::bail!("sem imagem")
+    fn cover(&self, dir: &ProjectDir, p: &Project, max_side: u32) -> anyhow::Result<Picture> {
+        // Past the opening card and the first moments, which are often an empty screen.
+        let d = takeo_core::timeline::TimelineMap::new(p).duration;
+        takeo_engine::thumbnail(dir, p, (d / 4).min(8_000_000), max_side)
     }
 }

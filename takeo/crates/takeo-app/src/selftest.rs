@@ -5,6 +5,7 @@
 use crate::app::{App, Go, Screen};
 use crate::platform::{Native, Picture, Platform};
 use crate::settings::Settings;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,6 +42,9 @@ struct Run {
     step: usize,
     frames: u32,
     done: Arc<AtomicBool>,
+    /// Folder of the project it opens in the editor.
+    project: PathBuf,
+    why: Option<String>,
 }
 impl Run {
     /// False after the last one.
@@ -62,8 +66,26 @@ impl Run {
         n -= crate::prefs::TABS.len();
         match n {
             0 => self.app.screen = Screen::Home,
-            1 => self.app.go(ctx, Go::Record(None)),
-            2 => {
+            1 => {
+                if let Err(e) = self.compose() {
+                    self.why = Some(format!("composition: {e:#}"));
+                    return false;
+                }
+            }
+            2 => self.app.go(ctx, Go::Open(self.project.clone())),
+            // The editor opens on a thread and has time to draw.
+            3..=8 => {}
+            9 => {
+                if self.app.editor.is_none() {
+                    self.why = Some("the editor did not open".into());
+                    return false;
+                }
+                self.app.go(ctx, Go::Home);
+            }
+            10 => self.app.go(ctx, Go::Record(None)),
+            // The lists of displays and devices come from a thread too.
+            11..=14 => {}
+            15 => {
                 if let Some(r) = &self.app.recorder {
                     r.shared.close();
                 }
@@ -71,6 +93,42 @@ impl Run {
             _ => return false,
         }
         true
+    }
+}
+impl Run {
+    /// The scene with most of what a video can have, on the device of the interface.
+    fn compose(&mut self) -> anyhow::Result<()> {
+        struct Nothing;
+        impl takeo_render::FrameSource for Nothing {
+            fn frame(
+                &mut self,
+                _: &takeo_core::scene::VideoRef,
+            ) -> Option<std::sync::Arc<takeo_media::Nv12Frame>> {
+                None
+            }
+        }
+        let (project, telemetry) = takeo_core::demo::lesson();
+        let scene = takeo_core::scene::SceneContext::new(Arc::new(project.clone()), &telemetry);
+        let gpu = takeo_render::Gpu {
+            device: self.app.shell.gpu.device.clone(),
+            queue: self.app.shell.gpu.queue.clone(),
+        };
+        let dir = ProjectDir::create(&self.app.shell.settings.projects, "self-test")?;
+        let mut renderer = takeo_render::Renderer::new(
+            gpu,
+            takeo_render::RendererOptions {
+                base: dir.dir.clone(),
+            },
+        )?;
+        for i in 1..5 {
+            let frame = scene.frame(scene.duration() * i / 5, 640, 360, true);
+            let px = renderer.render_rgba(&frame, &mut Nothing)?;
+            let first = px.first_chunk::<4>().copied().unwrap_or_default();
+            anyhow::ensure!(px.chunks(4).any(|p| p != first), "frame {i} came out empty");
+        }
+        dir.save(&project)?;
+        self.project = dir.dir;
+        Ok(())
     }
 }
 impl eframe::App for Run {
@@ -84,7 +142,10 @@ impl eframe::App for Run {
         self.frames = 0;
         self.step += 1;
         if !self.enter(ctx) {
-            self.done.store(true, Relaxed);
+            match self.why.take() {
+                Some(why) => eprintln!("self-test: {why}"),
+                None => self.done.store(true, Relaxed),
+            }
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
         }
     }
@@ -108,12 +169,14 @@ pub fn run(options: eframe::NativeOptions) -> i32 {
     });
     let done = Arc::new(AtomicBool::new(false));
     let end = done.clone();
+    let folder = std::env::temp_dir().join(format!("takeo-self-test-{}", std::process::id()));
+    let made = folder.clone();
     let r = eframe::run_native(
         "Takeo",
         options,
         Box::new(move |cc| {
             let settings = Settings {
-                projects: std::env::temp_dir().join("takeo-self-test"),
+                projects: folder,
                 ..Default::default()
             };
             let app = App::new(cc, Arc::new(Harmless), settings)?;
@@ -124,16 +187,19 @@ pub fn run(options: eframe::NativeOptions) -> i32 {
                 step: 0,
                 frames: 0,
                 done: end,
+                project: PathBuf::new(),
+                why: None,
             }))
         }),
     );
+    let _ = std::fs::remove_dir_all(made);
     match (r, done.load(Relaxed)) {
         (Ok(()), true) => {
             println!("self-test: ok");
             0
         }
         (Ok(()), false) => {
-            eprintln!("self-test: closed before the end");
+            eprintln!("self-test: did not reach the end");
             2
         }
         (Err(e), _) => {
