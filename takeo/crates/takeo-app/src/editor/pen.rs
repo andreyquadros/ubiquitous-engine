@@ -148,7 +148,7 @@ impl Pen {
                 ((p.y - area.top()) / area.height().max(1.0)).clamp(0.0, 1.0),
             )
         };
-        if resp.drag_started() || (resp.is_pointer_button_down_on() && self.began.is_none()) {
+        if self.began.is_none() && (resp.drag_started() || resp.is_pointer_button_down_on()) {
             if let Some(p) = ui
                 .input(|i| i.pointer.press_origin())
                 .or(resp.interact_pointer_pos())

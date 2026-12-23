@@ -95,7 +95,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk, ai: bool) {
 fn tabs(ui: &mut Ui, d: &mut Desk) {
     ui.spacing_mut().item_spacing.y = 0.0;
     ui.add_space(6.0);
-    let h = ((ui.available_height() - 6.0) / TABS.len() as f32).clamp(38.0, 56.0);
+    let h = ((ui.available_height() - 6.0) / TABS.len() as f32).clamp(35.0, 56.0);
     egui::ScrollArea::vertical()
         .id_salt("tabs")
         .auto_shrink(false)

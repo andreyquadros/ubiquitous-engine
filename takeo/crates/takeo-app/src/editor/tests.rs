@@ -7,7 +7,7 @@ use super::*;
 use crate::app::Shell;
 use crate::i18n::{self, Lang};
 use crate::settings::Settings;
-use egui::Pos2;
+use egui::{pos2, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use parking_lot::{Mutex, MutexGuard};
@@ -603,9 +603,9 @@ fn dialogs_and_modes_can_be_drawn() {
         r.key(Modifiers::NONE, Key::P);
         r.shot(&format!("pen-{tag}"));
         r.key(Modifiers::NONE, Key::Escape);
-        r.key(Modifiers::NONE, Key::Tab);
+        r.key(Modifiers::NONE, Key::V);
         r.shot(&format!("theater-{tag}"));
-        r.key(Modifiers::NONE, Key::Tab);
+        r.key(Modifiers::NONE, Key::V);
         r.click(&format!("{}  {}", ic::PLUS, t(K::Add)));
         r.shot(&format!("add-{tag}"));
         r.key(Modifiers::NONE, Key::Escape);
@@ -646,4 +646,324 @@ fn an_empty_project_invites_and_a_broken_one_explains() {
         r.h.get_by_label_contains("gravacao/tela.mp4");
         r.shot(&format!("broken-{tag}"));
     }
+}
+
+// ---------------------------------------------------------------------------------------- behaviour
+
+impl Rig {
+    /// Undoes once and expects exactly the project of before: a whole gesture is one step.
+    fn undone(&mut self, before: &Project) {
+        assert_ne!(self.p(), before, "nothing changed");
+        self.key(Modifiers::COMMAND, Key::Z);
+        assert_eq!(self.p(), before, "one step should undo all of it");
+    }
+    fn picture(&self) -> egui::Rect {
+        self.h.get_by_label(t(K::Preview)).rect()
+    }
+}
+fn at(r: egui::Rect, x: f32, y: f32) -> Pos2 {
+    r.min + r.size() * vec2(x, y)
+}
+
+#[test]
+fn the_keyboard_plays_moves_and_edits() {
+    let mut r = rig();
+    r.key(Modifiers::NONE, Key::Space);
+    assert!(r.d().playing);
+    r.key(Modifiers::NONE, Key::K);
+    assert!(!r.d().playing);
+    r.at(12 * SEC);
+    r.key(Modifiers::NONE, Key::L);
+    assert!(r.d().playing);
+    r.key(Modifiers::NONE, Key::Space);
+    r.at(12 * SEC);
+    r.key(Modifiers::NONE, Key::J);
+    assert_eq!(r.d().playhead, 7 * SEC);
+    r.key(Modifiers::NONE, Key::ArrowRight);
+    assert_eq!(r.d().playhead, 7 * SEC + SEC / 30);
+    r.key(Modifiers::NONE, Key::End);
+    let end = r.d().doc.duration();
+    // The last picture, not the black after it.
+    assert_eq!(r.d().playhead, end - 1);
+
+    r.at(7 * SEC);
+    let before = r.p().clone();
+    r.key(Modifiers::NONE, Key::S);
+    assert_eq!(r.p().clips.len(), before.clips.len() + 1);
+    r.undone(&before);
+    r.key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    assert_eq!(r.p().clips.len(), before.clips.len() + 1);
+    r.key(Modifiers::COMMAND, Key::Z);
+
+    // A stretch marked with I and O goes away with Delete.
+    r.at(8 * SEC);
+    r.key(Modifiers::NONE, Key::I);
+    r.at(10 * SEC);
+    r.key(Modifiers::NONE, Key::O);
+    assert_eq!(r.d().range, Some(TimeRange::new(8 * SEC, 10 * SEC)));
+    let long = r.d().doc.duration();
+    r.key(Modifiers::NONE, Key::Delete);
+    assert_eq!(r.d().doc.duration(), long - 2 * SEC);
+    r.undone(&before);
+}
+
+#[test]
+fn single_letters_are_text_while_someone_types() {
+    let mut r = rig();
+    r.at(7 * SEC);
+    let before = r.p().clone();
+    r.h.get_by_label(t(K::ProjectName)).click();
+    r.settle();
+    r.key(Modifiers::NONE, Key::S);
+    r.key(Modifiers::NONE, Key::Z);
+    assert_eq!(*r.p(), before);
+}
+
+#[test]
+fn a_block_is_dragged_and_trimmed_on_the_timeline_in_one_step() {
+    let mut r = rig();
+    r.at(2 * SEC);
+    let span = |r: &Rig| {
+        let z = r.p().full_spans[0].span.clone();
+        r.h.state().e.desk.doc.map().resolve(&z)[0]
+    };
+    let before = r.p().clone();
+    let was = span(&r);
+    let b = r.item(t(K::LaneFull));
+    let per_second = b.width() / (was.len() as f32 / SEC as f32);
+    r.drag(b.center(), b.center() + vec2(per_second * 5.0, 0.0));
+    let now = span(&r);
+    assert_eq!(now.len(), was.len(), "moving keeps the length");
+    assert!(
+        (now.start - was.start - 5 * SEC).abs() < SEC / 2,
+        "{was:?} {now:?}"
+    );
+    r.undone(&before);
+
+    let b = r.item(t(K::LaneFull));
+    let edge = b.right_center() - vec2(3.0, 0.0);
+    r.drag(edge, edge - vec2(per_second * 2.0, 0.0));
+    let now = span(&r);
+    assert_eq!(now.start, was.start);
+    assert!((was.end - now.end - 2 * SEC).abs() < SEC / 2, "{was:?} {now:?}");
+    r.undone(&before);
+
+    r.h.get_all_by_role(egui::accesskit::Role::ListItem)
+        .find(|n| n.rect() == b)
+        .unwrap()
+        .click();
+    r.settle();
+    assert_eq!(r.d().sel, Sel::Full("slides".into()));
+    r.key(Modifiers::NONE, Key::Delete);
+    assert!(r.p().full_spans.is_empty());
+    r.undone(&before);
+}
+
+#[test]
+fn an_element_goes_exactly_where_the_hand_takes_it() {
+    let mut r = rig();
+    r.at(12 * SEC);
+    let before = r.p().clone();
+
+    r.d().add_overlay(
+        OverlayKind::Step {
+            number: 1,
+            at: takeo_core::geom::Vec2::new(0.5, 0.5),
+        },
+        Space::Canvas,
+        3 * SEC,
+    );
+    r.settle();
+    let with = r.p().clone();
+    let q = r.picture();
+    r.drag(at(q, 0.5, 0.5), at(q, 0.3, 0.35));
+    let OverlayKind::Step { at: to, .. } = r.p().overlays.last().unwrap().kind.clone() else {
+        panic!()
+    };
+    assert!((to.x - 0.3).abs() < 0.02 && (to.y - 0.35).abs() < 0.02, "{to:?}");
+    r.undone(&with);
+    r.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(*r.p(), before);
+}
+
+#[test]
+fn dragging_the_camera_near_a_corner_leaves_it_in_that_corner() {
+    let mut r = rig();
+    r.at(12 * SEC);
+    let before = r.p().clone();
+    let now = r.h.state_mut().e.preview.poll();
+    let frame = now.frame.unwrap();
+    let c = geometry::Places::of(&frame, r.p().takes.first()).camera.unwrap();
+    let q = r.picture();
+    let k = q.width() / frame.width as f32;
+    let from = q.min + vec2(c.x + c.w / 2.0, c.y + c.h / 2.0) * k;
+    r.drag(from, at(q, 0.08, 0.9));
+    assert!(
+        matches!(
+            r.p().camera.layout,
+            CameraLayout::Corner {
+                corner: Corner::BottomLeft
+            }
+        ),
+        "{:?}",
+        r.p().camera.layout
+    );
+    r.undone(&before);
+}
+
+#[test]
+fn the_pen_leaves_one_drawing_that_appears_as_it_was_drawn() {
+    let mut r = rig();
+    r.at(12 * SEC);
+    let before = r.p().clone();
+    r.key(Modifiers::NONE, Key::P);
+    let q = r.picture();
+    r.drag(at(q, 0.3, 0.4), at(q, 0.6, 0.6));
+    r.drag(at(q, 0.6, 0.4), at(q, 0.3, 0.6));
+    assert_eq!(*r.p(), before, "nothing enters the video before it is finished");
+    r.shot("pen-drawing");
+    r.click(t(K::Done));
+    let new = r.p().overlays.last().unwrap().clone();
+    let OverlayKind::Ink { strokes, .. } = &new.kind else {
+        panic!("{:?}", new.kind)
+    };
+    assert_eq!(strokes.len(), 2);
+    assert!(strokes[0].points.len() >= 3);
+    assert_eq!(r.d().sel, Sel::Overlay(new.id));
+    r.undone(&before);
+
+    // Escape throws it away.
+    r.key(Modifiers::NONE, Key::P);
+    r.drag(at(q, 0.3, 0.4), at(q, 0.6, 0.6));
+    r.key(Modifiers::NONE, Key::Escape);
+    assert_eq!(*r.p(), before);
+}
+
+#[test]
+fn a_whiteboard_covers_the_screen_and_can_be_drawn_on() {
+    let mut r = rig();
+    r.at(12 * SEC);
+    r.key(Modifiers::NONE, Key::B);
+    let new = r.p().overlays.last().unwrap().clone();
+    assert!(matches!(new.kind, OverlayKind::Board { .. }), "{:?}", new.kind);
+    r.shot("board");
+    // The pen is already in the hand.
+    let q = r.picture();
+    r.drag(at(q, 0.3, 0.4), at(q, 0.6, 0.6));
+    r.key(Modifiers::NONE, Key::Enter);
+    let ink = r.p().overlays.last().unwrap();
+    assert!(matches!(ink.kind, OverlayKind::Ink { .. }), "{:?}", ink.kind);
+}
+
+#[test]
+fn words_chosen_in_the_transcript_are_cut_from_the_video() {
+    let mut r = rig();
+    let before = r.p().clone();
+    let long = r.d().doc.duration();
+    let text = r.h.get_by_label_contains("arquivo chega").rect();
+    // Two words of the line in the middle of the second paragraph.
+    let y = text.top() + 34.0;
+    r.drag(pos2(text.left() + 30.0, y), pos2(text.left() + 150.0, y));
+    r.shot("words-chosen");
+    r.key(Modifiers::NONE, Key::Delete);
+    assert!(r.d().doc.duration() < long, "the words are still in the video");
+    r.undone(&before);
+}
+
+#[test]
+fn the_automatic_edit_changes_nothing_until_it_ends() {
+    let mut r = rig();
+    let before = r.p().clone();
+    r.fake.hold.store(true, Relaxed);
+    r.click(&format!("{}  {}", ic::MAGIC_WAND, t(K::AutoEdit)));
+    r.click(t(K::AutoBegin));
+    assert!(r.h.state().e.busy().is_some());
+    r.click(t(K::Cancel));
+    r.settle();
+    assert_eq!(*r.p(), before);
+    assert!(r.h.state().e.busy().is_none());
+
+    r.fake.hold.store(false, Relaxed);
+    r.click(&format!("{}  {}", ic::MAGIC_WAND, t(K::AutoEdit)));
+    r.click(t(K::AutoBegin));
+    r.h.get_by_label(&tf(K::DidSilences, &[("n", &31)]));
+    r.click(t(K::UndoAll));
+    assert_eq!(*r.p(), before);
+}
+
+#[test]
+fn an_export_runs_behind_and_ends_with_the_file() {
+    let mut r = rig();
+    r.fake.hold.store(true, Relaxed);
+    r.key(Modifiers::COMMAND, Key::E);
+    r.h.get_by_label("YouTube 4K").click();
+    r.settle();
+    r.h.get_by_label_contains("3840×2160");
+    r.export_now();
+    r.click(t(K::KeepEditing));
+    // Editing goes on.
+    r.at(7 * SEC);
+    r.key(Modifiers::NONE, Key::S);
+    assert!(r.h.state().e.busy().is_some());
+    r.fake.hold.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(60));
+    r.settle();
+    r.h.get_by_label(t(K::ExportDone));
+    assert!(r.h.state().e.busy().is_none());
+}
+
+#[test]
+fn the_assistant_answers_with_edits_that_can_be_undone() {
+    let demo = demo();
+    let fake = Fake::default();
+    *fake.reply.lock() = AssistantReply {
+        text: "Pronto, mudei o nome.".into(),
+        ops: vec![EditOp::Rename { name: "Outro".into() }],
+    };
+    let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo, fake, true);
+    let before = r.p().clone();
+    r.click(t(K::AssistantTab));
+    r.click(t(K::Idea1));
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    r.h.get_by_label("Pronto, mudei o nome.");
+    assert_eq!(r.p().name, "Outro");
+    r.shot("assistant-answer");
+    r.undone(&before);
+}
+
+#[test]
+fn what_changes_is_saved_by_itself_and_a_failure_is_shown() {
+    let mut r = rig();
+    r.d().doc.op(EditOp::Rename { name: "Novo".into() });
+    std::thread::sleep(Duration::from_millis(1300));
+    r.settle();
+    r.settle();
+    assert_eq!(
+        r.fake.saved.lock().last().map(|p| p.name.clone()),
+        Some("Novo".into())
+    );
+
+    r.fake.fail_save.store(true, Relaxed);
+    r.d().doc.op(EditOp::Rename { name: "Outro".into() });
+    assert!(r.h.state_mut().e.save().is_err());
+    r.settle();
+    r.h.get_by_label_contains(t(K::NotSaved));
+}
+
+#[test]
+fn what_is_dropped_lands_where_it_belongs() {
+    let mut r = rig();
+    let before = r.p().clone();
+    r.h.state_mut()
+        .e
+        .import(vec!["/x/parte2.mp4".into(), "/x/trilha.mp3".into()]);
+    r.settle();
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    assert_eq!(r.p().clips.len(), before.clips.len() + 1);
+    assert_eq!(r.p().music.len(), before.music.len() + 1);
+    r.h.state_mut().e.import(vec!["/x/planilha.xlsx".into()]);
+    r.settle();
+    r.h.get_by_label_contains("planilha.xlsx");
 }

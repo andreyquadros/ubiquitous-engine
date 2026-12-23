@@ -279,7 +279,7 @@ impl Exporter {
                                 ui.ctx().copy_text(format!("{m}\n\n{body}").trim().to_owned());
                                 d.say(t(K::Copied), false);
                             }
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            kit::actions(ui, |ui| {
                                 close = ui.button(t(K::Close)).clicked();
                             });
                         });
@@ -290,7 +290,7 @@ impl Exporter {
                         ui.add(egui::Label::new(RichText::new(e.as_str()).color(Tokens::TEXT2)).wrap());
                         ui.add_space(6.0);
                         let mut again = false;
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        kit::actions(ui, |ui| {
                             again = kit::strong(ui, t(K::TryAgain)).clicked();
                             close = ui.button(t(K::Close)).clicked();
                         });
@@ -513,7 +513,7 @@ fn running(ui: &mut Ui, r: &mut Running) -> bool {
     kit::note(ui, t(K::ExportKeepsGoing));
     ui.add_space(6.0);
     let mut close = false;
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    kit::actions(ui, |ui| {
         close = kit::strong(ui, t(K::KeepEditing)).clicked();
         if r.stopping {
             ui.label(RichText::new(t(K::Stopping)).color(Tokens::TEXT2));

@@ -161,7 +161,7 @@ impl Timeline {
         ui.spacing_mut().item_spacing.y = 0.0;
         self.toolbar(ui, d);
         if d.p().clips.is_empty() {
-            self.nothing(ui, d);
+            self.nothing(ui);
             return;
         }
         let head = if ui.available_width() < 1040.0 {
@@ -214,26 +214,15 @@ impl Timeline {
         ui.advance_cursor_after_rect(area);
     }
 
-    fn nothing(&self, ui: &mut Ui, d: &mut Desk) {
-        ui.vertical_centered(|ui| {
-            ui.add_space((ui.available_height() / 2.0 - 60.0).max(8.0));
-            ui.label(
-                RichText::new(t(K::EmptyTrack))
-                    .font(semibold(14.0))
-                    .color(Tokens::TEXT),
-            );
-            kit::note(ui, t(K::EmptyTrackHint));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space((ui.available_width() / 2.0 - 130.0).max(0.0));
-                if kit::strong(ui, t(K::RecordNow)).clicked() {
-                    d.ask = Some(super::desk::Ask::Record);
-                }
-                if ui.button(t(K::ImportVideo)).clicked() {
-                    d.ask = Some(super::desk::Ask::PickVideo);
-                }
-            });
-        });
+    /// The invitation is on the stage; here, only what this place is for.
+    fn nothing(&self, ui: &Ui) {
+        ui.painter().text(
+            ui.available_rect_before_wrap().center(),
+            Align2::CENTER_CENTER,
+            t(K::EmptyLane),
+            FontId::proportional(12.5),
+            Tokens::TEXT3,
+        );
     }
 
     // ------------------------------------------------------------------------------------- toolbar
@@ -242,7 +231,7 @@ impl Timeline {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(10, 5))
             .show(ui, |ui| {
-                kit::line(ui, 30.0, |ui| {
+                kit::line(ui, 34.0, |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     super::add::menu(ui, d);
                     ui.add_space(6.0);

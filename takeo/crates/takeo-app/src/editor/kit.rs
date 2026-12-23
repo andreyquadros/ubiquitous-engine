@@ -30,7 +30,7 @@ pub fn focus_ring(ui: &Ui, r: Rect, resp: &Response) {
         );
     }
 }
-/// Text cut with an ellipsis at `width`.
+/// Text cut with an ellipsis at `width`, or nothing when only a scrap of it would fit.
 pub fn elided(p: &Painter, at: Pos, text: &str, font: FontId, color: Color32, width: f32) -> Rect {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap.max_width = width.max(0.0);
@@ -38,14 +38,20 @@ pub fn elided(p: &Painter, at: Pos, text: &str, font: FontId, color: Color32, wi
     job.wrap.break_anywhere = true;
     let g = p.layout_job(job);
     let r = at.1.anchor_size(at.0, g.size());
-    p.galley(r.min, g, color);
+    // Two letters and an ellipsis say nothing.
+    let stub = g.elided && g.rows.first().is_none_or(|r| r.glyphs.len() < 4);
+    if !stub {
+        p.galley(r.min, g, color);
+    }
     r
 }
 pub type Pos = (egui::Pos2, Align2);
 
 /// Title of a group of controls.
 pub fn title(ui: &mut Ui, text: &str) {
-    ui.add_space(14.0);
+    // The first of a page needs no distance from what is above.
+    let first = ui.min_rect().height() < 2.0;
+    ui.add_space(if first { 0.0 } else { 14.0 });
     ui.label(RichText::new(text).font(semibold(13.0)).color(Tokens::TEXT));
     ui.add_space(2.0);
 }
@@ -247,6 +253,23 @@ pub fn line<T>(ui: &mut Ui, height: f32, f: impl FnOnce(&mut Ui) -> T) -> T {
         .inner
 }
 
+/// The buttons at the end of a dialog, from the right.
+pub fn actions<T>(ui: &mut Ui, f: impl FnOnce(&mut Ui) -> T) -> T {
+    let size = vec2(ui.available_width(), 34.0);
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), f)
+        .inner
+}
+/// Two columns far enough apart to be read as two.
+pub fn halves(ui: &mut Ui, f: impl FnOnce(&mut [Ui])) {
+    ui.scope(|ui| {
+        let x = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 32.0);
+        ui.columns(2, |c| {
+            c.iter_mut().for_each(|c| c.spacing_mut().item_spacing.x = x);
+            f(c);
+        });
+    });
+}
+
 /// A picture to choose, with its name below.
 pub fn tile(
     ui: &mut Ui,
@@ -297,7 +320,8 @@ pub fn thumb(
 fn frame(ui: &Ui, r: Rect, selected: bool, resp: &Response, paint: impl FnOnce(&Painter, Rect)) {
     let p = ui.painter();
     p.rect_filled(r, R, Tokens::BG2);
-    paint(&ui.painter_at(r.intersect(ui.clip_rect())), r);
+    // Inside the line around it, so nothing shows outside the round corners.
+    paint(&ui.painter_at(r.shrink(0.75).intersect(ui.clip_rect())), r);
     let line = if selected {
         Stroke::new(2.0, Tokens::FOCUS)
     } else if resp.hovered() {
@@ -592,7 +616,7 @@ fn round_off(p: &Painter, r: Rect) {
 
 /// Whether single-key shortcuts may act: nobody is typing.
 pub fn keys_free(ui: &Ui) -> bool {
-    ui.memory(|m| m.focused().is_none())
+    !ui.ctx().text_edit_focused()
 }
 pub fn pressed(ui: &Ui, m: Modifiers, k: Key) -> bool {
     ui.input_mut(|i| i.consume_key(m, k))

@@ -171,7 +171,7 @@ impl Auto {
                             });
                         }
                         ui.add_space(6.0);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        kit::actions(ui, |ui| {
                             if kit::strong(ui, t(K::AutoBegin)).clicked() {
                                 begin = Some(note.trim().to_owned());
                             }
@@ -189,7 +189,7 @@ impl Auto {
                     } => {
                         summary(ui, report, said, warnings);
                         ui.add_space(10.0);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        kit::actions(ui, |ui| {
                             if kit::strong(ui, t(K::SeeResult)).clicked() {
                                 close = true;
                                 d.play = Some(true);
@@ -203,7 +203,7 @@ impl Auto {
                     State::Failed(e) => {
                         head(ui, ic::WARNING_CIRCLE, t(K::AutoFailed), e);
                         ui.add_space(6.0);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        kit::actions(ui, |ui| {
                             close = ui.button(t(K::Close)).clicked();
                         });
                     }
@@ -230,7 +230,7 @@ fn head(ui: &mut Ui, icon: &str, title: &str, text: &str) {
 }
 
 fn choices(ui: &mut Ui, o: &mut takeo_core::autoedit::AutoEditOptions) {
-    ui.columns(2, |c| {
+    kit::halves(ui, |c| {
         let ui = &mut c[0];
         ui.spacing_mut().item_spacing.y = 2.0;
         kit::switch(ui, t(K::OptSilences), &mut o.cut_silences);
@@ -313,7 +313,7 @@ fn running(ui: &mut Ui, r: &mut Running) {
     let all = (now as f32 + r.done) / r.steps.len().max(1) as f32;
     kit::bar(ui, t(K::AutoRunning), Some(all));
     ui.add_space(8.0);
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    kit::actions(ui, |ui| {
         if r.stopping {
             ui.label(RichText::new(t(K::Stopping)).color(Tokens::TEXT2));
         } else if ui.button(t(K::Cancel)).clicked() {

@@ -161,64 +161,73 @@ pub fn board(d: &mut Desk) {
 pub fn menu(ui: &mut Ui, d: &mut Desk) {
     let text = RichText::new(format!("{}  {}", ic::PLUS, t(K::Add))).font(semibold(13.0));
     ui.menu_button(text, |ui| {
-        ui.set_min_width(230.0);
+        ui.set_width(344.0);
         let head = |ui: &mut Ui, k| {
             ui.add_space(4.0);
             ui.label(RichText::new(t(k)).size(11.5).color(Tokens::TEXT3));
         };
-        let entry = |ui: &mut Ui, icon: &str, text: &str, key: &str| {
-            let mut b = egui::Button::new(format!("{icon}   {text}")).min_size(egui::vec2(222.0, 28.0));
-            if !key.is_empty() {
-                b = b.shortcut_text(RichText::new(key).color(Tokens::TEXT3));
-            }
-            let hit = ui.add(b).clicked();
-            if hit {
-                ui.close();
-            }
+        let pair = |ui: &mut Ui, entries: &[(&str, &str, &str)]| {
+            let mut hit = None;
+            ui.columns(2, |c| {
+                for (i, (icon, text, key)) in entries.iter().enumerate() {
+                    let ui = &mut c[i % 2];
+                    let mut b = egui::Button::new(format!("{icon}   {text}"))
+                        .truncate()
+                        .min_size(egui::vec2(ui.available_width(), 28.0));
+                    if !key.is_empty() {
+                        b = b.shortcut_text(RichText::new(*key).color(Tokens::TEXT3));
+                    }
+                    if ui.add(b).clicked() {
+                        hit = Some(i);
+                        ui.close();
+                    }
+                }
+            });
             hit
         };
         head(ui, K::MenuMoments);
-        if entry(ui, ic::MAGNIFYING_GLASS_PLUS, t(K::ElZoom), "Z") {
-            d.add_zoom();
-        }
-        if entry(ui, ic::CORNERS_OUT, t(K::LaneFull), "F") {
-            d.add_full();
-        }
-        if entry(ui, ic::USER_RECTANGLE, t(K::CameraMoment), "") {
-            d.add_camera(CameraLayout::Full);
-        }
-        if entry(ui, ic::FLAG, t(K::Chapter), "M") {
-            d.add_chapter();
+        let moments = [
+            (ic::MAGNIFYING_GLASS_PLUS, t(K::ElZoom), "Z"),
+            (ic::CORNERS_OUT, t(K::LaneFull), "F"),
+            (ic::USER_RECTANGLE, t(K::LaneCamera), ""),
+            (ic::FLAG, t(K::Chapter), "M"),
+        ];
+        match pair(ui, &moments) {
+            Some(0) => d.add_zoom(),
+            Some(1) => d.add_full(),
+            Some(2) => d.add_camera(CameraLayout::Full),
+            Some(_) => d.add_chapter(),
+            None => {}
         }
         head(ui, K::MenuOnPicture);
-        ui.columns(2, |c| {
-            for (i, th) in THINGS.into_iter().enumerate() {
-                let ui = &mut c[i % 2];
-                if ui
-                    .add(
-                        egui::Button::new(format!("{}  {}", th.icon(), th.name()))
-                            .min_size(egui::vec2(ui.available_width(), 28.0)),
-                    )
-                    .clicked()
-                {
-                    th.add(d);
-                    ui.close();
-                }
-            }
+        let things = THINGS.map(|th| {
+            let key = match th {
+                Thing::Text => "T",
+                Thing::Pen => "P",
+                Thing::Board => "B",
+                _ => "",
+            };
+            (th.icon(), th.name(), key)
         });
+        if let Some(i) = pair(ui, &things) {
+            THINGS[i].add(d);
+        }
         head(ui, K::MenuTrack);
-        if entry(ui, ic::CARDS, t(K::Card), "") {
-            add_card_here(d);
-        }
-        if entry(ui, ic::MUSIC_NOTES, t(K::LaneMusic), "") {
-            d.tab = super::desk::Tab::Sound;
-            d.select(super::desk::Sel::None);
-        }
-        if entry(ui, ic::FILE_VIDEO, t(K::ImportVideo), "") {
-            d.ask = Some(Ask::PickVideo);
-        }
-        if entry(ui, crate::icons::fill::RECORD, t(K::RecordMore), "") {
-            d.ask = Some(Ask::Record);
+        let parts = [
+            (ic::CARDS, t(K::Card), ""),
+            (ic::MUSIC_NOTES, t(K::LaneMusic), ""),
+            (ic::FILE_VIDEO, t(K::ImportVideo), ""),
+            (crate::icons::fill::RECORD, t(K::RecordMore), ""),
+        ];
+        match pair(ui, &parts) {
+            Some(0) => add_card_here(d),
+            Some(1) => {
+                d.tab = super::desk::Tab::Sound;
+                d.select(super::desk::Sel::None);
+            }
+            Some(2) => d.ask = Some(Ask::PickVideo),
+            Some(_) => d.ask = Some(Ask::Record),
+            None => {}
         }
     });
 }

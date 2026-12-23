@@ -101,6 +101,8 @@ pub fn clip(
         Tokens::BG0.lerp_to_gamma(base, if hot || on { 0.62 } else { 0.5 }),
     );
     let inside = p.with_clip_rect(r.intersect(p.clip_rect()));
+    // The name ends where the first mark of speed begins.
+    let mut free = r.right() - 7.0;
     // Where it does not play at normal speed.
     for g in d.doc.map().segments.iter().filter(|g| g.clip == index) {
         let x = Rangef::new(s.x(g.out.start), s.x(g.out.end));
@@ -110,6 +112,9 @@ pub fn clip(
         let q = Rect::from_x_y_ranges(x, r.y_range());
         inside.rect_filled(q, 0.0, Color32::from_white_alpha(18));
         if q.width() > 26.0 {
+            if q.right() - 42.0 > r.left() + 30.0 {
+                free = free.min(q.right() - 42.0);
+            }
             let text = format!("{}×", number(g.speed, 2));
             inside.text(
                 pos2(q.right() - 6.0, r.top() + 11.0),
@@ -147,7 +152,7 @@ pub fn clip(
         &i.label,
         semibold(11.5),
         Tokens::TEXT,
-        (r.right() - icon.right() - 40.0).min(260.0),
+        (free - icon.right() - 5.0).min(260.0),
     );
     if c.transition.is_some() {
         let w = 13.0f32.min(r.width() / 2.0);

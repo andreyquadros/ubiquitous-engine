@@ -24,7 +24,7 @@ fn groups() -> [(K, Vec<(Vec<&'static str>, K)>); 4] {
                 (vec!["←", "→"], K::KeyFrame),
                 (vec!["Shift", "←", "→"], K::KeySecond),
                 (vec!["Home", "End"], K::KeyEnds),
-                (vec!["Tab"], K::Theater),
+                (vec!["V"], K::Theater),
             ],
         ),
         (
@@ -83,7 +83,7 @@ pub fn sheet(ctx: &egui::Context) -> bool {
                 | {
                     ui.add_space(6.0);
                     let g = groups();
-                    ui.columns(2, |c| {
+                    kit::halves(ui, |c| {
                         for (i, (name, keys)) in g.iter().enumerate() {
                             group(&mut c[i % 2], t(*name), keys);
                         }

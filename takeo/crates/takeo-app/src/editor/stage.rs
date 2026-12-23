@@ -101,8 +101,30 @@ impl Stage {
         ui.advance_cursor_after_rect(area);
     }
 
+    fn nothing(&self, ui: &mut Ui, d: &mut Desk, r: Rect, round: CornerRadius) {
+        ui.painter().rect_filled(r, round, Tokens::BG1);
+        let mut c = ui.new_child(
+            UiBuilder::new()
+                .max_rect(r)
+                .layout(Layout::top_down(Align::Center)),
+        );
+        c.add_space((r.height() / 2.0 - 90.0).max(0.0));
+        kit::empty(&mut c, ic::MONITOR, t(K::EmptyTrack), t(K::EmptyTrackHint));
+        if kit::strong(&mut c, t(K::RecordNow)).clicked() {
+            d.ask = Some(Ask::Record);
+        }
+        c.add_space(2.0);
+        if kit::quiet(&mut c, t(K::ImportVideo)).clicked() {
+            d.ask = Some(Ask::PickVideo);
+        }
+    }
+
     fn picture(&mut self, ui: &mut Ui, d: &mut Desk, preview: &mut Preview, now: &Now, r: Rect) {
         let round = CornerRadius::same(if self.theater { 0 } else { 8 });
+        if d.p().clips.is_empty() {
+            self.nothing(ui, d, r, round);
+            return;
+        }
         let resp = ui.interact(r, UiId::unique("picture"), Sense::click_and_drag());
         resp.widget_info(|| WidgetInfo::labeled(Role::Image, true, t(K::Preview)));
         match (&now.status, preview.texture()) {
@@ -151,9 +173,6 @@ impl Stage {
             Status::Ready => {}
         }
         let Some(frame) = &now.frame else { return };
-        if d.p().clips.is_empty() {
-            return;
-        }
         let take = d.doc.map().at(d.playhead).and_then(|s| s.take.clone());
         let take = take.and_then(|t| d.p().take(&t).cloned());
         let places = Places::of(frame, take.as_ref());
@@ -229,9 +248,9 @@ impl Stage {
             .cloned()
             .collect();
         let camera = places.camera.map(|r| view.rect(r));
+        // A quick hand is already elsewhere when a drag is noticed: what counts is where it went down.
         let pointer = ui
-            .ctx()
-            .pointer_hover_pos()
+            .input(|i| i.pointer.press_origin().or(i.pointer.hover_pos()))
             .filter(|p| resp.contains_pointer() && view.rect.expand(8.0).contains(*p));
 
         // Grips of what is selected come first, then the topmost thing under the pointer.

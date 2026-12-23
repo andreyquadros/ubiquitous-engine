@@ -78,9 +78,8 @@ crate::messages! {
     MenuMoments: "Momentos", "Moments";
     MenuOnPicture: "Sobre a imagem", "On the picture";
     MenuTrack: "Na sequência", "In the sequence";
-    CameraMoment: "Momento da câmera", "Camera moment";
     ImportVideo: "Importar vídeo", "Import a video";
-    RecordMore: "Gravar mais uma parte", "Record another part";
+    RecordMore: "Gravar mais", "Record more";
     RecordNow: "Gravar agora", "Record now";
     NoRoomHere: "Já existe um neste trecho.", "There is already one here.";
     VideoAdded: "Vídeo adicionado ao final", "Video added at the end";
@@ -100,6 +99,7 @@ crate::messages! {
     LaneMusic: "Música", "Music";
     EmptyTrack: "Este projeto ainda não tem vídeo", "This project has no video yet";
     EmptyTrackHint: "Grave a tela, importe um arquivo ou solte um vídeo aqui.", "Record your screen, import a file or drop a video here.";
+    EmptyLane: "O que você gravar aparece aqui", "What you record appears here";
     ZoomLaneHint: "Clique duas vezes para aproximar aqui", "Double-click to zoom in here";
     SplitHere: "Dividir aqui", "Split here";
     CannotSplit: "Não dá para dividir neste ponto.", "This point cannot be split.";
@@ -148,7 +148,7 @@ crate::messages! {
 
     // --- look
     FitLabel: "Enquadramento", "Framing";
-    FitContain: "Tela inteira visível", "Whole screen visible";
+    FitContain: "Tela inteira", "Whole screen";
     FitFollow: "Seguir o cursor", "Follow the pointer";
     FitFollowHint: "A gravação preenche o vídeo e a imagem acompanha o que você faz.", "The recording fills the video and the picture follows what you do.";
     Background: "Fundo", "Background";

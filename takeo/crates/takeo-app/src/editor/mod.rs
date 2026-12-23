@@ -62,6 +62,8 @@ pub struct Editor {
     /// Version of the document the preview has.
     shown: u64,
     help: bool,
+    /// While only the video is shown: whether the window already filled the screen.
+    screen_before: Option<bool>,
     /// The panel on the left was never chosen by the person: it opens by itself where there is room.
     side_free: bool,
 }
@@ -126,6 +128,7 @@ impl Editor {
             work: Default::default(),
             warned: vec![],
             help: false,
+            screen_before: None,
             side_free: true,
         };
         if let Some(r) = auto {
@@ -195,6 +198,7 @@ impl Editor {
         }
 
         let ctx = ui.ctx().clone();
+        self.fill_screen(&ctx);
         if let Some(note) = self
             .auto
             .ui(&ctx, &mut self.desk, &mut shell.settings.auto, ai.is_some())
@@ -236,6 +240,23 @@ impl Editor {
         go
     }
 
+    /// Watching the video alone takes the whole screen, and gives it back as it was.
+    fn fill_screen(&mut self, ctx: &egui::Context) {
+        let command = |on| ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+        match (self.stage.theater, self.screen_before) {
+            (true, None) => {
+                let was = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                self.screen_before = Some(was);
+                command(true);
+            }
+            (false, Some(was)) => {
+                self.screen_before = None;
+                command(was);
+            }
+            _ => {}
+        }
+    }
+
     fn panels(&mut self, ui: &mut Ui, now: &preview::Now, ai: Option<AiConfig>, go: &mut Option<Go>) {
         let size = ui.available_size();
         Panel::top(egui::Id::unique("bar"))
@@ -262,7 +283,9 @@ impl Editor {
             let roomy = size.x >= 1240.0;
             self.desk.side = (roomy && !self.desk.p().clips.is_empty()).then_some(Side::Transcript);
         }
-        if let Some(side) = self.desk.side {
+        // In a small window the pen needs the room.
+        let squeezed = self.stage.pen.is_some() && size.x < 1240.0;
+        if let Some(side) = self.desk.side.filter(|_| !squeezed) {
             Panel::left(egui::Id::unique("side"))
                 .resizable(true)
                 .default_size(if size.x < 1240.0 { 240.0 } else { 300.0 })
@@ -282,26 +305,19 @@ impl Editor {
     }
 
     fn side(&mut self, ui: &mut Ui, side: Side, ai: Option<AiConfig>) {
-        kit::line(ui, 34.0, |ui| {
-            let mut s = side;
-            let w = ui.available_width() - 34.0 - ui.spacing().item_spacing.x;
-            ui.scope(|ui| {
-                ui.set_max_width(w);
-                if kit::segments(
-                    ui,
-                    t(K::SidePanel),
-                    &mut s,
-                    &[
-                        (Side::Transcript, t(K::TranscriptTab)),
-                        (Side::Assistant, t(K::AssistantTab)),
-                    ],
-                ) {
-                    self.desk.side = Some(s);
-                    self.side_free = false;
-                }
-            });
+        let row = vec2(ui.available_width(), 34.0);
+        ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
             if icon_button(ui, ic::X, t(K::ClosePanel)).clicked() {
                 self.desk.side = None;
+                self.side_free = false;
+            }
+            let mut s = side;
+            let options = [
+                (Side::Transcript, t(K::TranscriptTab)),
+                (Side::Assistant, t(K::AssistantTab)),
+            ];
+            if kit::segments(ui, t(K::SidePanel), &mut s, &options) {
+                self.desk.side = Some(s);
                 self.side_free = false;
             }
         });
@@ -401,7 +417,7 @@ impl Editor {
             egui::TextEdit::singleline(&mut s)
                 .id(id)
                 .font(semibold(14.0))
-                .vertical_align(Align::Center)
+                .align(Align2::LEFT_CENTER)
                 .desired_width((g.size().x + 6.0).clamp(60.0, most))
                 .margin(Margin::symmetric(8, 6))
                 .frame(if editing {
@@ -640,8 +656,8 @@ impl Editor {
         if hit(none, Key::J) {
             d.go(d.playhead - 5 * SEC);
         }
-        let frame: Us = SEC / 30;
-        let grid = |t: Us, n: Us| (t + frame / 2) / frame * frame + n * frame;
+        // From the number of the frame: adding rounded lengths would drift away from the frames.
+        let grid = |t: Us, by: Us| ((t * 30 + SEC / 2) / SEC + by) * SEC / 30;
         // With words chosen, Shift + arrows belong to the transcript.
         for (key, by) in [(Key::ArrowLeft, -1), (Key::ArrowRight, 1)] {
             if free && ui.input(|i| i.modifiers.is_none()) && hit(none, key) {
@@ -669,12 +685,12 @@ impl Editor {
             self.help = true;
         }
         if self.stage.theater {
-            if hit(none, Key::Escape) || hit(none, Key::Tab) {
+            if hit(none, Key::Escape) || hit(none, Key::V) {
                 self.stage.theater = false;
             }
             return;
         }
-        if free && hit(none, Key::Tab) {
+        if hit(none, Key::V) {
             self.stage.theater = true;
         }
         if d.p().clips.is_empty() {
