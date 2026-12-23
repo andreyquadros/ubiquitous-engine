@@ -34,6 +34,12 @@ pub fn crop(display: (f64, f64), part: Rect, scale: f64) -> Option<(f64, f64, f6
     (w >= 16.0 && h >= 16.0).then_some((x, y, w, h))
 }
 
+/// What is recorded of a display that is at `display` now: all of it, or a part in points relative to it, which
+/// keeps its size when the resolution changes.
+pub fn display_area(display: Rect, part: Option<Rect>) -> Rect {
+    part.map_or(display, |p| Rect::new(display.x + p.x, display.y + p.y, p.w, p.h))
+}
+
 /// Global rectangle that the whole picture stands for, once the recorded window has changed size: the picture
 /// keeps its size, so the window fills only the part `content` (0..1) of it.
 pub fn window_area(window: Rect, content: Rect) -> Rect {
@@ -281,6 +287,19 @@ mod tests {
         assert_eq!(bitrate(1920, 1080, 60, false), 12_441_600);
         assert_eq!(bitrate(320, 200, 30, false), 2_000_000);
         assert_eq!(bitrate(6016, 3384, 60, true), 60_000_000);
+    }
+
+    #[test]
+    fn a_display_that_changes_keeps_the_pointer_in_its_place() {
+        // It was 1920x1080 to the right of the main one; now it is 1440x1080 on the left, between bars.
+        let now = Rect::new(-1440.0, 0.0, 1440.0, 1080.0);
+        let part = Rect::new(100.0, 50.0, 640.0, 360.0);
+        assert_eq!(
+            display_area(now, Some(part)),
+            Rect::new(-1340.0, 50.0, 640.0, 360.0)
+        );
+        let area = window_area(display_area(now, None), Rect::new(0.125, 0.0, 0.75, 1.0));
+        assert_eq!(area, Rect::new(-1680.0, 0.0, 1920.0, 1080.0));
     }
 
     #[test]

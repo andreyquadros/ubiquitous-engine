@@ -753,3 +753,36 @@ fn every_notice_is_protected_before_anything_of_it_is_seen() {
         assert!(declare(&sh).is_none());
     }
 }
+
+#[test]
+fn the_drawing_follows_a_display_that_changes() {
+    let _turn = speak(Lang::PtBr);
+    for region in [false, true] {
+        let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
+        let sh = shared(&h);
+        {
+            let mut s = sh.state();
+            s.display = Some(2);
+            if region {
+                s.mode = Mode::Area;
+                s.region = Some((2, Rect::new(0.5, 0.0, 0.5, 0.5)));
+            }
+        }
+        start(&mut h);
+        // A projector is plugged in: the second display becomes the first, elsewhere and smaller.
+        let now = Rect::new(-1280.0, 0.0, 1280.0, 720.0);
+        *h.state().fake.displays.lock() = vec![
+            display(1, "Tela integrada", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0),
+            display(2, "DELL U2723QE", now, 1.0),
+        ];
+        until(&mut h, "followed", |_| sh.state().on_display == now);
+        let want = if !region {
+            now
+        } else if cfg!(target_os = "macos") {
+            Rect::new(-320.0, 0.0, 960.0, 540.0)
+        } else {
+            Rect::new(-640.0, 0.0, 640.0, 360.0)
+        };
+        assert_eq!(sh.state().area, want);
+    }
+}

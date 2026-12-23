@@ -69,7 +69,7 @@ pub struct Sink {
     screen: Mutex<VideoOut>,
     camera: Mutex<VideoOut>,
     camera_file: PathBuf,
-    /// Where the window is inside the picture: at the first frame (it fills it) and now.
+    /// Where the source is inside the picture: at the first frame (it fills it) and now.
     content: Mutex<Option<(CGRect, CGRect)>>,
 }
 
@@ -252,8 +252,8 @@ impl Sink {
         let mut c = self.content.lock();
         *c = Some(c.map_or((r, r), |(first, _)| (first, r)));
     }
-    /// The window is at `bounds` now. ScreenCaptureKit shrinks a window that grew to fit the picture.
-    pub fn window_at(&self, bounds: Rect) {
+    /// The source is at `bounds` now. ScreenCaptureKit shrinks one that grew to fit the picture.
+    pub fn source_at(&self, bounds: Rect) {
         let content = self.content.lock().map_or(Rect::UNIT, |(full, now)| {
             let (w, h) = (full.size.width.max(1.0), full.size.height.max(1.0));
             Rect::new(

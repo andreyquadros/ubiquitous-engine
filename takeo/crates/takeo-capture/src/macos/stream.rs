@@ -120,6 +120,14 @@ fn frame_info(sample: &CMSampleBuffer) -> (Option<SCFrameStatus>, Option<CGRect>
     }
 }
 
+/// What the recorded area goes after.
+#[derive(Debug, Clone, Copy)]
+pub enum Follow {
+    Window(u32),
+    /// And the part of it, in points.
+    Display(u32, Option<Rect>),
+}
+
 /// What will be recorded, resolved before anything starts.
 pub struct Plan {
     filter: Retained<SCContentFilter>,
@@ -128,7 +136,7 @@ pub struct Plan {
     sound: Option<(Retained<SCContentFilter>, Retained<SCStreamConfiguration>)>,
     /// The picture stream carries the sound.
     with_sound: bool,
-    pub window: Option<u32>,
+    pub follow: Follow,
     /// Global points.
     pub area: Rect,
     pub width: u32,
@@ -211,10 +219,12 @@ impl Plan {
         unsafe {
             let sc = SCStreamConfiguration::new();
             let mut area = frame;
+            let mut follow = window.map_or(Follow::Display(display_id, None), Follow::Window);
             if let Some(p) = part {
                 let c = rules::crop((frame.size.width, frame.size.height), p, scale)
                     .ok_or_else(|| be("área de gravação vazia"))?;
                 sc.setSourceRect(cg(c.0, c.1, c.2, c.3));
+                follow = Follow::Display(display_id, Some(rect(cg(c.0, c.1, c.2, c.3))));
                 area = cg(frame.origin.x + c.0, frame.origin.y + c.1, c.2, c.3);
             }
             if area.size.width < 1.0 || area.size.height < 1.0 {
@@ -259,7 +269,7 @@ impl Plan {
                 config: sc,
                 sound,
                 with_sound,
-                window,
+                follow,
                 area: rect(area),
                 width,
                 height,

@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use stream::{Plan, Streams};
+use stream::{Follow, Plan, Streams};
 use takeo_media::apple::{has_picture, host_now_ns, LiveWriter, Tags, VideoSpec};
 use takeo_media::VideoCodec;
 
@@ -158,14 +158,14 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
     until(10, || sink.clock.anchored() || sink.health.failure().is_some());
     if !sink.clock.anchored() {
         return Err(be(sink.health.failure().unwrap_or_else(|| {
-            if plan.window.is_some() {
+            if matches!(plan.follow, Follow::Window(_)) {
                 "a janela não mostrou nenhuma imagem; ela está minimizada?".into()
             } else {
                 "nenhuma imagem da tela em 10 s".into()
             }
         })));
     }
-    mac.ticker = Some(Ticker::start(sink, plan.window)?);
+    mac.ticker = Some(Ticker::start(sink, Some(plan.follow))?);
     Ok(Session::new(cfg, shared, Box::new(mac)))
 }
 fn until(secs: u64, mut ok: impl FnMut() -> bool) -> bool {
@@ -258,11 +258,12 @@ struct Ticker {
     thread: Option<JoinHandle<()>>,
 }
 impl Ticker {
-    fn start(sink: Arc<Sink>, window: Option<u32>) -> std::io::Result<Self> {
+    fn start(sink: Arc<Sink>, follow: Option<Follow>) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let quit = stop.clone();
         // A window is followed closely, or the cursor would lag behind while it is dragged.
-        let period = Duration::from_millis(if window.is_some() { 33 } else { 100 });
+        let window = matches!(follow, Some(Follow::Window(_)));
+        let period = Duration::from_millis(if window { 33 } else { 100 });
         let thread = std::thread::Builder::new()
             .name("takeo-ticker".into())
             .spawn(move || {
@@ -270,14 +271,22 @@ impl Ticker {
                 while !quit.load(Relaxed) && sink.health.failure().is_none() {
                     autoreleasepool(|_| {
                         sink.heartbeat();
-                        let Some(id) = window else {
-                            return;
-                        };
-                        if let Some(b) = sources::window_bounds(id) {
-                            seen = Instant::now();
-                            sink.window_at(b);
-                        } else if seen.elapsed() > Duration::from_secs(1) {
-                            sink.die("a janela gravada foi fechada");
+                        match follow {
+                            Some(Follow::Window(id)) => {
+                                if let Some(b) = sources::window_bounds(id) {
+                                    seen = Instant::now();
+                                    sink.source_at(b);
+                                } else if seen.elapsed() > Duration::from_secs(1) {
+                                    sink.die("a janela gravada foi fechada");
+                                }
+                            }
+                            // Another resolution, or another place among the displays.
+                            Some(Follow::Display(id, part)) => {
+                                if let Some(b) = sources::display_bounds(id) {
+                                    sink.source_at(rules::display_area(rect(b), part));
+                                }
+                            }
+                            None => {}
                         }
                     });
                     std::thread::sleep(period);

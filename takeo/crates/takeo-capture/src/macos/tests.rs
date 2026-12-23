@@ -340,7 +340,7 @@ fn the_cursor_follows_a_window_that_moves_and_grows() {
         size: CGSize { width, height },
     };
     let centre = |b: Rect| {
-        sink.window_at(b);
+        sink.source_at(b);
         let c = takeo_core::geom::Vec2::new(b.x + b.w / 2.0, b.y + b.h / 2.0);
         sink.telemetry
             .push(host_now_ns(), crate::common::InputEvent::Move(c));
