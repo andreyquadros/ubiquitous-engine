@@ -589,3 +589,27 @@ fn a_window_that_closed_is_not_recorded() {
     assert_eq!((area, on.id), (w.bounds, 1));
     assert!(place(&s, &Source::Window(999)).is_none());
 }
+
+#[test]
+fn without_displays_the_bar_still_appears_and_says_so() {
+    let _turn = speak(Lang::PtBr);
+    let blind = Fake {
+        blind: true,
+        ..Default::default()
+    };
+    let mut h = desk(blind, Lang::PtBr, SCREEN, 1.0, |ui, sh| {
+        bar::place_without_displays(ui.ctx(), &mut sh.state())
+    });
+    h.run_steps(2);
+    let sh = shared(&h);
+    let s = sh.state();
+    assert!(
+        s.bar.w >= bar::SETUP.x && s.bar.x >= 0.0 && s.bar.y > 0.0,
+        "{:?}",
+        s.bar
+    );
+    assert!(s.current_notice().is_some_and(|n| n.0 == Tone::Bad));
+    drop(s);
+    sh.record();
+    assert_eq!(sh.state().phase, Phase::Setup);
+}

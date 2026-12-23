@@ -11,7 +11,7 @@ use egui::{
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use takeo_capture::{DeviceInfo, DisplayInfo, Permission};
+use takeo_capture::{DeviceInfo, Permission};
 use takeo_core::geom;
 
 crate::messages! {
@@ -26,6 +26,7 @@ crate::messages! {
     OffM: "Desligado", "Off";
     On: "Ligado", "On";
     NoCamera: "Nenhuma", "None found";
+    NoMic: "Nenhum", "None found";
     Blocked: "Sem permissão", "Not allowed";
     Options: "Opções", "Options";
     Record: "Gravar", "Record";
@@ -62,12 +63,28 @@ pub fn size(phase: Phase) -> Vec2 {
     }
 }
 /// Near the bottom, centred, above the dock and the taskbar.
-pub fn home(d: &DisplayInfo) -> geom::Rect {
-    let k = place::units_of(d.scale);
+pub fn home(b: geom::Rect, k: f32) -> geom::Rect {
     let s = SETUP * k;
-    let b = d.bounds;
     let r = geom::Rect::new(b.center().x - s.x / 2.0, b.bottom() - s.y - 96.0 * k, s.x, s.y);
     place::inside(b, r)
+}
+
+fn native_scale(ctx: &egui::Context) -> f32 {
+    ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0)
+}
+/// The system gave no display, for lack of permission or by a failure: the bar still has to appear, to say so.
+pub fn place_without_displays(ctx: &egui::Context, s: &mut State) {
+    if s.bar != geom::Rect::default() {
+        return;
+    }
+    let size = ctx
+        .input(|i| i.viewport().monitor_size)
+        .filter(|v| v.x > 0.0 && v.y > 0.0)
+        .unwrap_or(vec2(1280.0, 720.0));
+    let k = place::units_of(native_scale(ctx));
+    let bounds = geom::Rect::new(0.0, 0.0, size.x * k, size.y * k);
+    let r = home(bounds, k);
+    (s.bar, s.bar_to) = (r, Some(r));
 }
 
 /// Common to every small window of the recorder.
@@ -95,7 +112,7 @@ pub fn protect(ctx: &egui::Context) {
 pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
     let (builder, hidden) = {
         let s = sh.state();
-        let k = place::units_of(shown_display(&s).map_or(1.0, |d| d.scale));
+        let k = place::units_of(shown_display(&s).map_or_else(|| native_scale(ctx), |d| d.scale));
         let at = pos2(s.bar.x / k, s.bar.y / k);
         // While drawing, the overlay owns every click over its display: the bar is drawn there instead.
         let hidden = s.phase == Phase::Choosing || embedded(&s);
@@ -433,7 +450,7 @@ fn setup(ui: &mut Ui, sh: &Shared) {
     let on = prefs.mic_on && mic.is_some() && mic_ok;
     let value = match (&mic, prefs.mic_on) {
         (_, true) if !mic_ok => t(K::Blocked).into(),
-        (None, _) => t(K::NoCamera).into(),
+        (None, _) => t(K::NoMic).into(),
         (_, false) => t(K::OffM).into(),
         (Some(n), true) => n.clone(),
     };
@@ -540,7 +557,12 @@ fn live(ui: &mut Ui, sh: &Shared) {
     let said = format!("{}: {time}", t(K::Elapsed));
     resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, &said));
     let p = ui.painter();
-    let dot = pos2(r.left() + 8.0, r.top() + 17.0);
+    let y = if status.paused || mic {
+        r.top() + 17.0
+    } else {
+        r.center().y
+    };
+    let dot = pos2(r.left() + 8.0, y);
     if status.paused {
         for x in [-3.0, 1.0] {
             p.rect_filled(
@@ -553,7 +575,7 @@ fn live(ui: &mut Ui, sh: &Shared) {
         p.circle_filled(dot, 4.5, Tokens::REC);
     }
     p.text(
-        pos2(r.left() + 20.0, r.top() + 17.0),
+        pos2(r.left() + 20.0, y),
         Align2::LEFT_CENTER,
         &time,
         mono(17.0),
@@ -683,16 +705,7 @@ mod tests {
             (geom::Rect::new(-3840.0, 0.0, 3840.0, 2160.0), 1.5),
             (geom::Rect::new(0.0, 0.0, 800.0, 600.0), 1.0),
         ] {
-            let d = DisplayInfo {
-                id: 1,
-                name: String::new(),
-                width: 1,
-                height: 1,
-                bounds,
-                scale,
-                primary: true,
-            };
-            let r = home(&d);
+            let r = home(bounds, place::units_of(scale));
             assert!(r.x >= bounds.x && r.bottom() <= bounds.bottom(), "{r:?}");
         }
     }

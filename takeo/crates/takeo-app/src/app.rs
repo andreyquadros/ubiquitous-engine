@@ -112,22 +112,22 @@ pub enum Screen {
     Editor,
     Settings,
 }
-struct Notice {
-    tone: Tone,
-    text: String,
+pub(crate) struct Notice {
+    pub(crate) tone: Tone,
+    pub(crate) text: String,
     /// A folder to show together with it.
-    folder: Option<PathBuf>,
-    at: Instant,
+    pub(crate) folder: Option<PathBuf>,
+    pub(crate) at: Instant,
 }
 /// What a thread opened for us.
-struct Opened {
+pub(crate) struct Opened {
     dir: ProjectDir,
     project: Box<Project>,
     auto: bool,
 }
-struct Work {
-    text: String,
-    rx: Receiver<Result<Opened, String>>,
+pub(crate) struct Work {
+    pub(crate) text: String,
+    pub(crate) rx: Receiver<Result<Opened, String>>,
 }
 enum Choosing {
     Open,
@@ -155,14 +155,14 @@ pub struct App {
     /// Files asked for by the system or by another copy of the program.
     inbox: (Sender<Vec<PathBuf>>, Receiver<Vec<PathBuf>>),
     dialog: Option<(Choosing, Receiver<Vec<PathBuf>>)>,
-    work: Option<Work>,
-    notice: Option<Notice>,
+    pub(crate) work: Option<Work>,
+    pub(crate) notice: Option<Notice>,
     key: Option<(takeo_ai::Provider, Receiver<Option<String>>)>,
     /// The settings as they are in the file, and since when they are different.
     kept: Settings,
     changed: Option<Instant>,
     /// Asked to close with something running: what.
-    closing: Option<String>,
+    pub(crate) closing: Option<String>,
     leaving: bool,
 }
 
@@ -618,35 +618,41 @@ impl App {
 
     fn overlays(&mut self, ctx: &egui::Context) {
         if let Some(w) = &self.work {
-            egui::Modal::new(egui::Id::unique("work")).show(ctx, |ui| {
-                ui.set_width(320.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 14.0;
-                    ui.add(egui::Spinner::new().size(22.0).color(Tokens::FOCUS));
-                    ui.add(egui::Label::new(RichText::new(&w.text).size(14.0).color(Tokens::TEXT)).wrap());
+            egui::Modal::new(egui::Id::unique("work"))
+                .frame(dialog())
+                .show(ctx, |ui| {
+                    ui.set_width(320.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 14.0;
+                        ui.add(egui::Spinner::new().size(22.0).color(Tokens::FOCUS));
+                        ui.add(
+                            egui::Label::new(RichText::new(&w.text).size(14.0).color(Tokens::TEXT)).wrap(),
+                        );
+                    });
                 });
-            });
         }
         if let Some(what) = self.closing.clone() {
             let mut stay = false;
-            let m = egui::Modal::new(egui::Id::unique("closing")).show(ctx, |ui| {
-                ui.set_width(360.0);
-                ui.label(
-                    RichText::new(t(K::CloseTitle))
-                        .font(display(18.0))
-                        .color(Tokens::TEXT),
-                );
-                ui.add_space(2.0);
-                ui.label(RichText::new(what).size(13.5).color(Tokens::TEXT2));
-                ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    stay = button(ui, Kind::Secondary, "", t(K::CloseStay)).clicked();
-                    if button(ui, Kind::Danger, "", t(K::CloseLeave)).clicked() && self.save_editor() {
-                        self.leaving = true;
-                        ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                    }
+            let m = egui::Modal::new(egui::Id::unique("closing"))
+                .frame(dialog())
+                .show(ctx, |ui| {
+                    ui.set_width(360.0);
+                    ui.label(
+                        RichText::new(t(K::CloseTitle))
+                            .font(display(18.0))
+                            .color(Tokens::TEXT),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(what).size(13.5).color(Tokens::TEXT2));
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        stay = button(ui, Kind::Secondary, "", t(K::CloseStay)).clicked();
+                        if button(ui, Kind::Danger, "", t(K::CloseLeave)).clicked() && self.save_editor() {
+                            self.leaving = true;
+                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                        }
+                    });
                 });
-            });
             if stay || m.should_close() || self.leaving {
                 self.closing = None;
             }
@@ -682,7 +688,9 @@ impl App {
                         bottom: 8,
                     })
                     .show(ui, |ui| {
+                        // The height of the buttons from the start: the first widget is centred in it too.
                         ui.horizontal(|ui| {
+                            ui.set_min_height(34.0);
                             ui.label(RichText::new(n.tone.icon()).size(18.0).color(n.tone.color()));
                             let job = egui::text::LayoutJob::simple(
                                 n.text.clone(),
@@ -801,4 +809,12 @@ fn file_name(p: &Path) -> String {
 pub fn cannot_start(why: &str) -> String {
     crate::i18n::set(crate::i18n::from_system());
     tf(K::CannotStart, &[("why", &why)])
+}
+
+fn dialog() -> Frame {
+    Frame::new()
+        .fill(Tokens::BG1)
+        .stroke(Stroke::new(1.0, Tokens::BG4))
+        .corner_radius(14)
+        .inner_margin(24)
 }
