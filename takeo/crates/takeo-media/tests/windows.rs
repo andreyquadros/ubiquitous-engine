@@ -226,8 +226,10 @@ fn imported_file_with_b_frames() {
     let kept: Vec<u32> = (0..60).filter(|n| !matches!(n % 10, 5 | 6)).collect();
     let time = |n: u32| n as i64 * 1_000_000 / 30;
     println!("{:?}", mp4::scan(&path));
+    // The verbatim form (two backslashes and a question mark), which many programs give.
+    let path = path.canonicalize().unwrap();
     let mut d = os::open_video(&path, Default::default()).unwrap();
-    println!("{:?}", d.info());
+    println!("{} {:?}", path.display(), d.info());
     for &n in &kept {
         let f = d.next_frame().unwrap().unwrap();
         assert_eq!(number(&f), n, "at {}", f.pts);
