@@ -64,8 +64,14 @@ SectionEnd
 
 ; Recordings, settings and voice models belong to the person and are left alone.
 Section Uninstall
+  ; The programs go first: without this, an open one would stay on the disk with nothing left to uninstall it.
+  retry:
+  ClearErrors
   Delete "$INSTDIR\Takeo.exe"
   Delete "$INSTDIR\cli\takeo.exe"
+  IfErrors 0 +3
+    MessageBox MB_RETRYCANCEL "Feche o Takeo para continuar." /SD IDCANCEL IDRETRY retry
+    Abort
   RMDir "$INSTDIR\cli"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.md"
   Delete "$INSTDIR\uninstall.exe"
