@@ -233,12 +233,16 @@ fn keyboard(ui: &Ui, sh: &Shared) {
     }
 }
 
-pub const PALETTE: egui::Vec2 = vec2(804.0, 68.0);
+pub const PALETTE: egui::Vec2 = vec2(872.0, 68.0);
 
 fn tools(ui: &mut Ui, sh: &Shared, full: Rect, map: place::Map) {
     let (bar, here) = {
         let s = sh.state();
-        (map.local_rect(s.bar), bar::embedded(&s))
+        (
+            // The real one may still be growing to this size.
+            Rect::from_center_size(map.local_rect(s.bar).center(), bar::LIVE),
+            bar::embedded(&s),
+        )
     };
     // Above the bar when it is here; otherwise where the bar would be.
     let at = if here {
@@ -478,7 +482,7 @@ pub fn chooser(ui: &mut Ui, sh: &Shared, d: &DisplayInfo) {
         r.bottom() - 56.0
     };
     let x = r.center().x.clamp(full.left() + 150.0, full.right() - 150.0);
-    let at = Rect::from_center_size(pos2(x, y + 21.0), vec2(280.0, 42.0));
+    let at = Rect::from_center_size(pos2(x, y + 21.0), vec2(268.0, 42.0));
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(at).id_salt("answer"));
     ui.horizontal_centered(|ui| {
         if sized_button(ui, Kind::Primary, ic::CHECK, t(K::UseArea), vec2(160.0, 42.0)).clicked() {

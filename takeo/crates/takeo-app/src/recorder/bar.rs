@@ -20,7 +20,7 @@ crate::messages! {
     Area: "Área", "Area";
     Camera: "Câmera", "Camera";
     Mic: "Microfone", "Microphone";
-    System: "Som do PC", "Computer audio";
+    System: "Som do PC", "PC audio";
     SystemMac: "Som do Mac", "Mac audio";
     Off: "Desligada", "Off";
     OffM: "Desligado", "Off";
@@ -53,7 +53,7 @@ crate::messages! {
 }
 
 pub const SETUP: Vec2 = vec2(904.0, 68.0);
-pub const LIVE: Vec2 = vec2(560.0, 68.0);
+pub const LIVE: Vec2 = vec2(604.0, 68.0);
 
 pub fn size(phase: Phase) -> Vec2 {
     match phase {

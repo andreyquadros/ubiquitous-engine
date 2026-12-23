@@ -269,11 +269,7 @@ fn ready(ui: &mut Ui, shell: &Shell) {
     ] {
         row(ui, t(k), "", |ui| {
             let keys = shell.settings.shortcuts.keys(a);
-            ui.allocate_ui_with_layout(
-                vec2(130.0, 22.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| crate::widgets::keycaps(ui, &keys),
-            );
+            crate::widgets::keycaps(ui, &keys);
         });
     }
     ui.add_space(18.0);

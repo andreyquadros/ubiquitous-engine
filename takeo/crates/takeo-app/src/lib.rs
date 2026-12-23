@@ -5,6 +5,8 @@ pub mod app;
 pub mod brand;
 pub mod dialogs;
 pub mod editor;
+#[cfg(test)]
+mod fake;
 pub mod focus;
 pub mod home;
 pub mod i18n;
@@ -18,6 +20,8 @@ pub mod recorder;
 pub mod secrets;
 pub mod selftest;
 pub mod settings;
+#[cfg(test)]
+mod tests;
 pub mod theme;
 pub mod voice;
 pub mod widgets;

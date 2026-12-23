@@ -33,11 +33,11 @@ crate::messages! {
     Shortcuts: "Atalhos durante a gravação", "Shortcuts while recording";
 }
 
-fn size(p: Popover, s: &State) -> Vec2 {
+pub fn size(p: Popover, s: &State) -> Vec2 {
     let rows = |n: usize| 84.0 + 38.0 * (n.max(1) as f32 + 1.0);
     let extra = |p| if s.missing.contains(&p) { 84.0 } else { 0.0 };
     match p {
-        Popover::Displays => vec2(520.0, 62.0 + 186.0 * s.displays.len().div_ceil(2) as f32),
+        Popover::Displays => vec2(520.0, 50.0 + 186.0 * s.displays.len().div_ceil(2) as f32),
         Popover::Windows => vec2(690.0, 460.0),
         Popover::Camera => vec2(320.0, rows(s.cameras.len()) - 26.0 + extra(Permission::Camera)),
         Popover::Mic => vec2(320.0, rows(s.mics.len()) - 26.0 + extra(Permission::Microphone)),
@@ -427,12 +427,7 @@ fn options(ui: &mut Ui, sh: &Shared) {
         ui.horizontal(|ui| {
             ui.set_height(24.0);
             ui.label(RichText::new(name).size(13.0).color(Tokens::TEXT2));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                // The layout goes from the right: a frame of its own keeps the keys in order.
-                ui.allocate_ui_with_layout(vec2(130.0, 22.0), Layout::left_to_right(Align::Center), |ui| {
-                    keycaps(ui, &keys)
-                });
-            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| keycaps(ui, &keys));
         });
     }
     let mut s = sh.state();

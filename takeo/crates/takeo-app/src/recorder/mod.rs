@@ -12,6 +12,8 @@ pub mod level;
 mod overlay;
 mod panel;
 mod place;
+#[cfg(test)]
+mod tests;
 pub mod worker;
 
 pub use bar::clock;

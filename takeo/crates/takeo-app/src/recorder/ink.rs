@@ -297,11 +297,14 @@ fn stroke(p: &Painter, area: egui::Rect, s: &InkStroke) {
         }
         InkTool::Ellipse => {
             let r = egui::Rect::from_two_pos(a, b);
-            p.add(egui::epaint::EllipseShape::stroke(
-                r.center(),
-                r.size() / 2.0,
-                Stroke::new(w, c),
-            ));
+            // egui's own ellipse has too few sides to look round at this size.
+            let points = (0..128)
+                .map(|i| {
+                    let (sin, cos) = (std::f32::consts::TAU * i as f32 / 128.0).sin_cos();
+                    r.center() + egui::vec2(cos * r.width(), sin * r.height()) / 2.0
+                })
+                .collect();
+            p.add(egui::Shape::closed_line(points, Stroke::new(w, c)));
         }
     }
 }

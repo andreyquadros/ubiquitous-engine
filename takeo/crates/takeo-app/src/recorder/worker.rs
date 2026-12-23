@@ -104,8 +104,12 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
     let (mut keep, mut stopped_by, mut end) = (true, None, false);
     loop {
         match rx.recv_timeout(Duration::from_millis(80)) {
-            Ok(Job::Pause) => report(sh, rec.pause()),
-            Ok(Job::Resume) => report(sh, rec.resume()),
+            Ok(j @ (Job::Pause | Job::Resume)) => {
+                let pause = matches!(j, Job::Pause);
+                report(sh, if pause { rec.pause() } else { rec.resume() });
+                // A status from just before may have put the button back.
+                sh.set_status(rec.status());
+            }
             Ok(Job::Mark) => rec.mark(),
             Ok(Job::Draw(e)) => rec.draw(e),
             Ok(Job::Press) => presses.push(rec.status().elapsed),

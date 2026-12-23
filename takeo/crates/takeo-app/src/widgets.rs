@@ -164,38 +164,44 @@ pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
 
 /// A few exclusive choices, all visible.
 pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, name: &str, v: &mut T, options: &[(T, &str)]) -> bool {
+    let galleys: Vec<_> = options
+        .iter()
+        .map(|(value, text)| {
+            let ink = if *v == *value { Tokens::TEXT } else { Tokens::TEXT2 };
+            ui.painter()
+                .layout_no_wrap((*text).into(), FontId::proportional(13.0), ink)
+        })
+        .collect();
+    // Measured first: inside a layout that goes from the right, the options would come out backwards.
+    let width = galleys.iter().map(|g| g.size().x + 26.0).sum::<f32>() + 4.0;
+    let (all, _) = ui.allocate_exact_size(vec2(width, 34.0), Sense::hover());
+    ui.painter().rect(
+        all,
+        RADIUS + 1,
+        Tokens::BG0,
+        Stroke::new(1.0, Tokens::LINE),
+        StrokeKind::Inside,
+    );
+    let mut x = all.left() + 3.0;
     let mut changed = false;
-    egui::Frame::new()
-        .fill(Tokens::BG0)
-        .stroke(Stroke::new(1.0, Tokens::LINE))
-        .corner_radius(RADIUS + 1)
-        .inner_margin(2)
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            ui.horizontal(|ui| {
-                for (value, text) in options {
-                    let on = *v == *value;
-                    let g = ui.painter().layout_no_wrap(
-                        (*text).into(),
-                        FontId::proportional(13.0),
-                        if on { Tokens::TEXT } else { Tokens::TEXT2 },
-                    );
-                    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 24.0, 28.0), Sense::click());
-                    let full = format!("{name}: {text}");
-                    resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), on, &full));
-                    if on || resp.hovered() {
-                        ui.painter()
-                            .rect_filled(r, RADIUS - 1, if on { Tokens::BG4 } else { Tokens::BG2 });
-                    }
-                    ui.painter().galley(r.center() - g.size() / 2.0, g, Tokens::TEXT);
-                    focus_ring(ui, &resp, r.shrink(1.0), RADIUS - 2);
-                    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
-                        *v = *value;
-                        changed = true;
-                    }
-                }
-            });
-        });
+    for (i, ((value, text), g)) in options.iter().zip(galleys).enumerate() {
+        let on = *v == *value;
+        let r = Rect::from_min_size(pos2(x, all.top() + 3.0), vec2(g.size().x + 24.0, 28.0));
+        x = r.right() + 2.0;
+        let resp = ui.interact(r, ui.unique_id().with((name, i)), Sense::click());
+        let full = format!("{name}: {text}");
+        resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), on, &full));
+        if on || resp.hovered() {
+            ui.painter()
+                .rect_filled(r, RADIUS - 1, if on { Tokens::BG4 } else { Tokens::BG2 });
+        }
+        ui.painter().galley(r.center() - g.size() / 2.0, g, Tokens::TEXT);
+        focus_ring(ui, &resp, r.shrink(1.0), RADIUS - 2);
+        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
+            *v = *value;
+            changed = true;
+        }
+    }
     changed
 }
 
@@ -203,17 +209,42 @@ pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, name: &str, v: &mut T, option
 pub fn row<R>(ui: &mut Ui, title: &str, help: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
     let width = ui.available_width();
     ui.add_space(12.0);
+    let id = ui.unique_id().with(("row", title));
+    // The text is known only after the control takes its place; its height comes from the pass before.
+    let height = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0).max(34.0);
     let out = ui
-        .allocate_ui_with_layout(vec2(width, 0.0), Layout::right_to_left(Align::Center), |ui| {
+        .allocate_ui_with_layout(vec2(width, height), Layout::right_to_left(Align::Center), |ui| {
             let out = control(ui);
             ui.add_space(16.0);
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                ui.spacing_mut().item_spacing.y = 3.0;
-                ui.add(egui::Label::new(RichText::new(title).size(14.0).color(Tokens::TEXT)).wrap());
-                if !help.is_empty() {
-                    ui.add(egui::Label::new(RichText::new(help).size(12.5).color(Tokens::TEXT3)).wrap());
+            let text = |s: &str, size: f32, color| {
+                let mut job = egui::text::LayoutJob::simple(
+                    s.into(),
+                    FontId::proportional(size),
+                    color,
+                    ui.available_width(),
+                );
+                job.halign = Align::Min;
+                ui.painter().layout_job(job)
+            };
+            let title_g = text(title, 14.0, Tokens::TEXT);
+            let help_g = (!help.is_empty()).then(|| text(help, 12.5, Tokens::TEXT3));
+            let h = title_g.size().y + help_g.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
+            if ui.data(|d| d.get_temp::<f32>(id)) != Some(h) {
+                ui.data_mut(|d| d.insert_temp(id, h));
+                if h > height {
+                    ui.ctx().request_discard("height of a row");
                 }
+            }
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+            resp.widget_info(|| {
+                let sep = if help.is_empty() { "" } else { ". " };
+                WidgetInfo::labeled(Role::Label, true, format!("{title}{sep}{help}"))
             });
+            let below = r.min + vec2(0.0, title_g.size().y + 4.0);
+            ui.painter().galley(r.min, title_g, Tokens::TEXT);
+            if let Some(g) = help_g {
+                ui.painter().galley(below, g, Tokens::TEXT3);
+            }
             out
         })
         .inner;
@@ -246,21 +277,27 @@ pub fn link(ui: &mut Ui, text: &str) -> Response {
 
 /// A shortcut as keys: `Ctrl Alt R`.
 pub fn keycaps(ui: &mut Ui, keys: &[String]) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for k in keys {
-            let g = ui.painter().layout_no_wrap(k.clone(), mono(11.0), Tokens::TEXT2);
-            let (r, _) = ui.allocate_exact_size(vec2((g.size().x + 10.0).max(20.0), 20.0), Sense::hover());
-            ui.painter().rect(
-                r,
-                5,
-                Tokens::BG2,
-                Stroke::new(1.0, Tokens::BG4),
-                StrokeKind::Inside,
-            );
-            ui.painter().galley(r.center() - g.size() / 2.0, g, Tokens::TEXT2);
-        }
-    });
+    let all: Vec<_> = keys
+        .iter()
+        .map(|k| ui.painter().layout_no_wrap(k.clone(), mono(11.0), Tokens::TEXT2))
+        .collect();
+    let wide = |g: &std::sync::Arc<egui::Galley>| (g.size().x + 10.0).max(20.0);
+    let width = all.iter().map(|g| wide(g) + 4.0).sum::<f32>() - 4.0;
+    let (r, resp) = ui.allocate_exact_size(vec2(width.max(0.0), 20.0), Sense::hover());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, keys.join(" ")));
+    let mut x = r.left();
+    for g in all {
+        let k = Rect::from_min_size(pos2(x, r.top()), vec2(wide(&g), 20.0));
+        x = k.right() + 4.0;
+        ui.painter().rect(
+            k,
+            5,
+            Tokens::BG2,
+            Stroke::new(1.0, Tokens::BG4),
+            StrokeKind::Inside,
+        );
+        ui.painter().galley(k.center() - g.size() / 2.0, g, Tokens::TEXT2);
+    }
 }
 
 /// Sound level, 0..1. Loud is a colour of its own because a clipped voice cannot be repaired.
@@ -357,12 +394,8 @@ pub fn text_field(ui: &mut Ui, v: &mut String, name: &str, hint: &str, width: f3
             .margin(egui::Margin::symmetric(10, 8))
             .desired_width(width - 20.0),
     );
-    let (now, name) = (if secret { String::new() } else { v.clone() }, name.to_owned());
-    r.widget_info(|| {
-        let mut i = WidgetInfo::text_edit(true, now.clone(), now.clone(), "");
-        i.label = Some(name.clone());
-        i
-    });
+    // egui already says the role (a password is not read aloud) and the text; only the name is missing.
+    ui.ctx().accesskit_node_builder(r.id, |n| n.set_label(name));
     r
 }
 
@@ -374,7 +407,17 @@ pub fn select<R>(
     width: f32,
     items: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    ui.spacing_mut().interact_size.y = 34.0;
     let out = egui::ComboBox::from_id_salt(name)
+        .icon(|ui, r, v, _| {
+            ui.painter().text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                crate::icons::regular::CARET_DOWN,
+                FontId::proportional(12.0),
+                v.fg_stroke.color.gamma_multiply(0.7),
+            );
+        })
         .width(width)
         .height(320.0)
         .truncate()

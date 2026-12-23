@@ -108,7 +108,6 @@ crate::messages! {
     CloudNeeds: "Só OpenAI e Groq fazem isso. Escolha um deles em Inteligência artificial e salve a sua chave.", "Only OpenAI and Groq do this. Pick one under Artificial intelligence and save your key.";
     OffHelp: "Sem legendas e sem corte por palavras.", "No captions and no cutting by words.";
     Models: "Modelos", "Models";
-    Size: "{n} MB", "{n} MB";
     Recommended: "Recomendado", "Recommended";
     Download: "Baixar", "Download";
     Cancel: "Cancelar", "Cancel";
@@ -138,7 +137,7 @@ crate::messages! {
     ModelHint: "Nome do modelo", "Model name";
     Default: "Padrão", "Default";
     Sent: "O que é enviado", "What is sent";
-    SentHelp: "As palavras que você falou, a estrutura da edição e o que você escreve na conversa. A imagem da tela, a câmera e o som não são enviados. A cobrança do uso é direto entre você e o serviço.", "The words you said, the structure of the edit and what you write in the chat. The picture of the screen, the camera and the sound are not sent. The service bills you directly for the use.";
+    SentHelp: "As palavras que você falou, os pontos onde você clicou, a estrutura da edição e o que você escreve na conversa. A imagem da tela, a câmera e o som não são enviados. A cobrança do uso é direto entre você e o serviço.", "The words you said, the points where you clicked, the structure of the edit and what you write in the chat. The picture of the screen, the camera and the sound are not sent. The service bills you directly for the use.";
     NoKey: "Cole uma chave para testar.", "Paste a key to test.";
     BadKey: "A chave foi recusada. Confira se ela foi copiada inteira e ainda está ativa.", "The key was refused. Check that you copied all of it and that it is still active.";
     Quota: "Sem saldo ou acima do limite neste serviço. {why}", "Out of credit or over the limit on this service. {why}";
@@ -1008,8 +1007,7 @@ pub fn models(ui: &mut Ui, chosen: &mut Option<String>, voice: &mut Voice) {
     let now = voice.chosen(chosen.as_deref()).map(|m| m.id);
     let all: Vec<_> = voice.models().to_vec();
     for m in all {
-        let mb = (m.bytes as f64 / 1e6).round();
-        let mut help = tf(K::Size, &[("n", &mb)]);
+        let mut help = size(m.bytes);
         if m.recommended {
             help = format!("{help}   {}", t(K::Recommended));
         }
@@ -1048,6 +1046,18 @@ pub fn models(ui: &mut Ui, chosen: &mut Option<String>, voice: &mut Voice) {
             ui.add_space(8.0);
             message(ui, Tone::Bad, tf(K::DownloadFailed, &[("why", why)]).trim());
         }
+    }
+}
+fn size(bytes: u64) -> String {
+    let mb = bytes as f64 / 1e6;
+    if mb < 1000.0 {
+        return format!("{mb:.0} MB");
+    }
+    let gb = format!("{:.1} GB", mb / 1000.0);
+    if crate::i18n::lang() == Lang::PtBr {
+        gb.replace('.', ",")
+    } else {
+        gb
     }
 }
 /// The crate names its models in Portuguese.

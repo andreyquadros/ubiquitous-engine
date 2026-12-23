@@ -97,7 +97,13 @@ impl Home<'_> {
             *act = Some(Act::Pick);
         }
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            if button(ui, Kind::Ghost, ic::GEAR, t(K::Settings)).clicked() {
+            // Without a box, it is the icon that lines up with the rest.
+            let at = Rect::from_min_size(
+                pos2(ui.max_rect().left() - 14.0, ui.max_rect().bottom() - 34.0),
+                vec2(220.0, 34.0),
+            );
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(at));
+            if button(&mut ui, Kind::Ghost, ic::GEAR, t(K::Settings)).clicked() {
                 *act = Some(Act::Settings);
             }
         });
