@@ -9,7 +9,7 @@ mod http;
 mod json;
 mod motion;
 mod provider;
-mod proxy;
+pub mod proxy;
 mod snapshot;
 mod speech;
 #[cfg(test)]

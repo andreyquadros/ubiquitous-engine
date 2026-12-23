@@ -6,7 +6,7 @@ use std::net::IpAddr;
 use ureq::Proxy;
 
 /// The proxy for `host`, or `None` to connect directly.
-pub(crate) fn for_host(host: &str) -> Option<Proxy> {
+pub fn for_host(host: &str) -> Option<Proxy> {
     // A model server on this machine or on the local network is never behind the company's proxy.
     if is_local(host) {
         return None;
