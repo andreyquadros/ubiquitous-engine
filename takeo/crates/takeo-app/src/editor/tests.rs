@@ -33,9 +33,16 @@ struct Fake {
     saved: Mutex<Vec<Project>>,
     /// Held while a test looks at something in progress.
     hold: Arc<AtomicBool>,
+    /// The same, for the assistant.
+    think: AtomicBool,
     fail_save: AtomicBool,
     no_preview: bool,
     reply: Mutex<AssistantReply>,
+}
+fn wait(held: &AtomicBool) {
+    while held.load(Relaxed) {
+        std::thread::sleep(Duration::from_millis(3));
+    }
 }
 struct FakePlayback {
     gpu: takeo_render::Gpu,
@@ -307,6 +314,7 @@ impl Engine for Fake {
         _: Us,
         _: &AtomicBool,
     ) -> Result<AssistantReply> {
+        wait(&self.think);
         Ok(self.reply.lock().clone())
     }
     fn metadata(&self, _: AiConfig, _: &Project, _: &AtomicBool) -> Result<Metadata> {
@@ -991,6 +999,32 @@ fn a_whiteboard_opened_while_drawing_keeps_the_drawing() {
     r.click(t(K::DrawHere));
     assert!(r.h.state().e.stage.pen.is_none());
     assert_eq!(r.p().overlays.len(), before + 3);
+}
+
+/// The edits it proposes are in the time of the video it was asked about.
+#[test]
+fn an_answer_about_a_video_that_changed_meanwhile_is_not_applied() {
+    let fake = Fake::default();
+    *fake.reply.lock() = AssistantReply {
+        text: "Pronto, cortei o trecho.".into(),
+        ops: vec![EditOp::CutRange {
+            start: 20 * SEC,
+            end: 24 * SEC,
+        }],
+    };
+    fake.think.store(true, Relaxed);
+    let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), fake, true);
+    r.click(t(K::AssistantTab));
+    r.click(t(K::Idea1));
+    r.d().range = Some(TimeRange::new(5 * SEC, 13 * SEC));
+    r.key(Modifiers::NONE, Key::Delete);
+    let mine = r.p().clone();
+    r.fake.think.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    assert_eq!(*r.p(), mine, "it cut another part of the video");
+    r.h.get_by_label(t(K::VideoChanged));
+    assert!(r.h.query_by_label_contains("cortei o trecho").is_none());
 }
 
 #[test]

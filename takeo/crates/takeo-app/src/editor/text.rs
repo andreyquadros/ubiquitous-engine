@@ -443,7 +443,8 @@ crate::messages! {
     Send: "Enviar", "Send";
     AskFailed: "Não deu certo", "That did not work";
     AskStopped: "A resposta foi interrompida. Tente de novo.", "The answer was interrupted. Try again.";
-    ReplyNotApplied: "O vídeo mudou enquanto eu pensava, e as mudanças não se aplicam mais: {why}", "The video changed while I was thinking, and the changes no longer apply: {why}";
+    VideoChanged: "O vídeo mudou enquanto eu pensava, então não mexi em nada. Peça de novo.", "The video changed while I was thinking, so I changed nothing. Ask again.";
+    ReplyNotApplied: "As mudanças não couberam no vídeo: {why}", "The changes did not fit the video: {why}";
     AndMore: "e mais {n}", "and {n} more";
     AssistantOff: "Edite conversando", "Edit by talking";
     AssistantOffHint: "Peça “corte as pausas” ou “dê um título a cada parte” e o assistente faz. Para usar, ligue a inteligência artificial com a sua chave.", "Ask “cut the pauses” or “title each part” and the assistant does it. To use it, turn on artificial intelligence with your own key.";
