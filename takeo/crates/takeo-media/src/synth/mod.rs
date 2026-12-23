@@ -180,12 +180,9 @@ fn write_mono(path: &Path, x: &[f32]) -> Result<()> {
 /// What is said, with the time each sentence starts.
 fn script() -> Vec<Word> {
     let lines = [
-        (
-            0.5,
-            "Oi! Nesse vídeo eu mostro como criar um relatório em segundos.",
-        ),
+        (0.5, "Oi! Eu vou mostrar, eu vou mostrar como criar um relatório."),
         (5.2, "Abro a área de relatórios e, hum, clico em novo."),
-        (9.0, "Aqui eu digito, aqui eu digito o nome."),
+        (9.0, "Aqui eu digito o nome do relatório."),
         (12.7, "Ligo o envio automático e pronto: é só criar."),
         (16.7, "Ele já aparece na lista."),
         (18.9, "E com um atalho acho qualquer coisa."),
