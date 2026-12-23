@@ -43,7 +43,8 @@ fn app(fake: Arc<Fake>, s: Settings, size: Vec2, ppp: f32) -> Harness<'static, A
         .build_eframe(move |cc| App::with(cc, platform, s).expect("app"))
 }
 fn project(parent: &Path, name: &str, seconds: i64) -> PathBuf {
-    let dir = parent.join(format!("{name}.takeo"));
+    // Not every name can be a folder on Windows.
+    let dir = parent.join(format!("{}.takeo", name.replace(':', "")));
     std::fs::create_dir_all(&dir).unwrap();
     let p = Project {
         name: name.into(),
