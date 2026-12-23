@@ -6,6 +6,7 @@ use super::engine::Engine;
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::{display, semibold, Tokens};
 use egui::{Align, Layout, RichText, Ui};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -57,6 +58,10 @@ impl Auto {
     pub fn running(&self) -> bool {
         matches!(self.state, Some(State::Running(_)))
     }
+    /// The result replaces the whole document, and until its summary is closed "undo all" refers to it.
+    pub fn holds(&self) -> bool {
+        matches!(self.state, Some(State::Running(_) | State::Summary { .. }))
+    }
     pub fn ask(&mut self) {
         if self.state.is_none() {
             self.state = Some(State::Options { note: String::new() });
@@ -64,6 +69,8 @@ impl Auto {
     }
     pub fn start(&mut self, ctx: &egui::Context, d: &mut Desk, engine: &Arc<dyn Engine>, req: AutoRequest) {
         d.play = Some(false);
+        // Its undo would be lost in the result.
+        d.toast = None;
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let mut steps = vec![Stage::Analyzing];
@@ -88,7 +95,7 @@ impl Auto {
                 ctx.request_repaint_of(egui::ViewportId::ROOT);
             };
             let r = engine.auto_edit(&dir, &p, &req, &mut |s, k| news(News::At(s, k)), &stop);
-            news(News::End(Box::new(r.map_err(|e| format!("{e:#}")))));
+            news(News::End(Box::new(r.map_err(|e| said(&e)))));
         });
         self.state = Some(State::Running(Running {
             rx,
@@ -121,10 +128,10 @@ impl Auto {
                 d.doc.replace(o.project);
                 d.tidy();
                 d.go(0);
-                let mut warnings = o.warnings;
-                for w in &o.report.warnings {
-                    if !warnings.contains(w) {
-                        warnings.push(w.clone());
+                let mut warnings: Vec<String> = o.warnings.iter().map(said).collect();
+                for w in o.report.warnings.iter().map(said) {
+                    if !warnings.contains(&w) {
+                        warnings.push(w);
                     }
                 }
                 State::Summary {
@@ -212,6 +219,8 @@ impl Auto {
         // While it works, a click outside or Escape must not lose the progress.
         if (close || r.should_close()) && !matches!(state, State::Running(_)) {
             self.state = None;
+            // For what was waiting.
+            ctx.request_repaint();
         }
         if begin.is_some() {
             self.state = None;

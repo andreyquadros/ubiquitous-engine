@@ -73,12 +73,28 @@ pub struct TranscriptPanel {
 fn paragraphs(p: &Project, t: &Take) -> Vec<Paragraph> {
     let Some(tr) = &t.transcript else { return vec![] };
     let clips: Vec<&Clip> = p.clips.iter().filter(|c| c.take_id() == Some(&t.id)).collect();
+    // In order: a lesson has thousands of words and hundreds of cuts, and this runs at every cut.
+    let cuts: Vec<Vec<&Cut>> = clips
+        .iter()
+        .map(|c| {
+            let mut v: Vec<_> = c.cuts.iter().filter(|k| !k.dismissed).collect();
+            v.sort_by_key(|k| k.range.start);
+            v
+        })
+        .collect();
+    let longest = |v: &[&Cut]| v.iter().map(|k| k.range.len()).max().unwrap_or(0);
+    let longest: Vec<Us> = cuts.iter().map(|v| longest(v)).collect();
+    // The cuts of a clip that may touch a range.
+    let near = |i: usize, r: TimeRange| {
+        let from = cuts[i].partition_point(|k| k.range.start < r.start - longest[i]);
+        cuts[i][from..].iter().take_while(move |k| k.range.start < r.end)
+    };
     let fate = |a: Us, b: Us| {
         let mid = (a + b) / 2;
-        let Some(c) = clips.iter().find(|c| c.range.contains(mid)) else {
+        let Some(i) = clips.iter().position(|c| c.range.contains(mid)) else {
             return Fate::Gone;
         };
-        match c.cuts.iter().find(|k| !k.dismissed && k.range.contains(mid)) {
+        match near(i, TimeRange::new(mid, mid + 1)).find(|k| k.range.contains(mid)) {
             Some(k) => Fate::Cut(k.reason),
             None => Fate::Kept,
         }
@@ -108,10 +124,8 @@ fn paragraphs(p: &Project, t: &Take) -> Vec<Paragraph> {
             if let Fate::Cut(_) = f {
                 let r = TimeRange::new(end_before, w.start);
                 // Only what was really taken out: the breath that stays on each side does not count.
-                let hidden: Us = clips
-                    .iter()
-                    .flat_map(|c| &c.cuts)
-                    .filter(|k| !k.dismissed)
+                let hidden: Us = (0..clips.len())
+                    .flat_map(|i| near(i, r))
                     .filter_map(|k| k.range.intersect(&r))
                     .map(|r| r.len())
                     .sum();
@@ -248,9 +262,8 @@ impl TranscriptPanel {
     }
 
     fn bar(&mut self, ui: &mut Ui, d: &mut Desk) {
-        let Some(take) = d.p().take(&self.take).cloned() else {
-            return;
-        };
+        let p = d.p().clone();
+        let Some(take) = p.take(&self.take) else { return };
         let Some(tr) = &take.transcript else { return };
         ui.horizontal(|ui| {
             ui.set_min_height(kit::ROW);
@@ -303,7 +316,7 @@ impl TranscriptPanel {
     }
 
     fn lay_out(&mut self, ui: &Ui, d: &Desk, width: f32) {
-        let key = (d.doc.rev(), width.round() as u32, self.take.clone());
+        let key = (d.doc.track_rev(), width.round() as u32, self.take.clone());
         if self.key == key {
             return;
         }
@@ -685,5 +698,46 @@ mod tests {
         p.clips[0].cuts[0].dismissed = true;
         let q = paragraphs(&p, &p.takes[0]);
         assert_eq!(q[0].fates[1], Fate::Kept);
+    }
+
+    #[test]
+    fn many_cuts_say_the_same_as_looking_at_each_one() {
+        // Overlapping, contained, out of order and brought back, over words of every size.
+        let mut p = project();
+        let t = p.takes[0].transcript.as_mut().unwrap();
+        t.words = (0..900)
+            .map(|i| Word::new("oi", i * 300 * MS, i * 300 * MS + (40 + i * 37 % 240) * MS))
+            .collect();
+        p.clips = [(0, 120), (120, 200)]
+            .map(|(a, b)| Clip::take("a", a * SEC, b * SEC))
+            .to_vec();
+        for (i, c) in p.clips.iter_mut().enumerate() {
+            c.cuts = (0..150)
+                .map(|k| {
+                    let at = c.range.start + (k * 7919 % 790) * 100 * MS;
+                    let mut cut = Cut::new(at, at + (1 + k * 31 % 40) * 90 * MS, CutReason::Manual);
+                    cut.dismissed = k % 5 == i as i64;
+                    cut
+                })
+                .collect();
+        }
+        let words = &p.takes[0].transcript.as_ref().unwrap().words;
+        let mut seen = 0;
+        for q in paragraphs(&p, &p.takes[0]) {
+            for (b, fate) in q.bits.iter().zip(&q.fates) {
+                let What::Word(i) = b.what else { continue };
+                let mid = (words[i].start + words[i].end) / 2;
+                let clip = p.clips.iter().find(|c| c.range.contains(mid));
+                let gone = |c: &Clip| c.cuts.iter().any(|k| !k.dismissed && k.range.contains(mid));
+                let expected = match clip {
+                    None => Fate::Gone,
+                    Some(c) if gone(c) => Fate::Cut(CutReason::Manual),
+                    Some(_) => Fate::Kept,
+                };
+                assert_eq!(*fate, expected, "word {i}");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, words.len());
     }
 }

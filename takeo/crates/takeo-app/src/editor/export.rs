@@ -8,12 +8,13 @@ use super::files::{file_name, Dialogs};
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::{display, mono, semibold, Tokens};
 use egui::{
     vec2, Align, Align2, FontId, Layout, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_core::model::*;
@@ -113,9 +114,17 @@ pub fn bytes(v: f64) -> String {
 }
 
 struct Running {
-    job: Box<dyn Export>,
+    /// `None` while it is being prepared: reading a long recording takes a while.
+    job: Option<Box<dyn Export>>,
+    /// Brings the job, or why there is none. Dropping it cancels a job that nobody received.
+    rx: Receiver<Result<Box<dyn Export>, String>>,
     began: Instant,
     stopping: bool,
+}
+impl Running {
+    fn progress(&self) -> ExportProgress {
+        self.job.as_ref().map(|j| j.progress()).unwrap_or_default()
+    }
 }
 enum State {
     Options,
@@ -162,11 +171,19 @@ impl Exporter {
     }
     pub fn progress(&self) -> Option<ExportProgress> {
         match &self.state {
-            State::Running(r) => Some(r.job.progress()),
+            State::Running(r) => Some(r.progress()),
             _ => None,
         }
     }
-    pub fn start(&mut self, d: &mut Desk, engine: &Arc<dyn Engine>, file: PathBuf) {
+    /// Dropping the job cancels it.
+    pub fn stop(&mut self) {
+        self.saving = None;
+        if matches!(self.state, State::Running(_)) {
+            self.state = State::Options;
+            self.shown = false;
+        }
+    }
+    pub fn start(&mut self, ctx: &egui::Context, d: &mut Desk, engine: &Arc<dyn Engine>, file: PathBuf) {
         let p = shaped(d.p(), self.preset, &self.settings);
         // The next export of this project starts from the same choices.
         if d.p().export != self.settings {
@@ -174,14 +191,23 @@ impl Exporter {
                 export: self.settings.clone(),
             });
         }
-        self.state = match engine.export(&d.doc.dir, Arc::new(p), &self.settings, &file) {
-            Ok(job) => State::Running(Running {
-                job,
-                began: Instant::now(),
-                stopping: false,
-            }),
-            Err(e) => State::Failed(format!("{e:#}")),
-        };
+        let (tx, rx) = channel();
+        let (engine, dir, s, ctx) = (
+            engine.clone(),
+            d.doc.dir.clone(),
+            self.settings.clone(),
+            ctx.clone(),
+        );
+        std::thread::spawn(move || {
+            let _ = tx.send(engine.export(&dir, Arc::new(p), &s, &file).map_err(|e| said(&e)));
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        });
+        self.state = State::Running(Running {
+            job: None,
+            rx,
+            began: Instant::now(),
+            stopping: false,
+        });
     }
     /// Also while the dialog is closed.
     pub fn poll(&mut self, ctx: &egui::Context, d: &mut Desk, engine: &Arc<dyn Engine>) {
@@ -190,15 +216,37 @@ impl Exporter {
                 Ok(file) => {
                     self.saving = None;
                     if let Some(f) = file {
-                        self.start(d, engine, f);
+                        self.start(ctx, d, engine, f);
                     }
                 }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.saving = None,
+                Err(TryRecvError::Disconnected) => self.saving = None,
                 Err(_) => {}
             }
         }
-        let State::Running(r) = &self.state else { return };
-        let p = r.job.progress();
+        let State::Running(r) = &mut self.state else {
+            return;
+        };
+        if r.job.is_none() {
+            let failed = match r.rx.try_recv() {
+                _ if r.stopping => {
+                    self.state = State::Options;
+                    return;
+                }
+                Ok(Ok(job)) => {
+                    r.job = Some(job);
+                    None
+                }
+                Ok(Err(e)) => Some(e),
+                Err(TryRecvError::Disconnected) => Some(t(K::WorkStopped).into()),
+                Err(TryRecvError::Empty) => return,
+            };
+            if let Some(e) = failed {
+                self.state = State::Failed(e);
+                self.shown = true;
+                return;
+            }
+        }
+        let p = r.progress();
         let Some(done) = p.done else {
             ctx.request_repaint_after(Duration::from_millis(150));
             return;
@@ -209,7 +257,7 @@ impl Exporter {
             Ok(file) => State::Done {
                 file,
                 took,
-                warnings: p.warnings,
+                warnings: p.warnings.iter().map(said).collect(),
             },
             Err(e) => State::Failed(e),
         };
@@ -270,7 +318,7 @@ impl Exporter {
                                 .clicked()
                             {
                                 if let Err(e) = (dialogs.reveal)(file) {
-                                    d.complain(e.to_string());
+                                    d.complain(said(&e));
                                 }
                             }
                             if ui.button(format!("{}  {}", ic::COPY, t(K::CopyTexts))).clicked() {
@@ -476,7 +524,7 @@ fn choice(ui: &mut Ui, on: bool, icon: &str, name: &str, hint: &str) -> egui::Re
 }
 
 fn running(ui: &mut Ui, r: &mut Running) -> bool {
-    let p = r.job.progress();
+    let p = r.progress();
     head(ui, ic::EXPORT, Tokens::FOCUS, t(K::Exporting));
     let k = p.frames as f32 / p.total.max(1) as f32;
     ui.add_space(2.0);
@@ -519,7 +567,9 @@ fn running(ui: &mut Ui, r: &mut Running) -> bool {
             ui.label(RichText::new(t(K::Stopping)).color(Tokens::TEXT2));
         } else if ui.button(t(K::CancelExport)).clicked() {
             r.stopping = true;
-            r.job.cancel();
+            if let Some(j) = &r.job {
+                j.cancel();
+            }
         }
     });
     close

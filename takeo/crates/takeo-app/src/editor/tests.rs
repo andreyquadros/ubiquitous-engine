@@ -4,7 +4,8 @@
 use super::desk::*;
 use super::engine::{Engine, Export, Playback, Result};
 use super::*;
-use crate::app::Shell;
+use crate::app::{App, Screen, Shell};
+use crate::fake::{speak, until};
 use crate::i18n::Lang;
 use crate::settings::Settings;
 use egui::{pos2, Pos2};
@@ -30,11 +31,22 @@ struct Fake {
     saved: Mutex<Vec<Project>>,
     /// Held while a test looks at something in progress.
     hold: Arc<AtomicBool>,
+    /// The same, for the assistant, for a video being copied in and for an export that begins.
+    think: AtomicBool,
+    copy: AtomicBool,
+    begin: AtomicBool,
+    /// The recording that each automatic edit was limited to.
+    only: Mutex<Vec<Option<String>>>,
     fail_save: AtomicBool,
     no_preview: bool,
     reply: Mutex<AssistantReply>,
     /// The conversation each time something was asked.
     asked: Mutex<Vec<Vec<ChatMessage>>>,
+}
+fn wait(held: &AtomicBool) {
+    while held.load(Relaxed) {
+        std::thread::sleep(Duration::from_millis(3));
+    }
 }
 struct FakePlayback {
     gpu: takeo_render::Gpu,
@@ -236,6 +248,7 @@ impl Engine for Fake {
         Ok(format!("media/{}", f.file_name().unwrap().to_string_lossy()))
     }
     fn import_video(&self, _: &ProjectDir, _: &Path) -> Result<Take> {
+        wait(&self.copy);
         Ok(Take {
             id: "new".into(),
             duration: 5 * SEC,
@@ -256,10 +269,11 @@ impl Engine for Fake {
         &self,
         _: &ProjectDir,
         p: &Project,
-        _: &AutoRequest,
+        req: &AutoRequest,
         progress: &mut dyn FnMut(Stage, f32),
         cancel: &AtomicBool,
     ) -> Result<AutoOutcome> {
+        self.only.lock().push(req.only.clone());
         progress(Stage::Analyzing, 1.0);
         progress(Stage::Editing, 0.62);
         while self.hold.load(Relaxed) && !cancel.load(Relaxed) {
@@ -292,6 +306,7 @@ impl Engine for Fake {
         _: &ExportSettings,
         out: &Path,
     ) -> Result<Box<dyn Export>> {
+        wait(&self.begin);
         Ok(Box::new(FakeExport {
             began: Instant::now(),
             out: out.into(),
@@ -307,7 +322,7 @@ impl Engine for Fake {
         cancel: &AtomicBool,
     ) -> Result<AssistantReply> {
         self.asked.lock().push(history.to_vec());
-        while self.hold.load(Relaxed) && !cancel.load(Relaxed) {
+        while (self.hold.load(Relaxed) || self.think.load(Relaxed)) && !cancel.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(3));
         }
         Ok(self.reply.lock().clone())
@@ -380,7 +395,7 @@ fn rig_on(
     ai: bool,
 ) -> Rig {
     // One test at a time: the language is global, and so is the graphics card.
-    let one = crate::fake::speak(lang);
+    let one = speak(lang);
     let auto_runs = auto.is_some();
     let h = Harness::builder()
         .with_size(vec2(size.0, size.1))
@@ -400,16 +415,7 @@ fn rig_on(
                 shell.keys.insert(shell.settings.ai.provider, "k".into());
             }
             let mut e = Editor::open_with(&cc.egui_ctx, &shell.gpu, engine, dir, p, auto);
-            fn none(rx: Option<PathBuf>) -> Receiver<Option<PathBuf>> {
-                let (tx, r) = std::sync::mpsc::channel();
-                tx.send(rx).unwrap();
-                r
-            }
-            e.dialogs = Dialogs {
-                open: |_, _, _, ext| none(Some(format!("/x/file.{}", ext[0]).into())),
-                save: |_, _, _, name, ext| none(Some(format!("/x/{name}.{ext}").into())),
-                reveal: |_| Ok(()),
-            };
+            e.dialogs = answers();
             Bench { e, shell, went: None }
         });
     let mut r = Rig {
@@ -421,6 +427,19 @@ fn rig_on(
     };
     r.settle();
     r
+}
+/// Windows of the system where a file was chosen at once.
+fn answers() -> Dialogs {
+    fn chosen(file: String) -> Receiver<Option<PathBuf>> {
+        let (tx, r) = std::sync::mpsc::channel();
+        tx.send(Some(file.into())).unwrap();
+        r
+    }
+    Dialogs {
+        open: |_, _, _, ext| chosen(format!("/x/file.{}", ext[0])),
+        save: |_, _, _, name, ext| chosen(format!("/x/{name}.{ext}")),
+        reveal: |_| Ok(()),
+    }
 }
 fn rig() -> Rig {
     rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), Fake::default(), false)
@@ -956,34 +975,6 @@ fn the_assistant_answers_with_edits_that_can_be_undone() {
 }
 
 #[test]
-fn an_answer_about_another_version_of_the_video_changes_nothing() {
-    let fake = Fake::default();
-    fake.hold.store(true, Relaxed);
-    *fake.reply.lock() = AssistantReply {
-        text: "Cortei o trecho.".into(),
-        ops: vec![EditOp::CutRange {
-            start: 20 * SEC,
-            end: 22 * SEC,
-        }],
-    };
-    let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), fake, true);
-    r.click(t(K::AssistantTab));
-    r.click(t(K::Idea4));
-    // Everything after it moves five seconds: 20 s is another part of the video now.
-    assert!(r.d().doc.op(EditOp::CutRange {
-        start: 8 * SEC,
-        end: 13 * SEC,
-    }));
-    let mine = r.p().clone();
-    r.fake.hold.store(false, Relaxed);
-    std::thread::sleep(Duration::from_millis(30));
-    r.settle();
-    r.h.get_by_label(t(K::ReplyTooLate));
-    assert!(r.h.query_by_label("Cortei o trecho.").is_none());
-    assert_eq!(*r.p(), mine);
-}
-
-#[test]
 fn a_cancelled_request_is_not_sent_with_the_next_one() {
     let fake = Fake::default();
     fake.hold.store(true, Relaxed);
@@ -1003,6 +994,156 @@ fn a_cancelled_request_is_not_sent_with_the_next_one() {
     let asked = r.fake.asked.lock();
     let last: Vec<&str> = asked.last().unwrap().iter().map(|m| m.text.as_str()).collect();
     assert_eq!((asked.len(), last), (2, vec!["Deixe as legendas maiores"]));
+}
+
+#[test]
+fn the_undo_of_a_message_never_undoes_something_else() {
+    let mut r = rig();
+    r.d().range = Some(TimeRange::new(8 * SEC, 12 * SEC));
+    r.key(Modifiers::NONE, Key::Delete);
+    r.h.get_by_label_contains(&tf(K::CutDone, &[("n", &super::doc::length(4 * SEC))]));
+    let undo = |r: &Rig| r.h.query_all_by_label(t(K::Undo)).count();
+    let with = undo(&r);
+    r.d().doc.op(EditOp::Rename {
+        name: "Depois".into(),
+    });
+    r.h.run_steps(2);
+    assert_eq!(undo(&r) + 1, with, "it would take back the new name, not the cut");
+}
+
+#[test]
+fn a_whiteboard_opened_while_drawing_keeps_the_drawing() {
+    let mut r = rig();
+    r.at(12 * SEC);
+    let before = r.p().overlays.len();
+    r.key(Modifiers::NONE, Key::P);
+    let q = r.picture();
+    r.drag(at(q, 0.3, 0.4), at(q, 0.6, 0.6));
+    r.click(t(K::AddBoard));
+    r.shot("board-under-drawing");
+    r.key(Modifiers::NONE, Key::Enter);
+    let new: Vec<_> = r.p().overlays[before..].iter().map(|o| &o.kind).collect();
+    assert!(
+        matches!(new[..], [OverlayKind::Board { .. }, OverlayKind::Ink { .. }]),
+        "{new:?}"
+    );
+
+    // Putting the pen down keeps the drawing too: only "Cancel" throws it away.
+    r.at(20 * SEC);
+    r.key(Modifiers::NONE, Key::P);
+    r.drag(at(q, 0.3, 0.4), at(q, 0.6, 0.6));
+    r.click(t(K::DrawHere));
+    assert!(r.h.state().e.stage.pen.is_none());
+    assert_eq!(r.p().overlays.len(), before + 3);
+}
+
+/// The edits it proposes are in the time of the video it was asked about.
+#[test]
+fn an_answer_about_a_video_that_changed_meanwhile_is_not_applied() {
+    let fake = Fake::default();
+    *fake.reply.lock() = AssistantReply {
+        text: "Pronto, cortei o trecho.".into(),
+        ops: vec![EditOp::CutRange {
+            start: 20 * SEC,
+            end: 24 * SEC,
+        }],
+    };
+    fake.think.store(true, Relaxed);
+    let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), fake, true);
+    r.click(t(K::AssistantTab));
+    r.click(t(K::Idea1));
+    r.d().range = Some(TimeRange::new(5 * SEC, 13 * SEC));
+    r.key(Modifiers::NONE, Key::Delete);
+    let mine = r.p().clone();
+    r.fake.think.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    assert_eq!(*r.p(), mine, "it cut another part of the video");
+    r.h.get_by_label(t(K::VideoChanged));
+    assert!(r.h.query_by_label_contains("cortei o trecho").is_none());
+}
+
+#[test]
+fn what_arrives_during_the_automatic_edit_is_added_to_its_result() {
+    let mut r = rig();
+    let before = r.p().clone();
+    r.fake.hold.store(true, Relaxed);
+    r.fake.copy.store(true, Relaxed);
+    r.h.state_mut().e.import(vec!["/x/parte2.mp4".into()]);
+    r.click(&format!("{}  {}", ic::MAGIC_WAND, t(K::AutoEdit)));
+    r.click(t(K::AutoBegin));
+    r.fake.copy.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    r.fake.hold.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    r.click(t(K::SeeResult));
+    r.d().play = Some(false);
+    r.settle();
+    assert_eq!(r.p().name, "Editado");
+    assert!(r.p().take("new").is_some(), "the video that was dropped is gone");
+    // Each is its own step.
+    r.key(Modifiers::COMMAND, Key::Z);
+    assert!(r.p().take("new").is_none());
+    assert_eq!(r.p().name, "Editado");
+    r.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(*r.p(), before);
+}
+
+#[test]
+fn an_export_begins_without_stopping_the_window() {
+    let mut r = rig();
+    r.fake.begin.store(true, Relaxed);
+    r.key(Modifiers::COMMAND, Key::E);
+    let fake = r.fake.clone();
+    let late = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        fake.begin.store(false, Relaxed);
+    });
+    let began = Instant::now();
+    r.export_now();
+    r.h.get_by_label(t(K::Preparing));
+    assert!(began.elapsed() < Duration::from_millis(1400), "it waited");
+    assert!(r.h.state().e.busy().is_some());
+    r.click(t(K::CancelExport));
+    late.join().unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+    r.settle();
+    assert!(r.h.state().e.busy().is_none(), "cancelled before it began");
+    r.h.get_by_label("YouTube 4K");
+}
+
+#[test]
+fn the_text_is_only_laid_out_again_when_words_or_cuts_change() {
+    let mut r = rig();
+    let doc = &mut r.d().doc;
+    let first = doc.track_rev();
+    doc.op(EditOp::Rename { name: "Outro".into() });
+    assert_eq!(doc.track_rev(), first);
+    let take = doc.p().takes[0].id.clone();
+    let words = vec![0];
+    assert!(doc.op(EditOp::CutWords { take, words }));
+    let cut = doc.track_rev();
+    assert!(cut > first);
+    doc.undo();
+    assert!(doc.track_rev() > cut);
+}
+
+#[test]
+fn what_the_engine_says_is_in_the_language_of_the_interface() {
+    for (lang, why) in [
+        (Lang::PtBr, "intervalo fora do vídeo"),
+        (Lang::En, "range outside the video"),
+    ] {
+        let mut r = rig_with(lang, (1440.0, 900.0), 1.0, demo(), Fake::default(), false);
+        r.d().doc.op(EditOp::CutRange {
+            start: 900 * SEC,
+            end: 901 * SEC,
+        });
+        r.settle();
+        r.h.get_by_label_contains(why);
+    }
 }
 
 #[test]
@@ -1039,6 +1180,256 @@ fn what_is_dropped_lands_where_it_belongs() {
     r.h.state_mut().e.import(vec!["/x/planilha.xlsx".into()]);
     r.settle();
     r.h.get_by_label_contains("planilha.xlsx");
+}
+
+// ------------------------------------------------------------------------------ the editor in the program
+
+/// The whole program with a project open in it.
+struct Program {
+    h: Harness<'static, App>,
+    fake: Arc<Fake>,
+    home: tempfile::TempDir,
+    _one: MutexGuard<'static, ()>,
+}
+fn program(fake: Fake) -> Program {
+    let one = speak(Lang::PtBr);
+    let home = tempfile::tempdir().unwrap();
+    let fake = Arc::new(fake);
+    let settings = Settings {
+        lang: Some(Lang::PtBr),
+        onboarded: true,
+        projects: home.path().into(),
+        ..Default::default()
+    };
+    let (engine, dir) = (
+        fake.clone(),
+        ProjectDir {
+            dir: home.path().join("A.takeo"),
+        },
+    );
+    std::fs::create_dir(&dir.dir).unwrap();
+    std::fs::write(dir.dir.join("project.json"), serde_json::to_vec(&demo()).unwrap()).unwrap();
+    let mut h = Harness::builder()
+        .with_size(vec2(1440.0, 900.0))
+        .wgpu()
+        .build_eframe(move |cc| {
+            let system = Arc::new(crate::fake::Fake::default());
+            let mut app = App::with(cc, system, settings).unwrap();
+            let mut e = Editor::open_with(&cc.egui_ctx, &app.shell.gpu, engine, dir, demo(), None);
+            e.dialogs = answers();
+            app.editor = Some(e);
+            app.screen = Screen::Editor;
+            app
+        });
+    h.run_steps(4);
+    Program {
+        h,
+        fake,
+        home,
+        _one: one,
+    }
+}
+impl Program {
+    fn press(&mut self, label: &str) {
+        self.h.get_by_label(label).click();
+        self.h.run_steps(4);
+    }
+    fn shot(&mut self, name: &str) {
+        crate::fake::look(&mut self.h, name);
+    }
+    fn go(&mut self, to: Go) {
+        let ctx = self.h.ctx.clone();
+        self.h.state_mut().go(&ctx, to);
+        self.h.run_steps(4);
+    }
+    fn dir(&self) -> ProjectDir {
+        ProjectDir {
+            dir: self.home.path().join("A.takeo"),
+        }
+    }
+    fn import_slowly(&mut self) {
+        self.fake.copy.store(true, Relaxed);
+        self.h
+            .state_mut()
+            .editor
+            .as_mut()
+            .unwrap()
+            .import(vec!["/x/parte2.mp4".into()]);
+        self.h.run_steps(4);
+    }
+    fn close_window(&mut self) {
+        let root = egui::ViewportId::ROOT;
+        let input = self.h.input_mut();
+        let events = &mut input.viewports.get_mut(&root).unwrap().events;
+        events.push(egui::ViewportEvent::Close);
+        self.h.run_steps(4);
+    }
+    fn takes(&self) -> usize {
+        self.h.state().editor.as_ref().unwrap().desk.p().takes.len()
+    }
+}
+
+#[test]
+fn leaving_a_project_asks_about_what_is_running() {
+    // Back to the projects during an export: it used to vanish without a word.
+    let mut p = program(Fake::default());
+    p.fake.hold.store(true, Relaxed);
+    p.h.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    p.h.run_steps(3);
+    let label = format!("{}  {}", ic::EXPORT, t(K::Export));
+    p.h.get_all_by_label(&label).last().unwrap().click();
+    until(&mut p.h, "exporting", |a| {
+        a.editor.as_ref().unwrap().busy().is_some()
+    });
+    // The dialog changes size and finds its place again.
+    p.h.run_steps(4);
+    p.press(t(K::KeepEditing));
+    p.press(t(K::Projects));
+    assert!(p.h.state().editor.is_some(), "the export was thrown away");
+    p.shot("leaving");
+    p.h.get_by_label(t(K::BusyExport));
+    p.press("Continuar aqui");
+    assert!(p.h.state().editor.as_ref().unwrap().busy().is_some());
+    p.press(t(K::Projects));
+    p.press("Parar e continuar");
+    assert!(p.h.state().editor.is_none());
+    assert_eq!(p.h.state().screen, Screen::Home);
+    drop(p);
+
+    // Another project from the system, and closing, while a video is copied in.
+    let mut p = program(Fake::default());
+    p.import_slowly();
+    let other = p.home.path().join("B.takeo");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("project.json"), r#"{"name":"B"}"#).unwrap();
+    p.h.state().inbox().send(vec![other]).unwrap();
+    p.h.run_steps(4);
+    p.h.get_by_label_contains("parte2.mp4.");
+    p.press("Continuar aqui");
+    p.close_window();
+    p.h.get_by_label("Fechar mesmo assim?");
+    p.press("Continuar aqui");
+    p.fake.copy.store(false, Relaxed);
+    until(&mut p.h, "copied", |a| {
+        a.editor.as_ref().unwrap().busy().is_none()
+    });
+    assert_eq!(p.takes(), demo().takes.len() + 1);
+}
+
+#[test]
+fn a_recording_only_begins_when_nothing_else_changes_the_project() {
+    // What a translation or an import brought meanwhile was replaced with the project as it was at the start.
+    let mut p = program(Fake::default());
+    p.import_slowly();
+    let more = Go::Record(Some(p.dir()));
+    p.go(more);
+    assert!(
+        p.h.state().recorder.is_none(),
+        "the import would be lost at its end"
+    );
+    p.press("Continuar aqui");
+    p.fake.copy.store(false, Relaxed);
+    until(&mut p.h, "copied", |a| {
+        a.editor.as_ref().unwrap().busy().is_none()
+    });
+    let more = Go::Record(Some(p.dir()));
+    p.go(more);
+    assert!(p.h.state().recorder.is_some());
+    assert_eq!(
+        p.fake.saved.lock().last().unwrap().takes.len(),
+        demo().takes.len() + 1
+    );
+}
+
+#[test]
+fn a_project_that_cannot_be_saved_does_not_hold_the_window() {
+    let mut p = program(Fake::default());
+    p.fake.fail_save.store(true, Relaxed);
+    let d = &mut p.h.state_mut().editor.as_mut().unwrap().desk;
+    d.doc.op(EditOp::Rename { name: "Outro".into() });
+    p.close_window();
+    assert!(p.h.state().closing.as_ref().is_some_and(|q| q.unsaved));
+    p.shot("unsaved");
+    p.press("Continuar aqui");
+    assert!(p.h.state().editor.is_some());
+    // The disk has room again: nothing to ask.
+    p.fake.fail_save.store(false, Relaxed);
+    p.press(t(K::Projects));
+    assert!(p.h.state().editor.is_none());
+    drop(p);
+
+    let mut p = program(Fake::default());
+    p.fake.fail_save.store(true, Relaxed);
+    let d = &mut p.h.state_mut().editor.as_mut().unwrap().desk;
+    d.doc.op(EditOp::Rename { name: "Outro".into() });
+    p.close_window();
+    p.press("Sair sem salvar");
+    let root = &p.h.output().viewport_output[&egui::ViewportId::ROOT];
+    assert!(p.h.state().editor.is_none());
+    assert!(!root.commands.contains(&egui::ViewportCommand::CancelClose));
+}
+
+#[test]
+fn the_video_stops_when_another_screen_covers_the_editor() {
+    let mut p = program(Fake::default());
+    let to = [Go::Settings(crate::prefs::Tab::General), Go::Record(None)];
+    for go in to {
+        p.h.state_mut().editor.as_mut().unwrap().desk.play = Some(true);
+        until(&mut p.h, "playing", |a| a.editor.as_ref().unwrap().desk.playing);
+        p.go(go);
+        let end = Instant::now() + Duration::from_secs(5);
+        while p.h.state_mut().editor.as_mut().unwrap().preview.poll().playing {
+            assert!(Instant::now() < end, "it goes on playing where nobody sees it");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // What the player says, not only what was asked.
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!p.h.state_mut().editor.as_mut().unwrap().preview.poll().playing);
+        p.h.state_mut().screen = Screen::Editor;
+    }
+}
+
+#[test]
+fn the_settings_open_where_the_editor_says_something_is_missing() {
+    let mut p = program(Fake::default());
+    p.h.state_mut().editor.as_mut().unwrap().desk.ask = Some(Ask::OpenAiSettings);
+    p.h.run_steps(4);
+    assert_eq!(p.h.state().prefs.tab, crate::prefs::Tab::Ai);
+}
+
+#[test]
+fn only_the_recording_that_was_added_is_edited() {
+    let mut p = program(Fake::default());
+    let first = Project {
+        takes: vec![demo().takes[0].clone()],
+        clips: vec![Clip::take(&demo().takes[0].id, 0, SEC)],
+        ..Default::default()
+    };
+    let mut more = demo();
+    more.takes.push(Take {
+        id: "added".into(),
+        duration: 9 * SEC,
+        ..demo().takes[0].clone()
+    });
+    more.clips.push(Clip::take("added", 0, 9 * SEC));
+    // Two recordings that were interrupted, recovered together: neither has its edit.
+    let mut both = Project::default();
+    for id in ["one", "two"] {
+        both.takes.push(Take {
+            id: id.into(),
+            transcript: None,
+            ..demo().takes[0].clone()
+        });
+        both.clips.push(Clip::take(id, 0, SEC));
+    }
+    for project in [first, more, both] {
+        let (ctx, dir, fake) = (p.h.ctx.clone(), p.dir(), p.fake.clone());
+        let app = p.h.state_mut();
+        let auto = Some(AutoRequest::default());
+        app.editor = Some(Editor::open_with(&ctx, &app.shell.gpu, fake, dir, project, auto));
+        until(&mut p.h, "edited", |a| !a.editor.as_ref().unwrap().auto.running());
+    }
+    assert_eq!(*p.fake.only.lock(), [None, Some("added".into()), None]);
 }
 
 /// The same editor over the real engine and the real compositor, with files on the disk.

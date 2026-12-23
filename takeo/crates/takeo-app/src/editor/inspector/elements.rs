@@ -25,7 +25,7 @@ pub const FONTS: [(FontFamily, &str); 3] = [
 pub fn needs_ai(ui: &mut Ui, d: &mut Desk, why: &str) {
     kit::note(ui, why);
     if kit::wide(ui, t(K::OpenSettings)).clicked() {
-        d.ask = Some(Ask::OpenSettings);
+        d.ask = Some(Ask::OpenAiSettings);
     }
 }
 

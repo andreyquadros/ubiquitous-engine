@@ -1495,3 +1495,45 @@ fn a_name_given_by_the_program_is_not_a_title() {
     auto_edit(&mut p, &a, &AutoEditOptions::default());
     assert!(matches!(&p.clips[0].source, ClipSource::Card { card } if card.title == "Minha aula"));
 }
+
+#[test]
+fn a_recording_that_was_added_does_not_redo_the_others() {
+    let (mut p, mut a) = rich();
+    auto_edit(&mut p, &a, &everything());
+    let closing = p.clips.last().unwrap().clone();
+    assert!(closing.take_id().is_none() && !p.zooms.is_empty());
+    // What the person took away is not brought back by recording more.
+    p.captions.enabled = false;
+    p.zooms.clear();
+    p.camera_spans.clear();
+    p.clips[1].cuts.clear();
+    let before = p.clone();
+
+    let mut take = p.takes[0].clone();
+    a.insert("added".into(), a[&take.id].clone());
+    take.id = "added".into();
+    p.clips.push(Clip::take(&take.id, 0, take.duration));
+    p.takes.push(take);
+    let report = edit_added(&mut p, "added", &a, &everything());
+
+    let n = before.clips.len();
+    assert_eq!(p.clips[..n - 1], before.clips[..n - 1]);
+    assert_eq!(p.clips[n + 1..], [] as [Clip; 0]);
+    assert_eq!(p.clips[n], closing, "the end comes after it");
+    let new = &p.clips[n - 1];
+    assert_eq!((new.take_id(), new.cuts.is_empty()), (Some("added"), false));
+    assert_eq!(report.original, new.range.len());
+    assert!(!p.zooms.is_empty() && !p.camera_spans.is_empty());
+    let anchors = p
+        .zooms
+        .iter()
+        .map(|z| &z.span)
+        .chain(p.camera_spans.iter().map(|c| &c.span));
+    for span in anchors {
+        assert_eq!(span.anchor, crate::model::Anchor::Take { take: "added".into() });
+    }
+    assert_eq!(
+        (p.captions, p.music, p.overlays),
+        (before.captions, before.music, before.overlays)
+    );
+}

@@ -61,7 +61,8 @@ pub enum Side {
 pub struct Toast {
     pub text: String,
     pub bad: bool,
-    pub undo: bool,
+    /// Offers to undo while the document is still at this version: later, it would undo something else.
+    pub undo: Option<u64>,
     pub since: Instant,
 }
 impl Toast {
@@ -97,13 +98,16 @@ pub enum Ask {
     ReplaceImage(Id),
     Record,
     AutoEdit,
-    OpenSettings,
+    OpenAiSettings,
     /// Zooms on the clicks, made again with this strength.
     AutoZoom(f32),
     Translate(String),
     Metadata,
     Motion(String),
+    /// Picks the pen up, or puts it down keeping what was drawn.
     Pen,
+    /// A whiteboard with the pen in the hand.
+    Board,
 }
 
 impl Desk {
@@ -139,7 +143,7 @@ impl Desk {
         self.toast = Some(Toast {
             text: text.into(),
             bad: false,
-            undo,
+            undo: undo.then(|| self.doc.rev()),
             since: Instant::now(),
         });
     }
@@ -147,7 +151,7 @@ impl Desk {
         self.toast = Some(Toast {
             text: text.into(),
             bad: true,
-            undo: false,
+            undo: None,
             since: Instant::now(),
         });
     }

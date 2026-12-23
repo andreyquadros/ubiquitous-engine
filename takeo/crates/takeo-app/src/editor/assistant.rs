@@ -7,6 +7,7 @@ use super::engine::Engine;
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::icon_button;
 use egui::{vec2, Align, Key, Layout, Modifiers, RichText, Role, Ui, WidgetInfo};
@@ -27,9 +28,9 @@ struct Line {
     cancelled: bool,
 }
 struct Asking {
-    rx: Receiver<Result<AssistantReply, String>>,
-    /// The project it is thinking about: the times and positions of its edits only make sense there.
+    /// The version it was asked about: the edits it proposes are in the time of that one.
     about: Arc<Project>,
+    rx: Receiver<Result<AssistantReply, String>>,
     cancel: Arc<AtomicBool>,
 }
 #[derive(Default)]
@@ -46,7 +47,10 @@ impl Drop for Assistant {
 }
 
 impl Assistant {
-    fn cancel(&mut self) {
+    pub fn busy(&self) -> bool {
+        self.asking.is_some()
+    }
+    pub fn cancel(&mut self) {
         if let Some(a) = self.asking.take() {
             a.cancel.store(true, Relaxed);
             // While it thinks, the last line is the question.
@@ -92,15 +96,14 @@ impl Assistant {
             cancel.clone(),
             ctx.clone(),
         );
+        let about = p.clone();
         std::thread::spawn(move || {
-            let r = engine
-                .chat(cfg, &p, &history, at, &stop)
-                .map_err(|e| format!("{e:#}"));
+            let r = engine.chat(cfg, &p, &history, at, &stop).map_err(|e| said(&e));
             // Nobody listens when it was cancelled.
             let _ = tx.send(r);
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         });
-        self.asking = Some(Asking { rx, about, cancel });
+        self.asking = Some(Asking { about, rx, cancel });
     }
 
     pub fn poll(&mut self, d: &mut Desk) {
@@ -110,7 +113,7 @@ impl Assistant {
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
             Err(_) => Err(t(K::AskStopped).into()),
         };
-        let changed = *a.about != **d.doc.p();
+        let changed = !Arc::ptr_eq(&a.about, d.doc.p()) && a.about != *d.doc.p();
         self.asking = None;
         self.to_end = true;
         let mut line = Line {
@@ -125,11 +128,16 @@ impl Assistant {
         };
         match r {
             Ok(reply) if changed && !reply.ops.is_empty() => {
-                line.msg.text = t(K::ReplyTooLate).into();
+                line.msg.text = t(K::VideoChanged).into();
                 line.failed = true;
             }
             Ok(reply) => {
-                line.msg.text = reply.text;
+                // The only part of the answer that is ours: the note that it was cut off.
+                let (own, note) = match reply.text.rfind("\n\n(") {
+                    Some(i) => reply.text.split_at(i),
+                    None => (reply.text.as_str(), ""),
+                };
+                line.msg.text = format!("{own}{}", said(note));
                 if !reply.ops.is_empty() {
                     if d.doc.edit(&reply.ops, None) {
                         line.did = reply.ops.iter().map(describe).collect();
@@ -314,7 +322,7 @@ fn invitation(ui: &mut Ui, d: &mut Desk) {
     );
     ui.vertical_centered(|ui| {
         if kit::strong(ui, t(K::OpenSettings)).clicked() {
-            d.ask = Some(Ask::OpenSettings);
+            d.ask = Some(Ask::OpenAiSettings);
         }
         ui.add_space(12.0);
         ui.set_max_width(ui.available_width().min(260.0));

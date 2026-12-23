@@ -10,6 +10,7 @@ use crate::platform::Platform;
 use crate::prefs::{self, Prefs};
 use crate::recorder::hotkeys::{Action, Hotkeys};
 use crate::recorder::{worker, Outcome, Recorder};
+use crate::said::said;
 use crate::settings::{Settings, Shortcuts};
 use crate::theme::{display, Tokens};
 use crate::voice::Voice;
@@ -40,6 +41,12 @@ crate::messages! {
     CannotStart: "O Takeo não conseguiu usar a placa de vídeo. Atualize o driver de vídeo e tente de novo.\n\n{why}", "Takeo could not use the graphics card. Update the graphics driver and try again.\n\n{why}";
     Dismiss: "Dispensar", "Dismiss";
     CloseTitle: "Fechar mesmo assim?", "Close anyway?";
+    StopTitle: "Parar o que está em andamento?", "Stop what is running?";
+    StopLeave: "Parar e continuar", "Stop and go on";
+    UnsavedTitle: "Sair sem salvar?", "Leave without saving?";
+    UnsavedLeave: "Sair sem salvar", "Leave without saving";
+    UnsavedLoses: "Se você sair agora, as últimas mudanças se perdem.", "If you leave now, the last changes are lost.";
+    StopLoses: "Se você sair agora, isso para e o resultado se perde.", "If you leave now it stops, and its result is lost.";
     CloseStay: "Continuar aqui", "Stay here";
     CloseLeave: "Fechar", "Close";
 }
@@ -90,6 +97,7 @@ impl Shell {
             lang: s.speech.lang.clone(),
             ai: self.ai().map(|c| (c, Default::default())),
             models_dir: Settings::models_dir(),
+            only: None,
         }
     }
 }
@@ -102,13 +110,7 @@ pub enum Go {
     /// Opens a project folder or a video file.
     Open(PathBuf),
     /// The settings; closing them comes back to where the person was.
-    Settings,
-    /// A take has just been recorded: open it and, with `auto`, edit it by itself.
-    Edit {
-        dir: ProjectDir,
-        project: Box<Project>,
-        auto: bool,
-    },
+    Settings(prefs::Tab),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,6 +146,22 @@ enum Choosing {
     Logo,
 }
 
+/// What a person asked for that takes the open project away.
+#[derive(Clone)]
+pub(crate) enum Next {
+    Close,
+    Home,
+    Open(Vec<PathBuf>),
+    Record(Option<ProjectDir>),
+}
+/// Asked before doing it, because something would be lost.
+pub(crate) struct Question {
+    pub(crate) what: String,
+    /// It is not about something running: the project could not be saved.
+    pub(crate) unsaved: bool,
+    pub(crate) then: Next,
+}
+
 pub struct App {
     pub shell: Shell,
     pub editor: Option<Editor>,
@@ -170,8 +188,7 @@ pub struct App {
     /// The settings as they are in the file, and since when they are different.
     kept: Settings,
     changed: Option<Instant>,
-    /// Asked to close with something running: what.
-    pub(crate) closing: Option<String>,
+    pub(crate) closing: Option<Question>,
     leaving: bool,
 }
 
@@ -262,47 +279,89 @@ impl App {
     pub fn go(&mut self, ctx: &egui::Context, go: Go) {
         match go {
             Go::Home => {
-                if self.save_editor() {
+                if self.may_leave(Next::Home) {
                     self.editor = None;
                     self.screen = Screen::Home;
                     self.refresh();
                 }
             }
-            Go::Settings => {
+            Go::Settings(tab) => {
+                self.pause();
                 self.before = self.screen;
                 self.prefs = Prefs::default();
+                self.prefs.tab = tab;
                 self.screen = Screen::Settings;
             }
             Go::Record(dir) => {
-                // The recording reads the project from the disk to add the take to it.
-                if self.recorder.is_none() && self.save_editor() {
-                    let project = dir.map(|d| {
-                        let name = file_name(&d.dir);
-                        (d, name)
-                    });
-                    self.recorder = Some(Recorder::open(
-                        ctx,
-                        self.platform.clone(),
-                        &self.shell.settings,
-                        project,
-                    ));
-                    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
+                if self.recorder.is_some() {
+                    return;
                 }
+                // The recording reads the project from the disk to add the take to it, so nothing may change it
+                // until the end.
+                if !self.may_leave(Next::Record(dir.clone())) {
+                    // The shortcut also comes from other programs.
+                    return ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+                }
+                if let Some(e) = &mut self.editor {
+                    e.stop();
+                }
+                self.pause();
+                let project = dir.map(|d| {
+                    let name = file_name(&d.dir);
+                    (d, name)
+                });
+                self.recorder = Some(Recorder::open(
+                    ctx,
+                    self.platform.clone(),
+                    &self.shell.settings,
+                    project,
+                ));
+                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
             }
             Go::Open(path) => self.open(ctx, vec![path]),
-            Go::Edit { dir, project, auto } => self.edit(ctx, dir, *project, auto),
         }
     }
-    /// False when it could not be saved: the project stays open.
-    fn save_editor(&mut self) -> bool {
-        let r = self.editor.as_mut().map_or(Ok(()), Editor::save);
-        match r {
-            Ok(()) => true,
-            Err(e) => {
-                self.say(Tone::Bad, tf(K::SaveFailed, &[("why", &format!("{e:#}"))]));
-                false
-            }
+    /// Nobody sees the editor from here on: its sound would go on, and into the recording.
+    fn pause(&mut self) {
+        if let Some(e) = &mut self.editor {
+            e.pause();
         }
+    }
+    /// Saves the project before it is left. False when that has to wait for an answer: it stays open.
+    fn may_leave(&mut self, then: Next) -> bool {
+        let busy = self.editor.as_ref().and_then(Editor::busy);
+        let unsaved = busy.is_none();
+        self.closing = busy
+            .or_else(|| self.save_editor())
+            .map(|what| Question { what, unsaved, then });
+        self.closing.is_none()
+    }
+    /// The person accepted what would be lost.
+    fn leave(&mut self, ctx: &egui::Context, q: Question) {
+        if q.unsaved {
+            self.editor = None;
+            if self.screen == Screen::Editor {
+                self.screen = Screen::Home;
+            }
+        } else if let Some(e) = &mut self.editor {
+            e.stop();
+        }
+        match q.then {
+            Next::Close => {
+                if self.may_leave(Next::Close) {
+                    self.leaving = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+            Next::Home => self.go(ctx, Go::Home),
+            Next::Open(files) => self.open(ctx, files),
+            Next::Record(dir) => self.go(ctx, Go::Record(dir)),
+        }
+    }
+    /// Why it could not be saved.
+    fn save_editor(&mut self) -> Option<String> {
+        let e = self.editor.as_mut()?.save().err()?;
+        Some(tf(K::SaveFailed, &[("why", &said(&e))]))
     }
     fn edit(&mut self, ctx: &egui::Context, dir: ProjectDir, project: Project, auto: bool) {
         let path = dir.dir.clone();
@@ -317,7 +376,7 @@ impl App {
             }
             Err(e) => {
                 self.screen = Screen::Home;
-                self.failed(&path, &format!("{e:#}"));
+                self.failed(&path, &said(&e));
                 self.shell.settings.remember(path);
             }
         }
@@ -327,12 +386,15 @@ impl App {
         if let Some(e) = self.editor.as_mut().filter(|e| e.dir() == dir.dir) {
             e.recorded(ctx, &self.shell, &project);
             self.screen = Screen::Editor;
-            self.save_editor();
-        } else if self.save_editor() {
-            self.edit(ctx, dir, project, true);
-        } else {
+            if let Some(why) = self.save_editor() {
+                self.say(Tone::Bad, why);
+            }
+        } else if let Some(why) = self.save_editor() {
             // The open one could not be saved: it stays, and the new one waits in the list.
             self.shell.settings.remember(dir.dir);
+            self.say(Tone::Bad, why);
+        } else {
+            self.edit(ctx, dir, project, true);
         }
     }
     fn failed(&mut self, path: &Path, why: &str) {
@@ -359,7 +421,7 @@ impl App {
 
     /// Projects open; videos become a new project.
     fn open(&mut self, ctx: &egui::Context, files: Vec<PathBuf>) {
-        if self.work.is_some() || self.recorder.is_some() || !self.save_editor() {
+        if self.work.is_some() || self.recorder.is_some() || !self.may_leave(Next::Open(files.clone())) {
             return;
         }
         let is_video = |p: &PathBuf| {
@@ -437,7 +499,7 @@ impl App {
         let (tx, rx) = channel();
         let (p, ctx) = (self.platform.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let r = f(&*p).map_err(|e| tf(K::OpenFailed, &[("name", &name), ("why", &format!("{e:#}"))]));
+            let r = f(&*p).map_err(|e| tf(K::OpenFailed, &[("name", &name), ("why", &said(&e))]));
             let _ = tx.send(r);
             ctx.request_repaint();
         });
@@ -447,7 +509,7 @@ impl App {
     fn act(&mut self, ctx: &egui::Context, frame: &eframe::Frame, act: Act) {
         match act {
             Act::Record => self.go(ctx, Go::Record(None)),
-            Act::Settings => self.go(ctx, Go::Settings),
+            Act::Settings => self.go(ctx, Go::Settings(prefs::Tab::General)),
             Act::Open(p) => self.open(ctx, vec![p]),
             Act::Pick => self.pick(Choosing::Open, frame, ctx),
             Act::Forget(p) => self.shell.settings.recent.retain(|r| *r != p),
@@ -634,7 +696,7 @@ impl App {
         self.kept = self.shell.settings.clone();
         self.changed = None;
         if let Err(e) = self.platform.save_settings(&self.kept) {
-            self.say(Tone::Bad, tf(K::SettingsFailed, &[("why", &format!("{e:#}"))]));
+            self.say(Tone::Bad, tf(K::SettingsFailed, &[("why", &said(&e))]));
         }
     }
     /// Nothing is lost by closing: a recording is finished first, an export asks, a project is saved.
@@ -647,8 +709,7 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             return;
         }
-        self.closing = self.editor.as_ref().and_then(Editor::busy);
-        if self.closing.is_some() || !self.save_editor() {
+        if !self.may_leave(Next::Close) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
     }
@@ -680,30 +741,34 @@ impl App {
                     });
                 });
         }
-        if let Some(what) = self.closing.clone() {
-            let mut stay = false;
+        if let Some(q) = self.closing.take() {
+            let (mut stay, mut leave) = (false, false);
+            let closes = matches!(q.then, Next::Close);
+            let (title, loses, yes) = if q.unsaved {
+                (K::UnsavedTitle, K::UnsavedLoses, K::UnsavedLeave)
+            } else if closes {
+                (K::CloseTitle, K::StopLoses, K::CloseLeave)
+            } else {
+                (K::StopTitle, K::StopLoses, K::StopLeave)
+            };
             let m = egui::Modal::new(egui::Id::unique("closing"))
                 .frame(dialog())
                 .show(ctx, |ui| {
                     ui.set_width(360.0);
-                    ui.label(
-                        RichText::new(t(K::CloseTitle))
-                            .font(display(18.0))
-                            .color(Tokens::TEXT),
-                    );
+                    ui.label(RichText::new(t(title)).font(display(18.0)).color(Tokens::TEXT));
                     ui.add_space(2.0);
-                    ui.label(RichText::new(what).size(13.5).color(Tokens::TEXT2));
+                    ui.label(RichText::new(&q.what).size(13.5).color(Tokens::TEXT2));
+                    ui.label(RichText::new(t(loses)).size(13.5).color(Tokens::TEXT2));
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
                         stay = button(ui, Kind::Secondary, "", t(K::CloseStay)).clicked();
-                        if button(ui, Kind::Danger, "", t(K::CloseLeave)).clicked() && self.save_editor() {
-                            self.leaving = true;
-                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                        }
+                        leave = button(ui, Kind::Danger, "", t(yes)).clicked();
                     });
                 });
-            if stay || m.should_close() || self.leaving {
-                self.closing = None;
+            if leave {
+                self.leave(ctx, q);
+            } else if !stay && !m.should_close() {
+                self.closing = Some(q);
             }
         }
         self.show_notice(ctx);
@@ -846,7 +911,10 @@ impl eframe::App for App {
     }
     fn on_exit(&mut self) {
         // Finishes and keeps a recording that was still running. It may join the project that is open.
-        self.save_editor();
+        // There is no window left to say it in.
+        if let Some(why) = self.save_editor() {
+            tracing::error!("{why}");
+        }
         self.recorder = None;
         if self.shell.settings != self.kept {
             self.write_settings();

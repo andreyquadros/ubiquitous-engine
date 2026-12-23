@@ -28,6 +28,8 @@ crate::messages! {
     UnknownFile: "Este tipo de arquivo não pode ser usado: {name}", "This kind of file cannot be used: {name}";
     BusyExport: "Um vídeo está sendo exportado.", "A video is being exported.";
     BusyAuto: "A edição automática ainda não terminou.", "The automatic edit has not finished yet.";
+    BusyAssistant: "O assistente ainda está pensando.", "The assistant is still thinking.";
+    BusyWork: "Ainda em andamento: {what}.", "Still running: {what}.";
 
     // --- preview
     Preview: "Prévia do vídeo", "Video preview";
@@ -444,8 +446,8 @@ crate::messages! {
     AskFailed: "Não deu certo", "That did not work";
     AskCancelled: "Cancelado", "Cancelled";
     AskStopped: "A resposta foi interrompida. Tente de novo.", "The answer was interrupted. Try again.";
-    ReplyTooLate: "O vídeo mudou enquanto eu pensava, então não mexi em nada. Peça de novo.", "The video changed while I was thinking, so I left it alone. Ask again.";
-    ReplyNotApplied: "As mudanças não puderam ser aplicadas: {why}", "The changes could not be applied: {why}";
+    VideoChanged: "O vídeo mudou enquanto eu pensava, então não mexi em nada. Peça de novo.", "The video changed while I was thinking, so I changed nothing. Ask again.";
+    ReplyNotApplied: "As mudanças não couberam no vídeo: {why}", "The changes did not fit the video: {why}";
     AndMore: "e mais {n}", "and {n} more";
     AssistantOff: "Edite conversando", "Edit by talking";
     AssistantOffHint: "Peça “corte as pausas” ou “dê um título a cada parte” e o assistente faz. Para usar, ligue a inteligência artificial com a sua chave.", "Ask “cut the pauses” or “title each part” and the assistant does it. To use it, turn on artificial intelligence with your own key.";

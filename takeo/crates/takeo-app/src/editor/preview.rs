@@ -5,6 +5,7 @@
 //! complete when the interface samples it: no fence and no copy to memory.
 
 use super::engine::{Engine, Playback};
+use crate::said::said;
 use egui::TextureId;
 use egui_wgpu::RenderState;
 use parking_lot::{Condvar, Mutex};
@@ -107,7 +108,7 @@ impl Preview {
             .name("preview".into())
             .spawn(move || run(&s, &ctx, engine, gpu, dir, p));
         if let Err(e) = spawned {
-            shared.out.lock().error = Some(e.to_string());
+            shared.out.lock().error = Some(said(&e));
         }
         Self {
             shared,
@@ -232,7 +233,7 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
         Ok(p) => p,
         Err(e) => {
             tracing::error!("preview: {e:#}");
-            s.out.lock().error = Some(format!("{e:#}"));
+            s.out.lock().error = Some(said(&e));
             repaint();
             return;
         }
@@ -307,7 +308,7 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
             Err(e) => {
                 tracing::error!("preview: {e:#}");
                 let mut o = s.out.lock();
-                o.error = Some(format!("{e:#}"));
+                o.error = Some(said(&e));
                 o.position = position;
                 o.playing = playing;
             }

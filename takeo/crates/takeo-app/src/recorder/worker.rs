@@ -2,6 +2,7 @@
 
 use super::{clean::clean, Phase, Shared};
 use crate::platform::Platform;
+use crate::said::said;
 use crate::settings::Settings;
 use crate::widgets::Tone;
 use crossbeam_channel::{Receiver, RecvTimeoutError};
@@ -177,7 +178,7 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
             // `{:#}` shows the reason too, not only the step that failed.
             sh.platform
                 .add_take(&dir, project, take, &req.settings)
-                .map_err(|e| format!("{e:#}"))
+                .map_err(|e| said(&e))
         })
         .map(|p| Event::Finished {
             dir: dir.clone(),
@@ -203,7 +204,7 @@ struct Started {
     rec: Box<dyn Recording>,
 }
 fn begin(sh: &Shared, req: &Request) -> Result<Started, CaptureError> {
-    let be = |e: anyhow::Error| CaptureError::Backend(format!("{e:#}"));
+    let be = |e: anyhow::Error| CaptureError::Backend(said(&e));
     let (dir, project) = match &req.project {
         Some(d) => {
             let o = sh.platform.open_project(&d.dir).map_err(be)?;

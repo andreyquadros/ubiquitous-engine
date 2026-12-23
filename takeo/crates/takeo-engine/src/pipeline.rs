@@ -33,6 +33,9 @@ pub struct AutoRequest {
     /// `None` skips the AI director; the video still comes out edited.
     pub ai: Option<(AiConfig, DirectorOptions)>,
     pub models_dir: PathBuf,
+    /// Take that was added to a project that already has its edit: only it is edited, without the director, and the
+    /// rest stays as it is.
+    pub only: Option<Id>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
@@ -66,6 +69,7 @@ pub fn auto_edit(
     let mut warnings: Vec<String> = vec![];
     let used: Vec<usize> = (0..p.takes.len())
         .filter(|i| p.clips.iter().any(|c| c.take_id() == Some(&p.takes[*i].id)))
+        .filter(|i| req.only.as_ref().is_none_or(|t| *t == p.takes[*i].id))
         .collect();
     if used.is_empty() {
         anyhow::bail!("o projeto não tem nenhuma gravação para editar");
@@ -159,13 +163,16 @@ pub fn auto_edit(
 
     stop()?;
     progress(Stage::Editing, 0.0);
-    let mut report = autoedit::auto_edit(&mut p, &analyses, &req.options);
+    let mut report = match &req.only {
+        Some(take) => autoedit::edit_added(&mut p, take, &analyses, &req.options),
+        None => autoedit::auto_edit(&mut p, &analyses, &req.options),
+    };
     warnings.append(&mut report.warnings.clone());
     ops::repair(&mut p);
     progress(Stage::Editing, 1.0);
 
     let mut summary = String::new();
-    if let Some((config, options)) = &req.ai {
+    if let Some((config, options)) = req.ai.as_ref().filter(|_| req.only.is_none()) {
         stop()?;
         progress(Stage::Directing, 0.0);
         let ai = Ai::new(config.clone());

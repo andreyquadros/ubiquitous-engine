@@ -314,6 +314,7 @@ fn request(e: &Edit) -> Result<AutoRequest> {
             (c, o)
         }),
         models_dir,
+        only: None,
     })
 }
 

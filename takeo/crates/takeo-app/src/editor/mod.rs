@@ -24,6 +24,7 @@ mod work;
 
 use crate::app::{Go, Shell};
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::icon_button;
 use desk::{Ask, Desk, Sel, Side, Tab, Toast};
@@ -132,9 +133,31 @@ impl Editor {
             side_free: true,
         };
         if let Some(r) = auto {
-            e.auto.start(ctx, &mut e.desk, &e.engine, r);
+            e.edit_added(ctx, r);
         }
         e
+    }
+    /// The automatic edit of a recording that has just arrived. The rest of the video may already have its edit, which
+    /// nobody asked to redo.
+    fn edit_added(&mut self, ctx: &egui::Context, mut r: AutoRequest) {
+        let p = self.desk.doc.p();
+        // Nothing was ever done to a project of which everything has just been recovered.
+        let raw = |c: &Clip| {
+            *c == Clip {
+                id: c.id.clone(),
+                ..Clip::take(c.take_id().unwrap_or_default(), c.range.start, c.range.end)
+            }
+        };
+        let raw = p.clips.iter().all(raw) && p.takes.iter().all(|t| t.transcript.is_none());
+        r.only = p
+            .takes
+            .last()
+            .filter(|_| p.clips.len() > 1 && !raw)
+            .map(|t| t.id.clone());
+        if r.only.is_some() {
+            r.ai = None;
+        }
+        self.auto.start(ctx, &mut self.desk, &self.engine, r);
     }
 
     pub fn dir(&self) -> &std::path::Path {
@@ -149,7 +172,7 @@ impl Editor {
         self.desk.doc.replace(p);
     }
     /// A recording joined the project on the disk: its takes come to the document that is open, which may be ahead
-    /// of the file, and the automatic edit starts again with them.
+    /// of the file, and they are edited by themselves.
     pub fn recorded(&mut self, ctx: &egui::Context, shell: &Shell, saved: &Project) {
         let mut p = Project::clone(self.desk.p());
         let new: Vec<&Take> = saved
@@ -162,8 +185,7 @@ impl Editor {
         p.clips.extend(saved.clips.iter().filter(of_new).cloned());
         p.takes.extend(new.into_iter().cloned());
         self.desk.doc.replace(p);
-        self.auto
-            .start(ctx, &mut self.desk, &self.engine, shell.auto_request());
+        self.edit_added(ctx, shell.auto_request());
         self.sync();
     }
 
@@ -172,9 +194,12 @@ impl Editor {
         let d = &mut self.desk;
         d.doc.autosave(ctx);
         self.auto.poll(d);
-        self.assistant.poll(d);
         self.exporter.poll(ctx, d, &self.engine);
-        self.work.poll(d);
+        // What arrives during the automatic edit goes on top of its result, or it would be replaced with it.
+        if !self.auto.holds() {
+            self.assistant.poll(d);
+            self.work.poll(d);
+        }
         if let Some((what, rx)) = &self.picking {
             match rx.try_recv() {
                 Ok(file) => {
@@ -210,7 +235,7 @@ impl Editor {
         self.desk.playing = now.playing;
         for w in self.preview.warnings() {
             if !self.warned.contains(&w) {
-                self.desk.complain(w.clone());
+                self.desk.complain(said(&w));
                 self.warned.push(w);
             }
         }
@@ -487,7 +512,7 @@ impl Editor {
                 if ui.add(b).on_hover_text(e).clicked() {
                     // Tries again now, and the toast says why if it fails.
                     if let Err(e) = self.desk.doc.save() {
-                        self.desk.complain(e.to_string());
+                        self.desk.complain(said(&e));
                     }
                 }
             }
@@ -504,7 +529,8 @@ impl Editor {
             return;
         }
         ui.ctx().request_repaint_after(left);
-        let (text, bad, undo) = (k.text.clone(), k.bad, k.undo);
+        let undo = k.undo == Some(self.desk.doc.rev());
+        let (text, bad) = (k.text.clone(), k.bad);
         let bottom = ui.ctx().content_rect().bottom();
         let y = (bottom * 0.62).max(bottom - 400.0);
         let (mut close, mut back) = (false, false);
@@ -612,20 +638,22 @@ impl Editor {
             Ask::PickMusic => self.pick(ctx, frame, ask, K::Sounds, files::SOUNDS),
             Ask::PickVideo => self.pick(ctx, frame, ask, K::Videos, files::VIDEOS),
             Ask::Record => *go = Some(Go::Record(Some(d.doc.dir.clone()))),
-            Ask::OpenSettings => *go = Some(Go::Settings),
+            Ask::OpenAiSettings => *go = Some(Go::Settings(crate::prefs::Tab::Ai)),
             Ask::AutoEdit => self.auto.ask(),
             Ask::AutoZoom(scale) => self.work.zooms(ctx, d, &self.engine, scale),
-            Ask::Pen => {
-                self.stage.pen = match self.stage.pen {
-                    Some(_) => None,
-                    None => {
-                        d.play = Some(false);
-                        d.sel = Sel::None;
-                        d.range = None;
-                        Some(pen::Pen::new(d))
-                    }
-                };
-                d.drawing = self.stage.pen.is_some();
+            Ask::Pen => match self.stage.pen.take() {
+                Some(pen) => {
+                    pen.commit(d);
+                    d.drawing = false;
+                }
+                None => self.stage.take_pen(d),
+            },
+            Ask::Board => {
+                add::Thing::Board.add(d);
+                // Whoever opens a board wants to write on it. What was already drawn goes on the board.
+                if self.stage.pen.as_ref().is_none_or(|p| p.strokes.is_empty()) {
+                    self.stage.take_pen(d);
+                }
             }
             Ask::Translate(_) | Ask::Metadata | Ask::Motion(_) => match ai {
                 Some(cfg) => self.work.ask(ctx, d, &self.engine, cfg, ask),
@@ -656,7 +684,7 @@ impl Editor {
         if hit(cmd, Key::S) {
             match d.doc.save() {
                 Ok(()) => d.say(t(K::Saved), false),
-                Err(e) => d.complain(e.to_string()),
+                Err(e) => d.complain(said(&e)),
             }
         }
         if typing || d.drawing {
@@ -765,7 +793,7 @@ impl Editor {
     pub fn save(&mut self) -> anyhow::Result<()> {
         self.desk.doc.save()
     }
-    /// Something that would be lost by closing now (an export running), ready to show.
+    /// What would be lost by leaving now, ready to show.
     pub fn busy(&self) -> Option<String> {
         if self.exporter.progress().is_some() {
             return Some(t(K::BusyExport).into());
@@ -773,6 +801,23 @@ impl Editor {
         if self.auto.running() {
             return Some(t(K::BusyAuto).into());
         }
-        None
+        if let Some(what) = self.work.busy() {
+            return Some(tf(K::BusyWork, &[("what", &what)]));
+        }
+        self.assistant.busy().then(|| t(K::BusyAssistant).into())
+    }
+    pub fn pause(&mut self) {
+        self.desk.play = None;
+        self.preview.set_playing(false);
+    }
+    /// Gives up everything that is running: nothing changes the project after this, except the person.
+    pub fn stop(&mut self) {
+        self.exporter.stop();
+        if self.auto.running() {
+            self.auto = Default::default();
+        }
+        self.work = Default::default();
+        self.assistant.cancel();
+        self.picking = None;
     }
 }

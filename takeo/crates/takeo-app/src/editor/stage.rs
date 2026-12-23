@@ -101,6 +101,14 @@ impl Stage {
         ui.advance_cursor_after_rect(area);
     }
 
+    pub fn take_pen(&mut self, d: &mut Desk) {
+        d.play = Some(false);
+        d.sel = Sel::None;
+        d.range = None;
+        self.pen = Some(Pen::new(d));
+        d.drawing = true;
+    }
+
     fn nothing(&self, ui: &mut Ui, d: &mut Desk, r: Rect, round: CornerRadius) {
         ui.painter().rect_filled(r, round, Tokens::BG1);
         let mut c = ui.new_child(
@@ -174,8 +182,8 @@ impl Stage {
         }
         let Some(frame) = &now.frame else { return };
         let take = d.doc.map().at(d.playhead).and_then(|s| s.take.clone());
-        let take = take.and_then(|t| d.p().take(&t).cloned());
-        let places = Places::of(frame, take.as_ref());
+        let p = d.p().clone();
+        let places = Places::of(frame, take.and_then(|t| p.take(&t)));
         let view = View {
             rect: r,
             k: r.width() / (frame.width.max(1) as f32),

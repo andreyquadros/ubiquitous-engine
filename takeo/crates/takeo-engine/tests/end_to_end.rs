@@ -310,6 +310,20 @@ fn automatic_edit_goes_on_without_what_fails() {
 
     let e = auto_edit(&dir, &p, &req, &mut |_, _| {}, &AtomicBool::new(true)).unwrap_err();
     assert_eq!(e.downcast_ref(), Some(&Error::Cancelled));
+
+    // One more recording: only it is edited, and nobody is asked for opinions about the rest.
+    let mut take = p.takes[0].clone();
+    take.id = "added".into();
+    p.clips.push(Clip::take(&take.id, 0, take.duration));
+    p.takes.push(take);
+    let only = AutoRequest {
+        only: Some("added".into()),
+        ..req
+    };
+    let done = auto_edit(&dir, &p, &only, &mut |_, _| {}, &AtomicBool::new(false)).unwrap();
+    assert_eq!(done.project.clips[0], p.clips[0]);
+    assert!(!done.project.clips[1].cuts.is_empty());
+    assert_eq!(done.warnings.len(), 1, "{:?}", done.warnings);
 }
 
 #[test]

@@ -153,9 +153,7 @@ impl Thing {
 }
 
 pub fn board(d: &mut Desk) {
-    Thing::Board.add(d);
-    // Whoever opens a board wants to write on it.
-    d.ask = Some(Ask::Pen);
+    d.ask = Some(Ask::Board);
 }
 
 pub fn menu(ui: &mut Ui, d: &mut Desk) {

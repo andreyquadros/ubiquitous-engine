@@ -167,6 +167,50 @@ pub fn auto_edit(
     report
 }
 
+/// Edits only a recording that was added at the end: everything else stays exactly as the person left it.
+pub fn edit_added(
+    project: &mut Project,
+    take: &str,
+    analyses: &HashMap<String, TakeAnalysis>,
+    opts: &AutoEditOptions,
+) -> AutoEditReport {
+    let mine = |c: &Clip| c.take_id().is_some_and(|t| t == take);
+    let mut part = Project {
+        takes: project.takes.iter().filter(|t| t.id == take).cloned().collect(),
+        clips: project.clips.iter().filter(|c| mine(c)).cloned().collect(),
+        camera_spans: vec![],
+        full_spans: vec![],
+        zooms: vec![],
+        overlays: vec![],
+        music: vec![],
+        chapters: vec![],
+        ..project.clone()
+    };
+    let opts = AutoEditOptions {
+        opening_card: false,
+        closing_card: false,
+        music: false,
+        ..opts.clone()
+    };
+    let report = auto_edit(&mut part, analyses, &opts);
+    for new in part.clips {
+        if let Some(old) = project.clips.iter_mut().find(|c| c.id == new.id) {
+            *old = new;
+        }
+    }
+    project.camera_spans.append(&mut part.camera_spans);
+    project.full_spans.append(&mut part.full_spans);
+    project.zooms.append(&mut part.zooms);
+    project.overlays.append(&mut part.overlays);
+    // The end is after the new recording now.
+    let before = project.clips.iter().rposition(|c| !mine(c));
+    if let Some(i) = before.filter(|i| project.clips[*i].id == card_id(CLOSING, &project.clips[*i])) {
+        let closing = project.clips.remove(i);
+        project.clips.push(closing);
+    }
+    report
+}
+
 fn warn(report: &mut AutoEditReport, w: &str) {
     if !report.warnings.iter().any(|x| x == w) {
         report.warnings.push(w.to_string());

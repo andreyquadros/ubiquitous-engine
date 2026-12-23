@@ -1,6 +1,7 @@
 //! Downloads of the voice models, shared by the first steps and the settings.
 
 use crate::platform::Platform;
+use crate::said::said;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -130,7 +131,7 @@ impl Voice {
             match d.end.try_recv() {
                 Ok(Ok(())) => ended.push((*id, Model::Installed)),
                 Ok(Err(SpeechError::Cancelled)) => ended.push((*id, Model::Absent)),
-                Ok(Err(e)) => ended.push((*id, Model::Failed(e.to_string()))),
+                Ok(Err(e)) => ended.push((*id, Model::Failed(said(&e)))),
                 Err(TryRecvError::Disconnected) => ended.push((*id, Model::Failed(String::new()))),
                 Err(TryRecvError::Empty) => {}
             }
