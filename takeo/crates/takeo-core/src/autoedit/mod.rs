@@ -14,12 +14,14 @@ pub use speech::levels_from_pcm;
 
 use crate::model::*;
 use crate::runs::{runs, Run};
+use crate::scene::SceneContext;
 use crate::telemetry::Telemetry;
 use crate::time::{merge_ranges, TimeRange, Us, MS, SEC};
-use crate::timeline::TimelineMap;
+use crate::timeline::{keep_music, TimelineMap};
 use serde::{Deserialize, Serialize};
 use speech::{covered, overlaps_any, subtract, TakePlan};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -83,6 +85,8 @@ impl LevelTrack {
 pub struct TakeAnalysis {
     pub telemetry: Option<Telemetry>,
     pub levels: Option<LevelTrack>,
+    /// Level of what the computer was playing (`Take::system`), `offset` not applied either.
+    pub system: Option<LevelTrack>,
 }
 
 /// What was done, to show to the person ("3 min 12 s removidos").
@@ -117,6 +121,7 @@ pub fn auto_edit(
     opts: &AutoEditOptions,
 ) -> AutoEditReport {
     let mut report = AutoEditReport::default();
+    let before = TimelineMap::new(project).duration;
     let nothing = TakeAnalysis::default();
     let plans: HashMap<Id, TakePlan> = project
         .takes
@@ -141,15 +146,18 @@ pub fn auto_edit(
     put_cards(project, opts);
 
     let map = TimelineMap::new(project);
+    keep_music(&mut project.music, before, map.duration);
     let runs = runs(project, &map);
-    let layouts = camera_layouts(project, &map, &runs, &plans, opts);
+    let mut layouts = camera_layouts(project, &map, &runs, &plans, opts);
     let zooms = zoom::plan(project, &map, &runs, &plans, &layouts, opts);
+    let full = full_spans(project, analyses, opts);
+    let aside = steps_aside(project, &map, &runs, &plans, (&layouts, &zooms, &full), opts);
+    layouts.extend(aside);
     let music = music_bed(project, &map, opts);
     report.edited = runs.iter().map(|r| r.out.len()).sum();
     report.zooms = zooms.len();
 
     replace_auto(&mut project.camera_spans, layouts, |s| (&mut s.id, s.origin));
-    let full = full_spans(project, analyses, opts);
     replace_auto(&mut project.full_spans, full, |s| (&mut s.id, s.origin));
     let drawn = drawings(project, analyses);
     replace_auto(&mut project.overlays, drawn, |o| (&mut o.id, o.origin));
@@ -377,8 +385,9 @@ fn put_cards(p: &mut Project, o: &AutoEditOptions) {
 }
 /// Only what the person (or the AI director) wrote. A project nobody named has no title to show.
 fn title_of(p: &Project) -> Option<String> {
-    [&p.meta.title, &p.name]
-        .into_iter()
+    let named = Some(&p.name).filter(|n| **n != p.auto_name);
+    std::iter::once(&p.meta.title)
+        .chain(named)
         .map(|t| one_line(t))
         .find(|t| !t.is_empty() && *t != "Sem título")
 }
@@ -395,6 +404,34 @@ fn reading_time(text: &str) -> Us {
 /// A window that covers the display for less than this is passing by.
 const MIN_PRESENTATION: Us = 2 * SEC;
 
+/// When a slide show, a player or the whiteboard covered the display.
+fn presentations(t: &Take, tel: &Telemetry) -> Vec<TimeRange> {
+    let mut changes = tel.fullscreen.clone();
+    changes.sort_by_key(|c| c.t);
+    let mut since = None;
+    let mut found = vec![];
+    for c in changes {
+        match (c.on, since) {
+            (true, None) => since = Some(c.t.clamp(0, t.duration)),
+            (false, Some(s)) => {
+                found.push(TimeRange::new(s, c.t.clamp(s, t.duration)));
+                since = None;
+            }
+            _ => {}
+        }
+    }
+    found.extend(since.map(|s| TimeRange::new(s, t.duration)));
+    // A whiteboard is as hard to read inside a frame, or under the camera.
+    found.extend(tel.boards.iter().map(|b| {
+        let start = b.start.clamp(0, t.duration);
+        TimeRange::new(start, b.end.clamp(start, t.duration))
+    }));
+    // Leaving the slides for a second must not make the picture shrink and grow again.
+    let mut v = merge_ranges(found, MIN_PRESENTATION);
+    v.retain(|r| r.len() >= MIN_PRESENTATION);
+    v
+}
+
 fn full_spans(p: &Project, analyses: &HashMap<String, TakeAnalysis>, o: &AutoEditOptions) -> Vec<FullSpan> {
     if !o.full_screen {
         return vec![];
@@ -404,34 +441,13 @@ fn full_spans(p: &Project, analyses: &HashMap<String, TakeAnalysis>, o: &AutoEdi
         let Some(tel) = analyses.get(&t.id).and_then(|a| a.telemetry.as_ref()) else {
             continue;
         };
-        let mut changes = tel.fullscreen.clone();
-        changes.sort_by_key(|c| c.t);
-        let mut since = None;
-        let mut found = vec![];
-        for c in changes {
-            match (c.on, since) {
-                (true, None) => since = Some(c.t.clamp(0, t.duration)),
-                (false, Some(s)) => {
-                    found.push(TimeRange::new(s, c.t.clamp(s, t.duration)));
-                    since = None;
-                }
-                _ => {}
-            }
-        }
-        found.extend(since.map(|s| TimeRange::new(s, t.duration)));
-        // A whiteboard covers the display as slides do, and is as hard to read inside a frame.
-        found.extend(tel.boards.iter().map(|b| {
-            let start = b.start.clamp(0, t.duration);
-            TimeRange::new(start, b.end.clamp(start, t.duration))
-        }));
-        // Leaving the slides for a second must not make the picture shrink and grow again.
-        for r in merge_ranges(found, MIN_PRESENTATION) {
+        for r in presentations(t, tel) {
             let span = Span::take(&t.id, r.start, r.end);
             let theirs = p
                 .full_spans
                 .iter()
                 .any(|f| f.origin != Origin::Auto && same_moment(&f.span, &span));
-            if r.len() >= MIN_PRESENTATION && !theirs {
+            if !theirs {
                 out.push(FullSpan {
                     id: new_id("full"),
                     span,
@@ -478,7 +494,8 @@ const MIN_FULL: Us = 2500 * MS;
 const MAX_FULL: Us = 15 * SEC;
 
 /// The camera fills the screen while the person says hello and goodbye, and goes back to its corner for as long
-/// as something happens on the screen. Without telemetry there is no way to know, and nothing changes.
+/// as something happens on the screen, slides included. Without telemetry there is no way to know, and nothing
+/// changes.
 fn camera_layouts(
     p: &Project,
     map: &TimelineMap,
@@ -497,33 +514,49 @@ fn camera_layouts(
         p.camera_spans
             .iter()
             .filter(|s| s.origin != Origin::Auto)
-            .flat_map(|s| map.resolve(&s.span))
+            .map(|s| &s.span)
+            .chain(
+                p.full_spans
+                    .iter()
+                    .filter(|s| s.origin != Origin::Auto)
+                    .map(|s| &s.span),
+            )
+            .flat_map(|s| map.resolve(s))
             .collect(),
         0,
     );
     let planned = |r: &Run| {
-        p.take(r.take)
-            .filter(|t| t.camera.is_some())
-            .and_then(|_| plans.get(r.take))
-            .filter(|t| t.activity.known && !t.speech.is_empty())
+        let take = p.take(r.take).filter(|t| t.camera.is_some())?;
+        let plan = plans
+            .get(r.take)
+            .filter(|t| t.activity.known && !t.speech.is_empty())?;
+        Some((plan, presentations(take, &plan.telemetry)))
     };
     let mut found: Vec<(usize, TimeRange)> = vec![];
     if let Some(r) = runs.first() {
-        found.extend(planned(r).and_then(|t| greeting(r, t)).map(|s| (0, s)));
+        found.extend(
+            planned(r)
+                .and_then(|(t, slides)| greeting(r, t, &slides))
+                .map(|s| (0, s)),
+        );
     }
     if let Some(r) = runs.last() {
         found.extend(
             planned(r)
-                .and_then(|t| farewell(r, t))
+                .and_then(|(t, slides)| farewell(r, t, &slides))
                 .map(|s| (runs.len() - 1, s)),
         );
     }
     if let [(a, x), (b, y)] = found[..] {
-        let apart = runs[a]
-            .place(TimeRange::new(x.end, y.start))
-            .map_or(0, |p| p.out.len());
-        // Back to the corner for a moment only: stay with the person.
-        if a == b && apart < 4 * SEC {
+        let between = TimeRange::new(x.end, y.start);
+        let apart = runs[a].place(between).map_or(0, |p| p.out.len());
+        let shown = planned(&runs[a]).is_some_and(|(t, slides)| {
+            t.activity.is_busy(between)
+                || t.telemetry.clicks.iter().any(|c| between.contains(c.t))
+                || slides.iter().any(|s| s.overlaps(&between))
+        });
+        // Back to the corner for a moment only: stay with the person, unless there was something to see.
+        if a == b && apart < 4 * SEC && !shown {
             found = vec![(a, TimeRange::new(x.start, y.end.max(x.end)))];
         }
     }
@@ -546,14 +579,13 @@ fn camera_layouts(
 fn is_talk(r: &Run, t: &TakePlan, s: TimeRange) -> bool {
     r.place(s).is_some_and(|p| covered(&t.speech, s) * 2 >= p.kept)
 }
-fn greeting(r: &Run, t: &TakePlan) -> Option<TimeRange> {
+fn greeting(r: &Run, t: &TakePlan, slides: &[TimeRange]) -> Option<TimeRange> {
     let from = r.src.start;
     let next = t.activity.any.partition_point(|a| a.end <= from);
-    let until = t
-        .activity
-        .any
-        .get(next)
-        .map_or(r.src.end, |a| (a.start - 300 * MS).min(r.src.end));
+    let until = (t.activity.any.get(next).into_iter())
+        .chain(slides.iter().find(|s| s.end > from))
+        .map(|a| a.start - 300 * MS)
+        .fold(r.src.end, Us::min);
     let full = r.place(TimeRange::new(from, until))?;
     let until = if full.out.len() > MAX_FULL {
         // Changing layout between two sentences looks deliberate.
@@ -571,14 +603,15 @@ fn greeting(r: &Run, t: &TakePlan) -> Option<TimeRange> {
     let s = TimeRange::new(from, until);
     (!s.is_empty() && is_talk(r, t, s)).then_some(s)
 }
-fn farewell(r: &Run, t: &TakePlan) -> Option<TimeRange> {
+fn farewell(r: &Run, t: &TakePlan, slides: &[TimeRange]) -> Option<TimeRange> {
     // The hand that reaches for the stop button after the last word does not count.
     let before_end = t.speech.partition_point(|s| s.start < r.src.end);
     let last_word = t.speech[..before_end].last()?.end.min(r.src.end);
     let busy = t.activity.any.partition_point(|a| a.start < last_word);
-    let mut from = t.activity.any[..busy]
-        .last()
-        .map_or(r.src.start, |a| (a.end + 700 * MS).max(r.src.start));
+    let mut from = (t.activity.any[..busy].last().into_iter())
+        .chain(slides.iter().rfind(|s| s.start < r.src.end))
+        .map(|a| a.end + 700 * MS)
+        .fold(r.src.start, Us::max);
     let full = r.place(TimeRange::new(from, r.src.end))?;
     if full.out.len() > MAX_FULL {
         from = r.to_source(full.out.end - MAX_FULL);
@@ -589,6 +622,122 @@ fn farewell(r: &Run, t: &TakePlan) -> Option<TimeRange> {
     }
     let s = TimeRange::new(from, r.src.end);
     (!s.is_empty() && is_talk(r, t, s)).then_some(s)
+}
+
+/// The camera changes corner this long before something happens under it, and goes back this long after.
+const ASIDE_BEFORE: Us = 1200 * MS;
+const ASIDE_AFTER: Us = 1500 * MS;
+/// Back for less than this, it only comes and goes.
+const ASIDE_GAP: Us = 5 * SEC;
+
+/// The floating camera is drawn over the recording: for as long as something is done under it, it moves to a
+/// corner where it hides nothing. Asked of the finished picture, because the zoom moves what is clicked.
+fn steps_aside(
+    p: &Project,
+    map: &TimelineMap,
+    runs: &[Run],
+    plans: &HashMap<Id, TakePlan>,
+    (layouts, zooms, full): (&[CameraSpan], &[Zoom], &[FullSpan]),
+    o: &AutoEditOptions,
+) -> Vec<CameraSpan> {
+    let home = p.camera.layout;
+    // The nearest corners first.
+    let others = match home {
+        CameraLayout::Corner { corner } => match corner {
+            Corner::BottomRight => [Corner::BottomLeft, Corner::TopRight, Corner::TopLeft],
+            Corner::BottomLeft => [Corner::BottomRight, Corner::TopLeft, Corner::TopRight],
+            Corner::TopRight => [Corner::TopLeft, Corner::BottomRight, Corner::BottomLeft],
+            Corner::TopLeft => [Corner::TopRight, Corner::BottomLeft, Corner::BottomRight],
+        }
+        .to_vec(),
+        CameraLayout::Free { .. } => vec![
+            Corner::BottomRight,
+            Corner::BottomLeft,
+            Corner::TopRight,
+            Corner::TopLeft,
+        ],
+        _ => return vec![],
+    };
+    let filmed = runs
+        .iter()
+        .any(|r| p.take(r.take).is_some_and(|t| t.camera.is_some()));
+    if !o.camera_layouts || !p.camera.enabled || !filmed {
+        return vec![];
+    }
+    let mut events = zoom::events(p, runs, plans);
+    if events.is_empty() {
+        return vec![];
+    }
+    // In the terms of the whole recording.
+    for e in &mut events {
+        if let Some(t) = p.take(runs[e.run].take) {
+            e.pos = zoom::shown(t.crop).sub(e.pos);
+        }
+    }
+
+    let mut done = p.clone();
+    done.camera_spans.retain(|s| s.origin != Origin::Auto);
+    done.camera_spans.extend_from_slice(layouts);
+    done.zooms.retain(|z| z.origin != Origin::Auto);
+    done.zooms.extend_from_slice(zooms);
+    done.full_spans.retain(|s| s.origin != Origin::Auto);
+    done.full_spans.extend_from_slice(full);
+    // They cost time and nobody asks about them here.
+    done.captions.enabled = false;
+    let taken = merge_ranges(
+        done.camera_spans
+            .iter()
+            .flat_map(|s| map.resolve(&s.span))
+            .collect(),
+        0,
+    );
+    let telemetry = plans
+        .iter()
+        .map(|(id, t)| (id.clone(), Arc::new(t.telemetry.clone())))
+        .collect();
+    let ctx = SceneContext::new(Arc::new(done), &telemetry);
+    let hides = |e: &zoom::Event, l| [e.at, e.end].iter().any(|t| ctx.camera_hides(*t, e.pos, l));
+
+    let mut moments: Vec<(usize, TimeRange)> = vec![];
+    for e in &events {
+        if ctx.camera_at(e.at) != home || !hides(e, home) {
+            continue;
+        }
+        let Some(r) = TimeRange::new(e.at - ASIDE_BEFORE, e.end + ASIDE_AFTER).intersect(&runs[e.run].out)
+        else {
+            continue;
+        };
+        match moments.last_mut() {
+            Some((run, l)) if *run == e.run && r.start - l.end < ASIDE_GAP => l.end = l.end.max(r.end),
+            _ => moments.push((e.run, r)),
+        }
+    }
+    let mut out = vec![];
+    for (run, r) in moments {
+        let first = events.partition_point(|e| e.at < r.start);
+        let inside: Vec<&zoom::Event> = events[first..].iter().take_while(|e| e.at < r.end).collect();
+        let hidden = |l| inside.iter().filter(|e| hides(e, l)).count();
+        let best = others
+            .iter()
+            .map(|c| CameraLayout::Corner { corner: *c })
+            .map(|l| (hidden(l), l))
+            // The first of the best.
+            .min_by_key(|(n, _)| *n);
+        let Some((_, layout)) = best.filter(|(n, _)| *n < hidden(home)) else {
+            continue;
+        };
+        // What the person chose, and the greeting, stay as they are.
+        for piece in subtract(r, &taken) {
+            let src = runs[run].source_range(piece);
+            out.push(CameraSpan {
+                id: new_id("camera"),
+                span: Span::take(runs[run].take, src.start, src.end),
+                layout,
+                origin: Origin::Auto,
+            });
+        }
+    }
+    out
 }
 
 // --------------------------------------------------------------------------------------------- music

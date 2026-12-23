@@ -60,7 +60,12 @@ fn hand(clicks: Vec<Click>) -> Telemetry {
     }
 }
 fn with(telemetry: Option<Telemetry>, levels: Option<LevelTrack>) -> HashMap<String, TakeAnalysis> {
-    HashMap::from([("t".to_string(), TakeAnalysis { telemetry, levels })])
+    let analysis = TakeAnalysis {
+        telemetry,
+        levels,
+        ..Default::default()
+    };
+    HashMap::from([("t".to_string(), analysis)])
 }
 fn only_cuts() -> AutoEditOptions {
     AutoEditOptions {
@@ -154,14 +159,14 @@ fn hesitations_go_and_words_that_look_like_them_stay() {
     let p = cut("pt-BR", talk(&[(text, 0.2)]), 4.2);
     assert_eq!(left(&p), "Este é um botão e ele abre um menu.");
     // a filler word goes only when pauses isolate it
-    let mut words = talk(&[("O menu", 0.2)]);
+    let mut words = talk(&[("O menu,", 0.2)]);
     words.extend([
-        w("tipo", 1.2, 1.5),
+        w("tipo,", 1.2, 1.5),
         w("abre", 1.8, 2.1),
         w("tipo", 2.15, 2.4),
         w("isso.", 2.45, 2.8),
     ]);
-    assert_eq!(left(&cut("pt", words, 3.0)), "O menu abre tipo isso.");
+    assert_eq!(left(&cut("pt", words, 3.0)), "O menu, abre tipo isso.");
     let p = cut("pt", vec![w("Hum?", 0.5, 0.9), w("Sim.", 1.0, 1.4)], 1.6);
     assert_eq!(left(&p), "Hum? Sim.");
 }
@@ -1267,4 +1272,226 @@ fn a_drawing_made_in_silence_is_not_cut() {
     }];
     let cuts = ranges(&tel);
     assert!(cuts.iter().all(|r| r.intersect(&during).is_none()), "{cuts:?}");
+}
+#[test]
+fn numbers_and_doubles_of_the_grammar_are_not_restarts() {
+    for (lang, text) in [
+        ("pt", "O código é nove nove oito oito zero um."),
+        ("pt", "Agora a versão dois ponto zero ponto zero ponto um saiu."),
+        ("pt", "Ligue zero ponto zero um zero ponto zero um agora."),
+        ("en", "dial nine nine one now"),
+        ("en", "page sixteen sixteen is the code"),
+        ("en", "the key is B B seven"),
+        ("fr", "Maintenant vous vous connectez au site."),
+        ("de", "Das ist die die wir brauchen."),
+        ("es", "Se para para pensar."),
+        ("pl", "numer to dwa dwa osiem"),
+    ] {
+        assert_eq!(left(&cut(lang, talk(&[(text, 0.1)]), 6.0)), text);
+    }
+    // Repeating a whole sentence that has a number in it is still a restart, and so is a stutter.
+    let s = "Hoje vamos ver dois jeitos.";
+    assert_eq!(left(&cut("pt", talk(&[(s, 0.1), (s, 2.2)]), 4.5)), s);
+    assert_eq!(
+        left(&cut("fr", talk(&[("je je clique ici", 0.1)]), 2.0)),
+        "je clique ici"
+    );
+}
+#[test]
+fn a_real_word_between_pauses_is_not_a_filler() {
+    let slow = |text: &str| -> Vec<Word> {
+        text.split(' ')
+            .enumerate()
+            .map(|(i, x)| w(x, 0.2 + i as f64 * 0.5, 0.5 + i as f64 * 0.5))
+            .collect()
+    };
+    for (lang, text) in [
+        ("pt", "O resultado é dez reais."),
+        ("pt", "Primeiro, clique aí e espere."),
+        ("en", "Turn right now please."),
+        ("es", "Abra este archivo."),
+    ] {
+        assert_eq!(left(&cut(lang, slow(text), 3.5)), text);
+    }
+    assert_eq!(
+        left(&cut("pt", slow("O menu, tipo, abre assim."), 3.5)),
+        "O menu, abre assim."
+    );
+}
+/// Levels of the computer's own sound: silent except in these stretches, in seconds.
+fn playing(dur: f64, on: &[(f64, f64)]) -> LevelTrack {
+    let mut db = vec![-120.0f32; (dur * 100.0) as usize];
+    for (a, b) in on {
+        db[(a * 100.0) as usize..(b * 100.0) as usize].fill(-30.0);
+    }
+    LevelTrack {
+        hop: LevelTrack::HOP,
+        db,
+        voice: vec![],
+    }
+}
+#[test]
+fn what_the_computer_plays_is_neither_cut_nor_hurried() {
+    let edited = |words: Vec<Word>, dur: f64, on: &[(f64, f64)]| {
+        let lang = if words.is_empty() { "" } else { "pt" };
+        let mut p = project(lang, words, dur);
+        p.takes[0].system = Some(MediaRef::new("system.wav"));
+        let t = hand(vec![click(1.0, 0.5, 0.5), click(dur - 3.0, 0.5, 0.5)]);
+        let mut a = with(Some(t), None);
+        a.get_mut("t").unwrap().system = Some(playing(dur, on));
+        auto_edit(&mut p, &a, &only_cuts());
+        let c = &p.clips[0];
+        let mut changed: Vec<TimeRange> = c.cuts.iter().map(|c| c.range).collect();
+        changed.extend(c.speeds.iter().map(|s| s.range));
+        changed
+    };
+    let touches =
+        |v: &[TimeRange], a: f64, b: f64| v.iter().any(|r| r.overlaps(&TimeRange::new(secs(a), secs(b))));
+    // "listen to this", twenty seconds of a clip, and the narrator again
+    let words = talk(&[("Escutem isto aqui.", 0.2), ("Muito bom não é.", 34.0)]);
+    let v = edited(words, 36.0, &[(3.0, 23.0)]);
+    assert!(!touches(&v, 3.0, 23.0), "{v:?}");
+    assert!(touches(&v, 25.0, 33.0), "the silence after it still goes: {v:?}");
+    // a call without a microphone
+    let v = edited(vec![], 60.0, &[(3.0, 20.0), (20.5, 40.0)]);
+    assert!(!touches(&v, 3.0, 40.0), "{v:?}");
+    assert!(touches(&v, 42.0, 55.0), "{v:?}");
+}
+#[test]
+fn the_greeting_does_not_cover_the_slides() {
+    use crate::telemetry::FullscreenChange;
+    let words: Vec<Word> = (0..16)
+        .flat_map(|i| say("e assim seguimos falando.", i as f64 * 2.5))
+        .collect();
+    let spans = |changes: &[(f64, bool)], o: &AutoEditOptions| {
+        let mut p = project("pt", words.clone(), 40.0);
+        let mut t = hand(vec![click(18.0, 0.5, 0.5)]);
+        t.fullscreen = changes
+            .iter()
+            .map(|(t, on)| FullscreenChange { t: secs(*t), on: *on })
+            .collect();
+        auto_edit(&mut p, &with(Some(t), None), o);
+        p.camera_spans.iter().map(|s| s.span.range()).collect::<Vec<_>>()
+    };
+    // The same sentence every time would be a restart.
+    let o = AutoEditOptions {
+        remove_retakes: false,
+        ..Default::default()
+    };
+    assert_eq!(spans(&[], &o).len(), 2);
+    assert_eq!(spans(&[(0.0, true)], &o), []);
+    // also when the slides stay inside their window
+    let framed = AutoEditOptions {
+        full_screen: false,
+        ..o.clone()
+    };
+    assert_eq!(spans(&[(0.0, true)], &framed), []);
+    // hello, the slides, goodbye
+    let v = spans(&[(8.0, true), (32.0, false)], &o);
+    let [hello, bye] = v[..] else { panic!("{v:?}") };
+    assert!(hello.start == 0 && hello.end <= secs(8.0), "{hello:?}");
+    assert!(bye.start >= secs(32.0) && bye.end == secs(40.0), "{bye:?}");
+}
+#[test]
+fn slides_shown_for_a_moment_are_not_covered_either() {
+    use crate::telemetry::FullscreenChange;
+    let words: Vec<Word> = (0..8)
+        .flat_map(|i| say("e assim seguimos falando.", i as f64 * 2.5))
+        .collect();
+    let mut p = project("pt", words, 20.0);
+    let mut t = hand(vec![]);
+    let change = |t: f64, on| FullscreenChange { t: secs(t), on };
+    t.fullscreen = vec![change(9.0, true), change(11.2, false)];
+    t.cursor.push(CursorSample { t: 1, x: 0.5, y: 0.5 });
+    let o = AutoEditOptions {
+        remove_retakes: false,
+        ..Default::default()
+    };
+    auto_edit(&mut p, &with(Some(t), None), &o);
+    let slides = TimeRange::new(secs(9.0), secs(11.2));
+    assert!(!p.camera_spans.is_empty());
+    assert!(
+        p.camera_spans.iter().all(|s| !s.span.range().overlaps(&slides)),
+        "{:?}",
+        p.camera_spans
+    );
+}
+#[test]
+fn the_camera_leaves_the_corner_where_something_is_clicked() {
+    use crate::scene::{Draw, SceneContext, TelemetryMap, Video};
+    fn find<'a>(v: &'a [Draw], path: &str) -> Option<&'a Video> {
+        v.iter().find_map(|d| match d {
+            Draw::Video(v) if v.source.path == path && v.blur == 0.0 => Some(v),
+            Draw::Group(g) => find(&g.layers, path),
+            _ => None,
+        })
+    }
+    let edit = |clicks: Vec<Click>, layout: CameraLayout| {
+        let mut p = project("", vec![], 40.0);
+        p.takes[0].screen = MediaRef::new("screen.mp4");
+        p.camera.layout = layout;
+        let t = hand(clicks);
+        let a = with(Some(t.clone()), None);
+        auto_edit(&mut p, &a, &AutoEditOptions::default());
+        let once = p.clone();
+        auto_edit(&mut p, &a, &AutoEditOptions::default());
+        assert_eq!(p, once, "ids included");
+        let telemetry = TelemetryMap::from([("t".to_string(), std::sync::Arc::new(t))]);
+        let ctx = SceneContext::new(std::sync::Arc::new(p.clone()), &telemetry);
+        (p, ctx)
+    };
+    // Where the camera is at a moment of the recording, and whether it is over a point of the screen.
+    let camera = |ctx: &SceneContext, at: f64, x: f32, y: f32| {
+        let t = ctx.map.source_to_timeline("t", secs(at))[0];
+        let f = ctx.frame(t, 1280, 720, false);
+        let (s, c) = (
+            find(&f.layers, "screen.mp4").unwrap(),
+            find(&f.layers, "camera.mp4").unwrap(),
+        );
+        let q = s.rect.at(Vec2::new((x - s.uv.x) / s.uv.w, (y - s.uv.y) / s.uv.h));
+        (c.rect.center(), c.rect.contains(q))
+    };
+    let corner = |corner| CameraLayout::Corner { corner };
+    let free = CameraLayout::Free {
+        at: Vec2::new(0.9, 0.85),
+    };
+    for (layout, x, y) in [
+        (corner(Corner::BottomRight), 0.93, 0.90),
+        (corner(Corner::BottomLeft), 0.07, 0.90),
+        (corner(Corner::TopRight), 0.93, 0.10),
+        (corner(Corner::TopLeft), 0.07, 0.10),
+        (free, 0.93, 0.90),
+    ] {
+        let clicks = vec![click(10.0, x, y), click(12.0, 0.1, 0.5), click(25.0, x, y)];
+        let (_, ctx) = edit(clicks, layout);
+        let home = camera(&ctx, 2.0, x, y);
+        assert!(home.1, "{layout:?}: the test proves nothing");
+        for at in [9.8, 10.0, 11.0, 25.0, 26.0] {
+            assert!(!camera(&ctx, at, x, y).1, "{layout:?} at {at}");
+        }
+        assert_eq!(
+            camera(&ctx, 19.0, x, y).0,
+            home.0,
+            "{layout:?}: back between them"
+        );
+    }
+    let (p, _) = edit(vec![click(10.0, 0.4, 0.4)], corner(Corner::BottomRight));
+    assert_eq!(p.camera_spans, [], "a click elsewhere does not move it");
+}
+#[test]
+fn a_name_given_by_the_program_is_not_a_title() {
+    let (mut p, a) = rich();
+    p.name = "Gravação 23 dez 2026 14h05".into();
+    p.auto_name = p.name.clone();
+    auto_edit(&mut p, &a, &AutoEditOptions::default());
+    assert_eq!(p.clips.len(), 1);
+    crate::ops::apply(
+        &mut p,
+        &crate::ops::EditOp::Rename {
+            name: "Minha aula".into(),
+        },
+    )
+    .unwrap();
+    auto_edit(&mut p, &a, &AutoEditOptions::default());
+    assert!(matches!(&p.clips[0].source, ClipSource::Card { card } if card.title == "Minha aula"));
 }

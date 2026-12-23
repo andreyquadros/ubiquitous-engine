@@ -15,7 +15,7 @@ pub use describe::describe;
 
 use crate::model::*;
 use crate::time::Us;
-use crate::timeline::TimelineMap;
+use crate::timeline::{keep_music, TimelineMap};
 use clean::{valid_id, Cleaner};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -187,6 +187,7 @@ fn apply_by(p: &mut Project, op: &EditOp, by: Origin) -> Result<(), OpError> {
     } else {
         CutReason::Manual
     };
+    let before = TimelineMap::new(p).duration;
     // Everything that can fail comes before the first write to `p`.
     match op {
         EditOp::Split { at } => p.clips = track::split(p, *at)?,
@@ -318,6 +319,10 @@ fn apply_by(p: &mut Project, op: &EditOp, by: Origin) -> Result<(), OpError> {
             let crop = cleaned(crop, |x| c.crop(x))?;
             find_take_mut(p, take)?.crop = crop;
         }
+    }
+    let now = TimelineMap::new(p).duration;
+    if now != before {
+        keep_music(&mut p.music, before, now);
     }
     Ok(())
 }

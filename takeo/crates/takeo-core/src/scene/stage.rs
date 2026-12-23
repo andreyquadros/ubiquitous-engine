@@ -391,7 +391,7 @@ impl<T: Copy + PartialEq> Schedule<T> {
         // The first point is before every `t`.
         self.points.partition_point(|p| p.0 <= t).saturating_sub(1)
     }
-    fn settled(&self, t: Us) -> T {
+    pub fn settled(&self, t: Us) -> T {
         self.points[self.index(t)].1
     }
     /// `(from, to, progress)` at `t`. Changes made before `since` (the start of the clip on screen) are over.

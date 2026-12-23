@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use takeo_core::model::*;
 use takeo_core::ops::{repair, validate};
 use takeo_core::telemetry::Telemetry;
+use takeo_core::timeline::{keep_music, TimelineMap};
 use takeo_media::MediaError;
 
 pub const DOCUMENT: &str = "project.json";
@@ -573,7 +574,7 @@ fn rfc3339(s: i64) -> String {
 /// Preferences of the person that a new project starts with.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NewProject {
-    /// Empty uses the name of the folder.
+    /// What the person called it. Empty uses the name of the folder, which is never shown as a title.
     pub name: String,
     pub brand: BrandKit,
     pub export: ExportSettings,
@@ -584,15 +585,21 @@ pub struct NewProject {
 impl NewProject {
     /// An empty project with these preferences.
     pub fn project(&self, dir: &ProjectDir) -> Project {
+        let auto_name = if self.name.trim().is_empty() {
+            dir.dir
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         let mut p = Project {
-            name: if self.name.trim().is_empty() {
-                dir.dir
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            } else {
+            name: if auto_name.is_empty() {
                 self.name.trim().into()
+            } else {
+                auto_name.clone()
             },
+            auto_name,
             created_at: timestamp(),
             brand: self.brand.clone(),
             export: self.export.clone(),
@@ -655,8 +662,11 @@ pub fn finish_recording(
     while p.takes.iter().any(|t| t.id == take.id) {
         take.id = new_id("take");
     }
+    let before = TimelineMap::new(&p).duration;
     p.clips.push(Clip::take(&take.id, 0, take.duration));
     p.takes.push(take);
+    let now = TimelineMap::new(&p).duration;
+    keep_music(&mut p.music, before, now);
     repair(&mut p);
     dir.save(&p)?;
     Ok(p)
@@ -717,6 +727,20 @@ mod tests {
         assert_eq!(std::fs::read_dir(&d.dir).unwrap().count(), 1);
     }
 
+    #[test]
+    fn the_name_of_the_folder_is_not_one_the_person_gave() {
+        let (_t, d) = folder();
+        let name = |name: &str| {
+            let new = NewProject {
+                name: name.into(),
+                ..Default::default()
+            };
+            let p = new.project(&d);
+            (p.name, p.auto_name)
+        };
+        assert_eq!(name(" "), ("Aula".into(), "Aula".into()));
+        assert_eq!(name(" Aula "), ("Aula".into(), "".into()));
+    }
     #[test]
     fn a_damaged_document_is_recovered_and_set_aside() {
         let (_t, d) = folder();

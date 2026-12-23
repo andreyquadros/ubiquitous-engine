@@ -445,3 +445,102 @@ fn the_player_shows_the_exact_picture_and_never_waits() {
     assert_eq!(pl.position(), at);
     assert_eq!(pl.warnings(), [""; 0]);
 }
+
+#[test]
+fn what_the_computer_played_in_a_pause_is_heard_in_the_video() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, p) = recording(tmp.path(), 320, 180, LENGTH);
+    let lost = || {
+        let quiet = AtomicBool::new(false);
+        let done = auto_edit(&dir, &p, &AutoRequest::default(), &mut |_, _| {}, &quiet).unwrap();
+        let map = TimelineMap::new(&done.project);
+        let pause = takeo_core::time::TimeRange::new(PAUSE.0 + 500 * MS, PAUSE.1 - 500 * MS);
+        let heard: Us = map
+            .segments
+            .iter()
+            .filter(|s| s.take.is_some() && s.speed == 1.0)
+            .filter_map(|s| s.src.intersect(&pause))
+            .map(|r| r.len())
+            .sum();
+        pause.len() - heard
+    };
+    assert!(lost() > SEC, "silence is cut");
+    let tone: Vec<f32> = (0..LENGTH * 48 / 1000)
+        .flat_map(|i| {
+            let on = (PAUSE.0..PAUSE.1).contains(&(i * 1000 / 48));
+            [if on { 0.2 * (i as f32 * 0.06).sin() } else { 0.0 }; 2]
+        })
+        .collect();
+    takeo_media::audio::write_wav(&dir.resolve("take-1-system.wav"), &tone).unwrap();
+    assert_eq!(lost(), 0);
+}
+
+#[test]
+fn what_a_killed_export_left_is_cleaned_by_the_next() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, p) = recording(tmp.path(), 320, 180, SEC);
+    let left_by = |id: &str| {
+        let d = dir.dir.join(format!(".takeo-{id}"));
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join(".takeo-0123456789.video.mp4"), "meio").unwrap();
+        let lock = std::fs::File::create(d.join("lock")).unwrap();
+        (d, lock)
+    };
+    let (dead, lock) = left_by("00000000aa");
+    drop(lock);
+    // Another export, still running, and a folder that only looks like one.
+    let (alive, lock) = left_by("00000000bb");
+    lock.lock().unwrap();
+    let theirs = dir.dir.join(".takeo-minhas-notas");
+    std::fs::create_dir(&theirs).unwrap();
+    std::fs::write(theirs.join("lock"), "").unwrap();
+    let out = export(&dir, &p, &small(), "video.mp4");
+    assert!(probe(&out).is_ok());
+    assert!(!dead.exists());
+    assert!(alive.join(".takeo-0123456789.video.mp4").exists() && theirs.exists());
+    assert_eq!(leftovers(&dir).len(), 2, "{:?}", leftovers(&dir));
+}
+
+#[test]
+fn subtitles_corrected_by_hand_are_not_lost() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, mut p) = recording(tmp.path(), 320, 180, 3 * SEC);
+    p.captions.enabled = true;
+    let s = ExportSettings {
+        burn_captions: false,
+        ..small()
+    };
+    let subtitles = || {
+        let mut v: Vec<String> = std::fs::read_dir(&dir.dir)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".srt"))
+            .collect();
+        v.sort();
+        v
+    };
+    let read = |n: &str| std::fs::read_to_string(dir.dir.join(n)).unwrap();
+    std::fs::write(dir.dir.join("aula.srt"), "corrigida").unwrap();
+    let out = dir.dir.join("aula.mp4");
+    let warnings = || {
+        let job = ExportJob::start(&dir, Arc::new(p.clone()), &s, &out).unwrap();
+        while job.progress().done.is_none() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let w = job.progress().warnings;
+        job.wait().unwrap();
+        w.into_iter().filter(|w| w.contains("aula")).collect::<Vec<_>>()
+    };
+    let w = warnings();
+    assert!(w.len() == 1 && w[0].contains("aula (anterior).srt"), "{w:?}");
+    assert_eq!(subtitles(), ["aula (anterior).srt", "aula.srt"]);
+    assert_eq!(read("aula (anterior).srt"), "corrigida");
+    assert!(read("aula.srt").contains("-->"));
+    // The same text again: nothing to keep.
+    assert_eq!(warnings(), [""; 0]);
+    assert_eq!(subtitles().len(), 2);
+    std::fs::write(dir.dir.join("aula.srt"), "outra").unwrap();
+    warnings();
+    assert_eq!(read("aula (anterior).srt"), "corrigida");
+    assert_eq!(read("aula (anterior 2).srt"), "outra");
+}

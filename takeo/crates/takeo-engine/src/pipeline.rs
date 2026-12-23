@@ -85,28 +85,33 @@ pub fn auto_edit(
         let t = &p.takes[*i];
         let mut analysis = TakeAnalysis {
             telemetry: telemetry.get(&t.id).cloned(),
-            levels: None,
+            ..Default::default()
         };
-        let voice = match voice_track(t) {
-            None => None,
-            Some(m) => {
-                let r = open_sound(dir, &m.path, cancel).and_then(|mut s| {
-                    let levels = audio::levels_track(&mut *s, true, cancel)?;
-                    Ok((s, levels))
-                });
-                match r {
-                    Ok((s, levels)) => {
-                        analysis.levels = Some(levels);
-                        Some((s, m.offset))
-                    }
-                    Err(MediaError::Cancelled) => return Err(Error::Cancelled.into()),
-                    Err(e) => {
-                        warnings.push(format!("O som de “{}” não pôde ser analisado: {e}.", label(t)));
-                        None
-                    }
+        let mut measure = |m: &MediaRef, voice: bool| -> Result<_, Error> {
+            let r = open_sound(dir, &m.path, cancel).and_then(|mut s| {
+                let levels = audio::levels_track(&mut *s, voice, cancel)?;
+                Ok((s, levels))
+            });
+            match r {
+                Ok(r) => Ok(Some(r)),
+                Err(MediaError::Cancelled) => Err(Error::Cancelled),
+                Err(e) => {
+                    warnings.push(format!("O som de “{}” não pôde ser analisado: {e}.", label(t)));
+                    Ok(None)
                 }
             }
         };
+        let mut voice = None;
+        if let Some(m) = voice_track(t) {
+            if let Some((s, levels)) = measure(m, true)? {
+                analysis.levels = Some(levels);
+                voice = Some((s, m.offset));
+            }
+        }
+        // What will not be heard in the video needs no room in it.
+        if let Some(m) = t.system.as_ref().filter(|_| p.audio.system_volume > 0.0) {
+            analysis.system = measure(m, false)?.map(|(_, levels)| levels);
+        }
         voices.push(voice);
         analyses.insert(t.id.clone(), analysis);
         progress(Stage::Analyzing, (n + 1) as f32 / used.len() as f32);

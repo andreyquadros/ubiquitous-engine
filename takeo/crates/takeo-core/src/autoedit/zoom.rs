@@ -58,13 +58,13 @@ enum Kind {
     /// A whiteboard: something done on the whole picture, which is why nothing is zoomed when it opens.
     Board,
 }
-struct Event {
-    run: usize,
-    at: Us,
-    end: Us,
+pub(super) struct Event {
+    pub run: usize,
+    pub at: Us,
+    pub end: Us,
     kind: Kind,
     /// 0..1 of the part of the recording that is shown.
-    pos: Rect,
+    pub pos: Rect,
 }
 struct Shot {
     /// Events `first..=last`.
@@ -161,7 +161,7 @@ fn limits(runs: &[Run], full: &[TimeRange]) -> Vec<TimeRange> {
         .collect()
 }
 
-fn events(p: &Project, runs: &[Run], plans: &HashMap<Id, TakePlan>) -> Vec<Event> {
+pub(super) fn events(p: &Project, runs: &[Run], plans: &HashMap<Id, TakePlan>) -> Vec<Event> {
     let mut v: Vec<Event> = vec![];
     // The same stretch used twice: the zoom is written in take time, so the first one already serves both.
     let mut seen: HashSet<(&str, Kind, usize)> = HashSet::new();
@@ -250,7 +250,7 @@ fn events(p: &Project, runs: &[Run], plans: &HashMap<Id, TakePlan>) -> Vec<Event
     v
 }
 /// The crop, or the whole recording when it makes no sense.
-fn shown(c: Rect) -> Rect {
+pub(super) fn shown(c: Rect) -> Rect {
     let (x, y) = (c.x.clamp(0.0, 1.0), c.y.clamp(0.0, 1.0));
     let r = Rect::new(x, y, c.right().min(1.0) - x, c.bottom().min(1.0) - y);
     if [c.x, c.y, c.w, c.h].iter().all(|v| v.is_finite()) && r.w > 0.01 && r.h > 0.01 {

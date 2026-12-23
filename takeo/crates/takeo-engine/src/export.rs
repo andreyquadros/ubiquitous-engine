@@ -10,6 +10,7 @@ use anyhow::{anyhow, Context};
 use crossbeam_channel::{bounded, Receiver, Sender};
 use parking_lot::Mutex;
 use std::collections::{HashMap, VecDeque};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -333,12 +334,17 @@ fn run(plan: &Plan, state: &State) -> Result<()> {
     let folder = plan.out.parent().context("destino inválido")?;
     std::fs::create_dir_all(folder)
         .map_err(|e| explain(e.into(), &format!("não foi possível criar {}", folder.display())))?;
+    clean_after_the_dead(folder);
     // Beside the destination, so that cancelling leaves an older export as it was.
-    let part = Part(folder.join(format!(
-        ".{}.{}",
-        new_id("takeo"),
-        if plan.gif() { "gif" } else { "mp4" }
-    )));
+    let workshop = Workshop::new(folder).map_err(|e| {
+        explain(
+            e.into(),
+            &format!("não foi possível gravar em {}", folder.display()),
+        )
+    })?;
+    let part = workshop
+        .dir
+        .join(if plan.gif() { "video.gif" } else { "video.mp4" });
 
     let (job_tx, job_rx) = bounded::<Job>(plan.depth());
     let (pic_tx, pic_rx) = bounded::<Picture>(plan.depth().min(4));
@@ -352,7 +358,7 @@ fn run(plan: &Plan, state: &State) -> Result<()> {
         } else {
             drop(snd_tx);
         }
-        s.spawn(|| state.stage(|| encode(plan, state, &part.0, pic_rx, snd_rx)));
+        s.spawn(|| state.stage(|| encode(plan, state, &part, pic_rx, snd_rx)));
     });
     if let Some(e) = state.failure.lock().take() {
         return Err(e);
@@ -364,28 +370,71 @@ fn run(plan: &Plan, state: &State) -> Result<()> {
     if done != plan.total {
         return Err(anyhow!("saíram {done} quadros de {}", plan.total));
     }
-    std::fs::rename(&part.0, &plan.out).map_err(|e| {
+    std::fs::rename(&part, &plan.out).map_err(|e| {
         explain(
             e.into(),
             &format!("não foi possível gravar {}", plan.out.display()),
         )
     })?;
     // The video is done and good; what lies beside it does not undo it.
-    if let Err(e) = subtitles(plan) {
+    if let Err(e) = subtitles(plan, state) {
         state.warn(format!("As legendas não foram gravadas: {e:#}"));
     }
     Ok(())
 }
 
-/// The partial file, gone unless it was renamed.
-struct Part(PathBuf);
-impl Drop for Part {
+/// A hidden folder for the unfinished files, the encoder's own included, so that they all go together. While
+/// the export lives it holds the lock inside, which the system lets go of however the program ends.
+struct Workshop {
+    dir: PathBuf,
+    lock: Option<File>,
+}
+const WORKSHOP: &str = "takeo";
+const LOCK: &str = "lock";
+impl Workshop {
+    fn new(beside: &Path) -> std::io::Result<Self> {
+        let dir = beside.join(format!(".{}", new_id(WORKSHOP)));
+        std::fs::create_dir(&dir)?;
+        // From here on dropping it removes the folder.
+        let mut w = Self { dir, lock: None };
+        let lock = File::create(w.dir.join(LOCK))?;
+        if let Err(e) = lock.try_lock() {
+            // Some network drives have no locks. There nobody can take it either, so nobody deletes the folder.
+            tracing::debug!(error = %e, "export folder without a lock");
+        }
+        w.lock = Some(lock);
+        Ok(w)
+    }
+}
+impl Drop for Workshop {
     fn drop(&mut self) {
-        match std::fs::remove_file(&self.0) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                tracing::warn!(error = %e, file = %self.0.display(), "partial file left behind")
-            }
-            _ => {}
+        // Windows does not delete an open file.
+        self.lock = None;
+        remove_workshop(&self.dir);
+    }
+}
+fn remove_workshop(dir: &Path) {
+    if let Err(e) = std::fs::remove_dir_all(dir) {
+        tracing::warn!(error = %e, folder = %dir.display(), "partial files left behind");
+    }
+}
+/// An export that was killed (no power, no memory) could not clean after itself, and what it left is hidden and
+/// may be big.
+fn clean_after_the_dead(folder: &Path) {
+    let ours = |name: &str| {
+        name.strip_prefix('.')
+            .and_then(|n| n.strip_prefix(WORKSHOP)?.strip_prefix('-'))
+            .is_some_and(|id| id.len() == 10 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    for f in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if !ours(&f.file_name().to_string_lossy()) || !f.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let dir = f.path();
+        let lock = File::options().read(true).write(true).open(dir.join(LOCK));
+        // Whoever is still exporting holds it.
+        if lock.is_ok_and(|l| l.try_lock().is_ok()) {
+            remove_workshop(&dir);
         }
     }
 }
@@ -697,8 +746,9 @@ fn open_encoder(plan: &Plan, state: &State, part: &Path) -> Result<Box<dyn Encod
 }
 
 /// `.srt` and `.vtt` beside the video: when asked for, and always when the captions exist but are not in the
-/// picture, or they would be lost.
-fn subtitles(plan: &Plan) -> Result<()> {
+/// picture, or they would be lost. Nobody was asked about files already there, which may have been corrected by
+/// hand, so those are set aside.
+fn subtitles(plan: &Plan, state: &State) -> Result<()> {
     let s = &plan.settings;
     if !s.sidecar_captions && (s.burn_captions || !plan.project.captions.enabled) {
         return Ok(());
@@ -709,10 +759,40 @@ fn subtitles(plan: &Plan) -> Result<()> {
     }
     for (ext, text) in [("srt", captions::to_srt(&cues)), ("vtt", captions::to_vtt(&cues))] {
         let f = plan.out.with_extension(ext);
-        crate::project::replace(&f, text.as_bytes())
-            .map_err(|e| explain(e.into(), &format!("não foi possível gravar {}", f.display())))?;
+        let failed =
+            |e: std::io::Error| explain(e.into(), &format!("não foi possível gravar {}", f.display()));
+        if std::fs::read(&f).is_ok_and(|old| old == text.as_bytes()) {
+            continue;
+        }
+        if std::fs::symlink_metadata(&f).is_ok() {
+            let old = free_name(&f, "anterior");
+            std::fs::rename(&f, &old).map_err(failed)?;
+            state.warn(format!(
+                "Já havia legendas em {}: elas agora estão em {}.",
+                name_of(&f),
+                name_of(&old)
+            ));
+        }
+        crate::project::replace(&f, text.as_bytes()).map_err(failed)?;
     }
     Ok(())
+}
+fn name_of(f: &Path) -> String {
+    f.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+/// "aula.srt" -> "aula (anterior).srt", "aula (anterior 2).srt"...
+fn free_name(f: &Path, tag: &str) -> PathBuf {
+    let part = |s: Option<&std::ffi::OsStr>| s.unwrap_or_default().to_string_lossy().into_owned();
+    let (stem, ext) = (part(f.file_stem()), part(f.extension()));
+    let mut n = 1;
+    loop {
+        let n_ = if n == 1 { String::new() } else { format!(" {n}") };
+        let free = f.with_file_name(format!("{stem} ({tag}{n_}).{ext}"));
+        if std::fs::symlink_metadata(&free).is_err() {
+            return free;
+        }
+        n += 1;
+    }
 }
 
 #[cfg(test)]

@@ -38,7 +38,7 @@ pub(super) struct TakePlan {
     pub cuts: Vec<(TimeRange, CutReason)>,
     /// Silent but busy: worth seeing, not worth waiting for.
     pub busy: Vec<TimeRange>,
-    /// Pauses as a whole (clicks excluded), fast-forwarded when they are not cut.
+    /// Pauses as a whole (clicks and the computer's sound excluded), fast-forwarded when they are not cut.
     pub quiet: Vec<TimeRange>,
     /// Speech that stays.
     pub speech: Vec<TimeRange>,
@@ -94,14 +94,21 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
             }
         },
     };
+    // Somebody on the other side of a call, or the video being shown: as much a part of the take as the voice.
+    let playing = match (&a.system, &take.system) {
+        (Some(l), Some(m)) => sounding(l, m.offset.clamp(-duration, duration), whole),
+        _ => vec![],
+    };
     if words.is_empty() && voice.is_empty() {
-        plan.quiet = idle_stretches(&plan.activity, whole);
+        plan.quiet = idle_stretches(&plan.activity, &playing, whole);
         return plan;
     }
 
     // ---- words to drop, unless a click happens on them
     let mut drop = words_to_drop(&words, &lang, o);
-    let near_word = click_windows(&plan.telemetry, duration, CLICK_BEFORE_WORD, CLICK_AFTER_WORD);
+    let mut near_word = click_windows(&plan.telemetry, duration, CLICK_BEFORE_WORD, CLICK_AFTER_WORD);
+    near_word.extend(&playing);
+    let near_word = merge_ranges(near_word, 0);
     let dropped = {
         let mut v: Vec<(TimeRange, CutReason)> = vec![];
         let mut i = 0;
@@ -160,7 +167,9 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         .collect();
 
     // ---- the gaps between kept speech
-    let clicks = click_windows(&plan.telemetry, duration, CLICK_BEFORE, CLICK_AFTER);
+    let mut untouched = click_windows(&plan.telemetry, duration, CLICK_BEFORE, CLICK_AFTER);
+    untouched.extend(&playing);
+    let untouched = merge_ranges(untouched, 0);
     let breath = 2 * o.padding.clamp(0, 2 * SEC);
     let min_silence = o.min_silence.max(MIN_CUT);
     let mut raw: Vec<(TimeRange, CutReason)> = vec![];
@@ -209,7 +218,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         }
         let words_inside: Vec<TimeRange> = inside.iter().map(|d| d.0).collect();
         for pause in subtract(span, &words_inside) {
-            for idle in subtract(pause, &clicks) {
+            for idle in subtract(pause, &untouched) {
                 plan.quiet.push(idle);
                 let (busy, still) = plan.activity.split(idle);
                 plan.busy
@@ -221,7 +230,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         }
     }
     plan.cuts = join_cuts(raw, |island| {
-        overlaps_any(&keep, island) || overlaps_any(&clicks, island) || plan.activity.is_busy(island)
+        overlaps_any(&keep, island) || overlaps_any(&untouched, island) || plan.activity.is_busy(island)
     });
     plan.speech = keep;
     plan
@@ -374,6 +383,28 @@ fn voiced(l: &LevelTrack, offset: Us, whole: TimeRange) -> Option<Vec<TimeRange>
     Some(v.iter().filter_map(|r| r.intersect(&whole)).collect())
 }
 
+/// When the computer was playing something. Its sound is recorded digitally, so silence is silence and a fixed
+/// level is right here. The short silences inside what plays belong to it.
+fn sounding(l: &LevelTrack, offset: Us, whole: TimeRange) -> Vec<TimeRange> {
+    const AUDIBLE_DB: f32 = -60.0;
+    const AROUND: Us = 200 * MS;
+    const INSIDE: Us = SEC;
+    if !(MS..=SEC).contains(&l.hop) {
+        return vec![];
+    }
+    let mut v: Vec<TimeRange> = vec![];
+    for (i, _) in l.db.iter().enumerate().filter(|(_, d)| **d >= AUDIBLE_DB) {
+        let at = offset + i as Us * l.hop;
+        match v.last_mut() {
+            Some(r) if at - r.end <= INSIDE => r.end = at + l.hop,
+            _ => v.push(TimeRange::new(at, at + l.hop)),
+        }
+    }
+    v.iter()
+        .filter_map(|r| TimeRange::new(r.start - AROUND, r.end + AROUND).intersect(&whole))
+        .collect()
+}
+
 /// With no words to confirm it, energy is speech only if there is enough of it away from the keyboard and the
 /// mouse button. Otherwise a silent demo would be cut to the rhythm of its typing.
 fn only_voice(v: Vec<TimeRange>, t: &Telemetry, duration: Us) -> Vec<TimeRange> {
@@ -459,7 +490,10 @@ fn words_to_drop(words: &[Spoken], lang: &str, o: &AutoEditOptions) -> Vec<Optio
             let after = words.get(i + 1).map_or(Us::MAX, |n| n.at.start - w.at.end);
             // "So." alone is an answer, and an opening "So" is the speaker's style.
             let isolated = [before, after].iter().all(|g| *g >= 150 * MS && *g < Us::MAX);
-            let soft = isolated && !w.ends && is_soft_filler(&w.key, lang);
+            // Whoever speaks slowly pauses around every word, so the pauses alone prove nothing: the transcript
+            // must also have set the word apart from the sentence.
+            let apart = w.text.ends_with(',') && i.checked_sub(1).is_some_and(|j| is_pausing(&words[j].text));
+            let soft = isolated && apart && is_soft_filler(&w.key, lang);
             let hard = is_hesitation(&w.key, lang) && !w.text.ends_with('?') && w.at.len() >= MIN_WORD_CUT;
             if soft || hard {
                 drop[i] = Some(CutReason::Filler);
@@ -467,7 +501,7 @@ fn words_to_drop(words: &[Spoken], lang: &str, o: &AutoEditOptions) -> Vec<Optio
         }
     }
     if o.remove_retakes {
-        mark_retakes(words, &mut drop);
+        mark_retakes(words, lang, &mut drop);
     }
     drop
 }
@@ -498,7 +532,7 @@ fn is_hesitation(key: &str, lang: &str) -> bool {
         // A held "ééé" is a hesitation; "é" is a verb.
         || (lang == "pt" && c == "é" && key.chars().count() >= 2)
 }
-/// Real words, fillers only when a pause isolates them.
+/// Real words, fillers only when pauses and commas isolate them.
 fn is_soft_filler(key: &str, lang: &str) -> bool {
     let list: &[&str] = match lang {
         "en" => &["like", "so", "well", "right", "okay", "basically"],
@@ -516,14 +550,70 @@ fn is_emphatic(key: &str) -> bool {
     ];
     T.contains(&key)
 }
+/// Words that stand twice in a row in a correct sentence: "vous vous connectez", "die, die wir brauchen",
+/// "ele para para pensar". A stutter on one of them stays, which costs less than breaking a sentence.
+fn is_double(key: &str, lang: &str) -> bool {
+    let list: &[&str] = match lang {
+        "en" => &["is", "do", "her", "in", "on"],
+        "pt" => &["para", "se"],
+        "es" => &["para"],
+        "fr" => &["nous", "vous"],
+        "de" => &["die", "der", "das", "dem", "den", "sie"],
+        _ => &[],
+    };
+    list.contains(&key)
+}
+/// Part of a number, a code or a spelled name, where repeating is the content. The articles spelled like "one"
+/// are in it: losing the cut of a stutter is nothing next to teaching a wrong number.
+fn is_dictated(key: &str, lang: &str) -> bool {
+    let list = match lang {
+        "en" => {
+            "zero oh one two three four five six seven eight nine ten eleven twelve teen twenty thirty forty \
+             fifty sixty seventy eighty ninety hundred thousand point dot dash slash double"
+        }
+        "pt" => {
+            "zero um uma dois duas três quatro cinco seis meia sete oito nove dez onze doze treze torze quinze \
+             vinte trinta quarenta cinquenta sessenta setenta oitenta noventa cem cento centos mil ponto \
+             vírgula traço barra dáblio"
+        }
+        "es" => {
+            "cero un uno una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince \
+             veinte veinti treinta cuarenta cincuenta sesenta setenta ochenta noventa cien ciento cientos mil \
+             punto coma guion guión barra"
+        }
+        "fr" => {
+            "zéro un une deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize \
+             vingt trente quarante cinquante soixante cent mille point virgule tiret slash"
+        }
+        "de" => {
+            "null ein eins eine zwei zwo drei vier fünf sechs sieben acht neun zehn elf zwölf zwanzig dreißig \
+             vierzig fünfzig sechzig siebzig achtzig neunzig hundert tausend punkt komma strich"
+        }
+        "it" => {
+            "zero un uno una due tre quattro cinque sei sette otto nove dieci undici dodici tredici quattordici \
+             quindici sedici venti trenta quaranta cinquanta sessanta settanta ottanta novanta cento mille \
+             punto virgola trattino barra"
+        }
+        _ => "",
+    };
+    let mut c = key.chars();
+    let letter = matches!((c.next(), c.next()), (Some(l), None) if !"aeioyéàó".contains(l));
+    letter
+        || key.chars().any(char::is_numeric)
+        || list.split(' ').any(|n| {
+            // "ventidue", "sixteen", "zweiundzwanzig"
+            key == n || n.chars().count() > 3 && (key.starts_with(n) || key.ends_with(n))
+        })
+}
 
 /// The same words said again: the first attempt goes.
 ///
 /// Only what is certainly a restart: the attempt is repeated in full (at once when it is short, after a pause
 /// when it is a whole sentence), or stopped in the middle of a word. Two sentences that merely begin alike
 /// ("Quero aprender. Quero crescer.") are rhetoric and stay.
-fn mark_retakes(words: &[Spoken], drop: &mut [Option<CutReason>]) {
+fn mark_retakes(words: &[Spoken], lang: &str, drop: &mut [Option<CutReason>]) {
     const LONGEST: usize = 25;
+    let listed = ["en", "pt", "es", "fr", "de", "it"].contains(&lang);
     let live: Vec<usize> = (0..words.len()).filter(|i| drop[*i].is_none()).collect();
     let word = |k: usize| &words[live[k]];
     let mut k = 0;
@@ -538,10 +628,17 @@ fn mark_retakes(words: &[Spoken], drop: &mut [Option<CutReason>]) {
                 .take_while(|j| word(k + j).key == word(k + n + j).key)
                 .count();
             if same == n {
-                let numbers = (0..n).all(|j| word(k + j).key.chars().all(char::is_numeric));
-                return !numbers
+                let dictated = (0..n).filter(|j| is_dictated(&word(k + j).key, lang)).count();
+                // A long sentence may have a number in it; something short, or mostly digits, is one. In a
+                // language without lists here there is no telling what something short is.
+                return (n > 3 && dictated * 2 < n || dictated == 0 && listed)
                     && match n {
-                        1 => gap < 1500 * MS && !is_pausing(&last.text) && !is_emphatic(&last.key),
+                        1 => {
+                            gap < 1500 * MS
+                                && !is_pausing(&last.text)
+                                && !is_emphatic(&last.key)
+                                && !is_double(&last.key, lang)
+                        }
                         2 => gap < 1500 * MS && !is_pausing(&last.text),
                         // "aqui eu digito, aqui eu digito o nome" goes on; "eu te amo, eu te amo, viu" does not.
                         3 => {
@@ -707,7 +804,7 @@ impl Activity {
         let still = subtract(idle, &busy);
         (busy, still)
     }
-    fn is_busy(&self, r: TimeRange) -> bool {
+    pub fn is_busy(&self, r: TimeRange) -> bool {
         overlaps_any(&self.work, r)
     }
 }
@@ -734,11 +831,13 @@ fn movements(cursor: &[CursorSample]) -> Vec<TimeRange> {
 }
 
 /// A demo without voice: silence is its normal state, so nothing is cut and only the waiting goes faster.
-fn idle_stretches(a: &Activity, whole: TimeRange) -> Vec<TimeRange> {
+fn idle_stretches(a: &Activity, playing: &[TimeRange], whole: TimeRange) -> Vec<TimeRange> {
     if !a.known {
         return vec![];
     }
-    subtract(whole, &a.any)
+    let mut busy = a.any.clone();
+    busy.extend(playing);
+    subtract(whole, &merge_ranges(busy, 0))
         .into_iter()
         .map(|r| TimeRange::new(r.start + IDLE_MARGIN, r.end - IDLE_MARGIN))
         .filter(|r| r.len() >= MIN_SPEED_SPAN)
