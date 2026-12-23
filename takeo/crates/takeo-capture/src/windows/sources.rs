@@ -393,6 +393,8 @@ fn file_description(path: &str) -> Option<String> {
 #[derive(Default)]
 pub struct Unseen {
     hidden: Vec<isize>,
+    /// Said once: `refresh` runs ten times a second.
+    refused: Vec<isize>,
 }
 impl Unseen {
     /// False when Windows cannot do it (before the 2004 version). The alternative there is a black box, which is
@@ -414,7 +416,10 @@ impl Unseen {
                 match SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE) {
                     Ok(()) => self.hidden.push(h.0 as isize),
                     Err(e) => {
-                        tracing::warn!("window not excluded from the recording: {e:?}");
+                        if !self.refused.contains(&(h.0 as isize)) {
+                            self.refused.push(h.0 as isize);
+                            tracing::warn!("window not excluded from the recording: {e:?}");
+                        }
                         all = false;
                     }
                 }

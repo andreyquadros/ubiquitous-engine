@@ -272,7 +272,7 @@ impl Mp4Writer {
         };
         let attrs = attributes(6)?;
         let encoded = encoded_type(cfg)?;
-        let path = wide(&cfg.path);
+        let path = wide_path(&cfg.path);
         // SAFETY: attribute setters copy their arguments, `path` ends in zero and outlives the call, and every object
         // is owned by a smart pointer whose release order is that of the fields of `Mp4Writer`.
         unsafe {
