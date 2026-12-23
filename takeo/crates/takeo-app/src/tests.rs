@@ -18,6 +18,7 @@ use std::time::Instant;
 use takeo_capture::Permission;
 use takeo_core::model::{Clip, Project};
 use takeo_core::time::SEC;
+use takeo_engine::ProjectDir;
 
 const SIZES: [(&str, Vec2, f32); 3] = [
     ("", vec2(1360.0, 840.0), 1.0),
@@ -476,4 +477,45 @@ fn interrupted_recordings_are_looked_for_again_and_wherever_the_project_is() {
     until(&mut h, "not offered twice", |a| {
         a.library.interrupted == [far.clone()]
     });
+}
+
+#[test]
+fn what_the_editor_does_while_more_is_recorded_stays() {
+    let _turn = speak(Lang::PtBr);
+    let t = tempfile::tempdir().unwrap();
+    let path = project(t.path(), "Aula", 3);
+    let mut s = Settings {
+        projects: t.path().into(),
+        ..settings(Lang::PtBr)
+    };
+    s.record.countdown = 0;
+    let mut h = app(Arc::default(), s, vec2(960.0, 600.0), 1.0);
+    let ctx = h.ctx.clone();
+    h.state_mut().go(&ctx, Go::Open(path.clone()));
+    until(&mut h, "editor", |a| a.editor.is_some());
+    let dir = ProjectDir { dir: path.clone() };
+    h.state_mut().go(&ctx, Go::Record(Some(dir)));
+    let sh = h.state().recorder.as_ref().unwrap().shared.clone();
+    until(&mut h, "loaded", |_| sh.state().loaded.is_some());
+    sh.record();
+    until(&mut h, "recording", |_| sh.state().phase.live());
+    // A transcription that ends now, for example.
+    let rename = |a: &mut App, name: &str| {
+        let mut p = a.editor.as_ref().unwrap().project().clone();
+        p.name = name.into();
+        a.editor.as_mut().unwrap().put(p);
+    };
+    rename(h.state_mut(), "Saved by the editor");
+    let on_disk =
+        || -> Project { serde_json::from_slice(&std::fs::read(path.join("project.json")).unwrap()).unwrap() };
+    until(&mut h, "saved", |_| on_disk().name == "Saved by the editor");
+    sh.stop();
+    // Not saved yet when the recording ends.
+    rename(h.state_mut(), "Only in memory");
+    until(&mut h, "finished", |a| a.recorder.is_none());
+    // The automatic edit has already begun and may change the rest.
+    for p in [h.state().editor.as_ref().unwrap().project(), &on_disk()] {
+        let has = (p.name.as_str(), p.takes.len(), p.clips.len());
+        assert_eq!(has, ("Only in memory", 1, 2));
+    }
 }

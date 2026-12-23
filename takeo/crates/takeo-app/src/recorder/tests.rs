@@ -614,3 +614,38 @@ fn without_displays_the_bar_still_appears_and_says_so() {
     sh.record();
     assert_eq!(sh.state().phase, Phase::Setup);
 }
+
+#[test]
+fn recording_more_joins_the_project_as_it_is_now() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
+    let path = h.state().folder.path().join("Aula.takeo");
+    std::fs::create_dir_all(&path).unwrap();
+    let save = |name: &str| {
+        let p = Project {
+            name: name.into(),
+            ..Default::default()
+        };
+        std::fs::write(path.join("project.json"), serde_json::to_vec(&p).unwrap()).unwrap();
+    };
+    save("Before");
+    let d = h.state_mut();
+    let dir = ProjectDir { dir: path.clone() };
+    d.rec = Some(Recorder::open(
+        &d.rec.as_ref().unwrap().shared.ctx.clone(),
+        d.fake.clone(),
+        &d.settings,
+        Some((dir, "Aula".into())),
+    ));
+    until(&mut h, "loaded", |d| {
+        d.rec.as_ref().unwrap().shared.state().loaded.is_some()
+    });
+    let sh = start(&mut h);
+    save("Meanwhile");
+    sh.stop();
+    until(&mut h, "finished", |d| d.end.is_some());
+    let Some(Outcome::Finished { project, .. }) = h.state_mut().end.take() else {
+        panic!("not finished")
+    };
+    assert_eq!((project.name.as_str(), project.takes.len()), ("Meanwhile", 1));
+}

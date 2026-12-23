@@ -166,6 +166,14 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
     let event = take
         .and_then(|take| {
             tidy(&dir, &take, &presses, &req.settings);
+            // The editor went on working in this project, and saving it, while this was being recorded.
+            let project = project.map(|before| match sh.platform.open_project(&dir.dir) {
+                Ok((_, p)) => p,
+                Err(e) => {
+                    tracing::warn!("project not read again: {e:#}");
+                    before
+                }
+            });
             // `{:#}` shows the reason too, not only the step that failed.
             sh.platform
                 .add_take(&dir, project, take, &req.settings)

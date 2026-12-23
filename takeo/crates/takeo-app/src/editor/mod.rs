@@ -137,6 +137,36 @@ impl Editor {
         e
     }
 
+    pub fn dir(&self) -> &std::path::Path {
+        &self.desk.doc.dir.dir
+    }
+    #[cfg(test)]
+    pub fn project(&self) -> &Project {
+        self.desk.p()
+    }
+    #[cfg(test)]
+    pub fn put(&mut self, p: Project) {
+        self.desk.doc.replace(p);
+    }
+    /// A recording joined the project on the disk: its takes come to the document that is open, which may be ahead
+    /// of the file, and the automatic edit starts again with them.
+    pub fn recorded(&mut self, ctx: &egui::Context, shell: &Shell, saved: &Project) {
+        let mut p = Project::clone(self.desk.p());
+        let new: Vec<&Take> = saved
+            .takes
+            .iter()
+            .filter(|t| p.takes.iter().all(|o| o.id != t.id))
+            .collect();
+        let of_new =
+            |c: &&Clip| matches!(&c.source, ClipSource::Take { take } if new.iter().any(|t| t.id == *take));
+        p.clips.extend(saved.clips.iter().filter(of_new).cloned());
+        p.takes.extend(new.into_iter().cloned());
+        self.desk.doc.replace(p);
+        self.auto
+            .start(ctx, &mut self.desk, &self.engine, shell.auto_request());
+        self.sync();
+    }
+
     /// Channels and state machines; also runs while the window is hidden.
     pub fn logic(&mut self, ctx: &egui::Context, _shell: &mut Shell) {
         let d = &mut self.desk;

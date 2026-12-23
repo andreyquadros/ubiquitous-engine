@@ -313,6 +313,19 @@ impl App {
             }
         }
     }
+    /// A recording ended. What the editor did in the meantime, saved or not, stays.
+    fn recorded(&mut self, ctx: &egui::Context, dir: ProjectDir, project: Project) {
+        if let Some(e) = self.editor.as_mut().filter(|e| e.dir() == dir.dir) {
+            e.recorded(ctx, &self.shell, &project);
+            self.screen = Screen::Editor;
+            self.save_editor();
+        } else if self.save_editor() {
+            self.edit(ctx, dir, project, true);
+        } else {
+            // The open one could not be saved: it stays, and the new one waits in the list.
+            self.shell.settings.remember(dir.dir);
+        }
+    }
     fn failed(&mut self, path: &Path, why: &str) {
         let name = file_name(path);
         self.say(Tone::Bad, tf(K::OpenFailed, &[("name", &name), ("why", &why)]));
@@ -553,7 +566,7 @@ impl App {
         match end {
             Outcome::Closed => {}
             Outcome::Finished { dir, project, note } => {
-                self.edit(ctx, dir, *project, true);
+                self.recorded(ctx, dir, *project);
                 if let Some(n) = note {
                     self.say(Tone::Warn, n);
                 }
@@ -790,9 +803,9 @@ impl eframe::App for App {
         [0.0; 4]
     }
     fn on_exit(&mut self) {
-        // Finishes and keeps a recording that was still running.
-        self.recorder = None;
+        // Finishes and keeps a recording that was still running. It may join the project that is open.
         self.save_editor();
+        self.recorder = None;
         if self.shell.settings != self.kept {
             self.write_settings();
         }
