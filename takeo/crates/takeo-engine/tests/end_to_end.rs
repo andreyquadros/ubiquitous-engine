@@ -203,7 +203,9 @@ fn cancelling_keeps_the_file_that_was_there() {
     job.cancel();
     let e = job.wait().unwrap_err();
     assert_eq!(e.downcast_ref(), Some(&Error::Cancelled), "{e:#}");
-    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    // At once, and not at the end of the video: on the CI the frames under way take seconds, beside a 4K export
+    // without a graphics card.
+    assert!(t.elapsed() < Duration::from_secs(12), "{:?}", t.elapsed());
     assert_eq!(std::fs::read_to_string(&out).unwrap(), "antigo");
     assert_eq!(leftovers(&dir), [""; 0]);
 }
