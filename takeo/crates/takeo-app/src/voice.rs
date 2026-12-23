@@ -25,6 +25,8 @@ pub struct Voice {
     platform: Arc<dyn Platform>,
     running: HashMap<&'static str, Download>,
     known: HashMap<&'static str, Model>,
+    /// The model that could not be removed, and why.
+    pub stuck: Option<(String, String)>,
 }
 impl Voice {
     pub fn new(platform: Arc<dyn Platform>) -> Self {
@@ -40,6 +42,7 @@ impl Voice {
             platform,
             running: HashMap::new(),
             known,
+            stuck: None,
         }
     }
     pub fn models(&self) -> &[ModelInfo] {
@@ -101,6 +104,18 @@ impl Voice {
                     end,
                 },
             );
+        }
+    }
+    /// For the space, or because the file was damaged: downloading again is the way out.
+    pub fn remove(&mut self, id: &str) {
+        self.stuck = None;
+        match self.platform.remove_model(id) {
+            Ok(()) => {
+                if let Some(m) = self.known.get_mut(id) {
+                    *m = Model::Absent;
+                }
+            }
+            Err(e) => self.stuck = Some((id.into(), e.to_string())),
         }
     }
     /// What was already downloaded is kept for the next time.

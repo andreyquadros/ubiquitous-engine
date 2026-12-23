@@ -33,6 +33,8 @@ struct Fake {
     fail_save: AtomicBool,
     no_preview: bool,
     reply: Mutex<AssistantReply>,
+    /// The conversation each time something was asked.
+    asked: Mutex<Vec<Vec<ChatMessage>>>,
 }
 struct FakePlayback {
     gpu: takeo_render::Gpu,
@@ -300,10 +302,14 @@ impl Engine for Fake {
         &self,
         _: AiConfig,
         _: &Project,
-        _: &[ChatMessage],
+        history: &[ChatMessage],
         _: Us,
-        _: &AtomicBool,
+        cancel: &AtomicBool,
     ) -> Result<AssistantReply> {
+        self.asked.lock().push(history.to_vec());
+        while self.hold.load(Relaxed) && !cancel.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(3));
+        }
         Ok(self.reply.lock().clone())
     }
     fn metadata(&self, _: AiConfig, _: &Project, _: &AtomicBool) -> Result<Metadata> {
@@ -947,6 +953,56 @@ fn the_assistant_answers_with_edits_that_can_be_undone() {
     assert_eq!(r.p().name, "Outro");
     r.shot("assistant-answer");
     r.undone(&before);
+}
+
+#[test]
+fn an_answer_about_another_version_of_the_video_changes_nothing() {
+    let fake = Fake::default();
+    fake.hold.store(true, Relaxed);
+    *fake.reply.lock() = AssistantReply {
+        text: "Cortei o trecho.".into(),
+        ops: vec![EditOp::CutRange {
+            start: 20 * SEC,
+            end: 22 * SEC,
+        }],
+    };
+    let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), fake, true);
+    r.click(t(K::AssistantTab));
+    r.click(t(K::Idea4));
+    // Everything after it moves five seconds: 20 s is another part of the video now.
+    assert!(r.d().doc.op(EditOp::CutRange {
+        start: 8 * SEC,
+        end: 13 * SEC,
+    }));
+    let mine = r.p().clone();
+    r.fake.hold.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    r.h.get_by_label(t(K::ReplyTooLate));
+    assert!(r.h.query_by_label("Cortei o trecho.").is_none());
+    assert_eq!(*r.p(), mine);
+}
+
+#[test]
+fn a_cancelled_request_is_not_sent_with_the_next_one() {
+    let fake = Fake::default();
+    fake.hold.store(true, Relaxed);
+    let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), fake, true);
+    r.click(t(K::AssistantTab));
+    r.click(t(K::Idea1));
+    r.click(t(K::Cancel));
+    r.h.get_by_label(t(K::AskCancelled));
+    r.fake.hold.store(false, Relaxed);
+    r.click(t(K::AssistantField));
+    r.h.get_by_label(t(K::AssistantField))
+        .type_text("Deixe as legendas maiores");
+    r.settle();
+    r.click(t(K::Send));
+    std::thread::sleep(Duration::from_millis(30));
+    r.settle();
+    let asked = r.fake.asked.lock();
+    let last: Vec<&str> = asked.last().unwrap().iter().map(|m| m.text.as_str()).collect();
+    assert_eq!((asked.len(), last), (2, vec!["Deixe as legendas maiores"]));
 }
 
 #[test]

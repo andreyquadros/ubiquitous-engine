@@ -181,7 +181,7 @@ impl Ear<'_> {
 
 fn load(model: &Path, gpu: bool) -> Result<WhisperContext> {
     let preset =
-        preset(model).ok_or("o arquivo do modelo de voz está danificado; apague-o e baixe de novo")?;
+        preset(model).ok_or("o arquivo do modelo de voz está danificado; remova-o e baixe de novo")?;
     let mut p = WhisperContextParameters::default();
     p.use_gpu(gpu);
     // With flash attention there are no attention weights to look at, and word times are silently not computed.
@@ -191,7 +191,7 @@ fn load(model: &Path, gpu: bool) -> Result<WhisperContext> {
         dtw_mem_size: 128 << 20,
     });
     WhisperContext::new_with_params(model, p).map_err(|e| {
-        format!("não foi possível abrir o modelo de voz ({e}); se continuar, apague-o e baixe de novo")
+        format!("não foi possível abrir o modelo de voz ({e}); se continuar, remova-o e baixe de novo")
     })
 }
 

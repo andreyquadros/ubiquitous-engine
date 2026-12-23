@@ -33,6 +33,7 @@ crate::messages! {
     SaveFailed: "Não foi possível salvar o projeto. {why}", "Could not save the project. {why}";
     SettingsFailed: "Não foi possível guardar as configurações. {why}", "Could not keep the settings. {why}";
     TakeKept: "A gravação está guardada, mas não virou projeto. {why}", "The recording is safe, but it did not become a project. {why}";
+    MoreNotes: "e mais {n}", "and {n} more";
     ShowFolder: "Mostrar na pasta", "Show in folder";
     RevealFailed: "Não foi possível abrir a pasta. {why}", "Could not open the folder. {why}";
     NothingToRecover: "Não há vídeo aproveitável nesta gravação.", "There is no usable video in this recording.";
@@ -51,10 +52,16 @@ pub struct Shell {
     pub keys: std::collections::HashMap<takeo_ai::Provider, String>,
 }
 impl Shell {
+    /// The key for the service in use; empty when there is none.
+    pub fn key(&self) -> String {
+        let a = &self.settings.ai;
+        let key = self.keys.get(&a.provider).filter(|_| a.key_fits());
+        key.cloned().unwrap_or_default()
+    }
     /// The AI settings with their key; `None` when it is off or has no key.
     pub fn ai(&self) -> Option<AiConfig> {
         let a = &self.settings.ai;
-        let key = self.keys.get(&a.provider).cloned().unwrap_or_default();
+        let key = self.key();
         let ready = !key.is_empty() || a.provider == takeo_ai::Provider::Compatible;
         (a.enabled && ready).then(|| AiConfig {
             provider: a.provider,
@@ -124,6 +131,8 @@ pub(crate) struct Opened {
     dir: ProjectDir,
     project: Box<Project>,
     auto: bool,
+    /// What had to be repaired in it.
+    notes: Vec<String>,
 }
 pub(crate) struct Work {
     pub(crate) text: String,
@@ -314,6 +323,23 @@ impl App {
         self.say(Tone::Bad, tf(K::OpenFailed, &[("name", &name), ("why", &why)]));
     }
 
+    /// Work may be missing from what was opened: it is said before the person goes on, and stays until closed.
+    fn repaired(&mut self, folder: PathBuf, notes: &[String]) {
+        for n in notes {
+            tracing::warn!(project = %folder.display(), "{n}");
+        }
+        let mut text = notes.iter().take(3).cloned().collect::<Vec<_>>().join("\n");
+        if notes.len() > 3 {
+            text = format!("{text}\n{}", tf(K::MoreNotes, &[("n", &(notes.len() - 3))]));
+        }
+        self.notice = Some(Notice {
+            tone: Tone::Warn,
+            text,
+            folder: Some(folder),
+            at: Instant::now(),
+        });
+    }
+
     /// Projects open; videos become a new project.
     fn open(&mut self, ctx: &egui::Context, files: Vec<PathBuf>) {
         if self.work.is_some() || self.recorder.is_some() || !self.save_editor() {
@@ -335,11 +361,12 @@ impl App {
             }
             let text = tf(K::Opening, &[("name", &name)]);
             self.work(ctx, text, name, move |p| {
-                let (dir, project) = p.open_project(&first)?;
+                let o = p.open_project(&first)?;
                 Ok(Opened {
-                    dir,
-                    project: Box::new(project),
+                    dir: o.dir,
+                    project: Box::new(o.project),
                     auto: false,
+                    notes: o.notes,
                 })
             });
         } else {
@@ -360,6 +387,7 @@ impl App {
                     dir,
                     project,
                     auto: false,
+                    notes: vec![],
                 })
             });
         }
@@ -371,19 +399,20 @@ impl App {
             let dir = ProjectDir { dir: path };
             let take = worker::recover(&dir).ok_or_else(|| anyhow::anyhow!(t(K::NothingToRecover)))?;
             // It may have been the second recording of a project.
-            let project = dir
+            let old = dir
                 .dir
                 .join("project.json")
                 .is_file()
                 .then(|| p.open_project(&dir.dir))
-                .transpose()?
-                .map(|o| o.1);
+                .transpose()?;
+            let (project, notes) = old.map(|o| (o.project, o.notes)).unzip();
             let project = Box::new(p.add_take(&dir, project, take, &settings)?);
             std::fs::remove_file(dir.dir.join(worker::MARKER))?;
             Ok(Opened {
                 dir,
                 project,
                 auto: true,
+                notes: notes.unwrap_or_default(),
             })
         });
     }
@@ -438,7 +467,10 @@ impl App {
 
     fn channels(&mut self, ctx: &egui::Context) {
         while let Ok(files) = self.inbox.1.try_recv() {
-            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+            // The recorder hides the window on purpose.
+            if self.recorder.is_none() {
+                to_front(ctx);
+            }
             if !files.is_empty() {
                 self.open(ctx, files);
             }
@@ -468,7 +500,11 @@ impl App {
             match w.rx.try_recv() {
                 Ok(Ok(o)) => {
                     self.work = None;
+                    let folder = o.dir.dir.clone();
                     self.edit(ctx, o.dir, *o.project, o.auto);
+                    if self.editor.is_some() && !o.notes.is_empty() {
+                        self.repaired(folder, &o.notes);
+                    }
                 }
                 Ok(Err(why)) => {
                     self.work = None;
@@ -548,7 +584,7 @@ impl App {
         };
         self.recorder = None;
         ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+        to_front(ctx);
         ctx.request_repaint_of(ViewportId::ROOT);
         match end {
             Outcome::Closed => {}
@@ -664,7 +700,7 @@ impl App {
     }
     fn show_notice(&mut self, ctx: &egui::Context) {
         let Some(n) = &self.notice else { return };
-        if n.tone != Tone::Bad {
+        if n.tone != Tone::Bad && n.folder.is_none() {
             let left = NOTICE.saturating_sub(n.at.elapsed());
             if left.is_zero() {
                 self.notice = None;
@@ -717,6 +753,12 @@ impl App {
             self.reveal(&f);
         }
     }
+}
+
+/// The systems refuse to focus a window that is minimised.
+fn to_front(ctx: &egui::Context) {
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
 }
 
 impl eframe::App for App {

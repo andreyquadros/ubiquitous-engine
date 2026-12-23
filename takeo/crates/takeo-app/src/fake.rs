@@ -15,7 +15,7 @@ use takeo_capture::{
 };
 use takeo_core::geom::Rect;
 use takeo_core::model::{Clip, MediaRef, Project, Take};
-use takeo_engine::ProjectDir;
+use takeo_engine::{Opened, ProjectDir};
 use takeo_speech::{ModelInfo, SpeechError};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,10 +39,15 @@ pub struct Fake {
     pub keys: Mutex<Vec<(Provider, String)>>,
     pub keychain_fails: bool,
     pub test: Mutex<Result<String, AiError>>,
+    /// Address and key of each test of the service.
+    pub sent: Mutex<Vec<(String, String)>>,
     pub installed: Mutex<Vec<String>>,
     pub saved: Mutex<Vec<Settings>>,
+    /// What every project that opens had wrong.
+    pub notes: Mutex<Vec<String>>,
     pub models: Vec<ModelInfo>,
     pub download_waits: Arc<AtomicBool>,
+    pub remove_fails: AtomicBool,
 }
 impl Default for Fake {
     fn default() -> Self {
@@ -69,14 +74,17 @@ impl Default for Fake {
             keys: Default::default(),
             keychain_fails: false,
             test: Mutex::new(Ok("claude-sonnet-5".into())),
+            sent: Default::default(),
             installed: Default::default(),
             saved: Default::default(),
+            notes: Default::default(),
             models: vec![
                 model("small", "Rápido", 190, false),
                 model("turbo", "Equilibrado", 574, true),
-                model("large", "Mais preciso", 1080, false),
+                model("large", "Mais preciso, mais lento", 1080, false),
             ],
             download_waits: Default::default(),
+            remove_fails: Default::default(),
         }
     }
 }
@@ -253,9 +261,12 @@ impl Platform for Fake {
         std::fs::create_dir_all(&dir)?;
         Ok(ProjectDir { dir })
     }
-    fn open_project(&self, path: &Path) -> anyhow::Result<(ProjectDir, Project)> {
-        let p = serde_json::from_slice(&std::fs::read(path.join("project.json"))?)?;
-        Ok((ProjectDir { dir: path.into() }, p))
+    fn open_project(&self, path: &Path) -> anyhow::Result<Opened> {
+        Ok(Opened {
+            project: serde_json::from_slice(&std::fs::read(path.join("project.json"))?)?,
+            dir: ProjectDir { dir: path.into() },
+            notes: self.notes.lock().clone(),
+        })
     }
     fn import_video(&self, dir: &ProjectDir, file: &Path) -> anyhow::Result<Take> {
         let to = "import-screen.mp4";
@@ -312,7 +323,15 @@ impl Platform for Fake {
         self.installed.lock().push(id.into());
         Ok(())
     }
-    fn test_ai(&self, _: AiConfig) -> Result<String, AiError> {
+    fn remove_model(&self, id: &str) -> std::io::Result<()> {
+        if self.remove_fails.load(Relaxed) {
+            return Err(std::io::Error::other("arquivo em uso"));
+        }
+        self.installed.lock().retain(|m| m != id);
+        Ok(())
+    }
+    fn test_ai(&self, c: AiConfig) -> Result<String, AiError> {
+        self.sent.lock().push((c.base_url, c.key));
         std::mem::replace(&mut *self.test.lock(), Err(AiError::BadKey))
     }
     fn ai_models(&self, _: AiConfig) -> Result<Vec<String>, AiError> {

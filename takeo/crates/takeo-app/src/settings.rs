@@ -136,6 +136,15 @@ pub struct AiPrefs {
     pub model: String,
     /// Only for the compatible provider.
     pub base_url: String,
+    /// The server that the key of the compatible provider was typed for.
+    pub key_server: String,
+}
+impl AiPrefs {
+    /// Another address is another company: it does not get the key of the previous one.
+    pub fn key_fits(&self) -> bool {
+        self.provider != takeo_ai::Provider::Compatible
+            || takeo_ai::server(&self.base_url).is_some_and(|s| s == self.key_server)
+    }
 }
 
 impl Settings {

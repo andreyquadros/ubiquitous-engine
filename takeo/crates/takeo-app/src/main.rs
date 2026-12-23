@@ -32,6 +32,8 @@ fn main() {
             None
         }
     };
+    #[cfg(target_os = "macos")]
+    let documents = takeo_app::documents::listen();
     let r = eframe::run_native(
         "Takeo",
         options(),
@@ -41,12 +43,18 @@ fn main() {
             if !files.is_empty() {
                 let _ = inbox.send(files);
             }
+            let ctx = cc.egui_ctx.clone();
+            let open = move |files| {
+                let _ = inbox.send(files);
+                ctx.request_repaint_of(egui::ViewportId::ROOT);
+            };
+            #[cfg(target_os = "macos")]
+            std::thread::spawn({
+                let open = open.clone();
+                move || documents.into_iter().for_each(open)
+            });
             if let Some(l) = listener {
-                let ctx = cc.egui_ctx.clone();
-                instance::listen(l, move |files| {
-                    let _ = inbox.send(files);
-                    ctx.request_repaint_of(egui::ViewportId::ROOT);
-                });
+                instance::listen(l, open);
             }
             Ok(Box::new(app))
         }),

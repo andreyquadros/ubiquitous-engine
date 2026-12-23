@@ -33,5 +33,7 @@ if ($env:CI) {
   Start-Process $out -ArgumentList "/S", "/D=$dir" -Wait
   $p = Start-Process "$dir\Takeo.exe" -ArgumentList "--self-test" -PassThru -Wait
   if ($p.ExitCode) { throw "installed Takeo --self-test: $($p.ExitCode)" }
+  $shown = (Get-Item "$dir\Takeo.exe").VersionInfo.ProductVersion
+  if ($shown -ne $Version) { throw "Takeo.exe says it is version '$shown'" }
 }
 Write-Output $out

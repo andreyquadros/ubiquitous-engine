@@ -114,6 +114,8 @@ crate::messages! {
     InUse: "Em uso", "In use";
     Use: "Usar", "Use";
     DownloadFailed: "O download parou. {why}", "The download stopped. {why}";
+    RemoveModel: "Remover modelo: {name}", "Remove model: {name}";
+    RemoveFailed: "Não foi possível remover o modelo. {why}", "Could not remove the model. {why}";
     Speech: "Idioma da sua voz", "Language you speak";
     Detect: "Detectar sozinho", "Detect it";
 
@@ -131,6 +133,7 @@ crate::messages! {
     Works: "Funcionando com {model}.", "Working with {model}.";
     KeyHelp: "Fica guardada no cofre de senhas do sistema, nunca no projeto.", "Kept in the system's password store, never in the project.";
     NotKept: "O sistema não deixou guardar a chave. Ela vale até você fechar o Takeo.", "The system did not let Takeo keep the key. It works until you close the app.";
+    OtherServer: "A chave guardada é de {server} e não é enviada para este endereço. Se ele pede uma, cole aqui.", "The saved key belongs to {server} and is not sent to this address. If it needs one, paste it here.";
     Address: "Endereço", "Address";
     Model: "Modelo", "Model";
     ModelHelp: "O padrão já é uma boa escolha.", "The default is already a good choice.";
@@ -138,6 +141,7 @@ crate::messages! {
     Default: "Padrão", "Default";
     Sent: "O que é enviado", "What is sent";
     SentHelp: "As palavras que você falou, os pontos onde você clicou, a estrutura da edição e o que você escreve na conversa. A imagem da tela, a câmera e o som não são enviados. A cobrança do uso é direto entre você e o serviço.", "The words you said, the points where you clicked, the structure of the edit and what you write in the chat. The picture of the screen, the camera and the sound are not sent. The service bills you directly for the use.";
+    SentVoiceHelp: "As palavras que você falou, os pontos onde você clicou, a estrutura da edição e o que você escreve na conversa. O som da sua voz também, porque em Legendas e voz você escolheu transcrever na internet. A imagem da tela e a câmera não são enviadas. A cobrança do uso é direto entre você e o serviço.", "The words you said, the points where you clicked, the structure of the edit and what you write in the chat. The sound of your voice too, because under Captions and voice you chose to transcribe online. The picture of the screen and the camera are not sent. The service bills you directly for the use.";
     NoKey: "Cole uma chave para testar.", "Paste a key to test.";
     BadKey: "A chave foi recusada. Confira se ela foi copiada inteira e ainda está ativa.", "The key was refused. Check that you copied all of it and that it is still active.";
     Quota: "Sem saldo ou acima do limite neste serviço. {why}", "Out of credit or over the limit on this service. {why}";
@@ -430,6 +434,7 @@ impl Prefs {
         });
         let provider = a.provider;
         let compatible = provider == Provider::Compatible;
+        let reachable = !compatible || takeo_ai::server(&a.base_url).is_some();
         if compatible {
             row(ui, t(K::Address), "", |ui| {
                 text_field(
@@ -448,7 +453,8 @@ impl Prefs {
                 }
             }
         }
-        let saved = shell.keys.get(&provider).is_some_and(|k| !k.is_empty());
+        let saved = !shell.key().is_empty();
+        let stored = shell.keys.get(&provider).is_some_and(|k| !k.is_empty());
         let running = matches!(self.test, Test::Running(..));
         let mut go = false;
         row(ui, t(K::Key), t(K::KeyHelp), |ui| {
@@ -460,12 +466,17 @@ impl Prefs {
             } else {
                 K::Test
             });
-            let can = !running && (typed || saved || compatible);
+            let can = !running && reachable && (typed || saved || compatible);
             ui.add_enabled_ui(can, |ui| go = button(ui, Kind::Secondary, "", text).clicked());
             let hint = t(if saved { K::KeySaved } else { K::KeyHint });
             let r = text_field(ui, &mut self.key, t(K::Key), hint, 230.0, true);
             go |= can && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         });
+        let of = &shell.settings.ai.key_server;
+        if stored && !saved && reachable && !of.is_empty() {
+            ui.add_space(10.0);
+            message(ui, Tone::Warn, &tf(K::OtherServer, &[("server", of)]));
+        }
         if let Test::Done(c) = &self.test {
             if c.provider == provider {
                 ui.add_space(10.0);
@@ -484,7 +495,7 @@ impl Prefs {
             if !url.is_empty() && link(ui, t(K::GetKey)).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
-            if saved {
+            if stored {
                 ui.add_space(12.0);
                 if link(ui, t(K::Remove)).clicked() {
                     shell.keys.remove(&provider);
@@ -529,7 +540,10 @@ impl Prefs {
         });
         ui.add_space(20.0);
         heading(ui, t(K::Sent));
-        ui.add(egui::Label::new(RichText::new(t(K::SentHelp)).size(13.0).color(Tokens::TEXT2)).wrap());
+        let voice =
+            shell.settings.speech.mode == SpeechMode::Cloud && takeo_ai::supports_transcription(provider);
+        let sent = t(if voice { K::SentVoiceHelp } else { K::SentHelp });
+        ui.add(egui::Label::new(RichText::new(sent).size(13.0).color(Tokens::TEXT2)).wrap());
         ui.add_space(20.0);
     }
 
@@ -539,12 +553,16 @@ impl Prefs {
         let new = !typed.is_empty();
         if new {
             shell.keys.insert(provider, typed);
+            if provider == Provider::Compatible {
+                let ai = &mut shell.settings.ai;
+                ai.key_server = takeo_ai::server(&ai.base_url).unwrap_or_default();
+            }
         }
         let cfg = AiConfig {
             provider,
             model: shell.settings.ai.model.clone(),
             base_url: shell.settings.ai.base_url.clone(),
-            key: shell.keys.get(&provider).cloned().unwrap_or_default(),
+            key: shell.key(),
         };
         let (tx, rx) = channel();
         let (p, ctx) = (platform.clone(), ctx.clone());
@@ -752,7 +770,8 @@ fn general(ui: &mut Ui, shell: &mut Shell, ask: &mut Option<Ask>) {
     });
     row(ui, t(K::Version), "", |ui| {
         ui.label(
-            RichText::new(env!("CARGO_PKG_VERSION"))
+            // The one of the installer, which the build scripts give.
+            RichText::new(option_env!("TAKEO_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))
                 .size(13.5)
                 .color(Tokens::TEXT2),
         )
@@ -1012,7 +1031,7 @@ pub fn models(ui: &mut Ui, chosen: &mut Option<String>, voice: &mut Voice) {
             help = format!("{help}   {}", t(K::Recommended));
         }
         let state = voice.state(m.id);
-        let label = model_label(m.id, m.label);
+        let label = model_label(m.label);
         row(ui, &label, &help, |ui| match &state {
             Model::Downloading(k) => {
                 if button(ui, Kind::Ghost, "", t(K::Cancel)).clicked() {
@@ -1026,10 +1045,12 @@ pub fn models(ui: &mut Ui, chosen: &mut Option<String>, voice: &mut Voice) {
                 );
             }
             Model::Installed if now == Some(m.id) => {
+                remove(ui, voice, m.id, &label);
                 ui.label(RichText::new(t(K::InUse)).size(13.0).color(Tokens::OK));
                 ui.label(RichText::new(ic::CHECK).size(15.0).color(Tokens::OK));
             }
             Model::Installed => {
+                remove(ui, voice, m.id, &label);
                 if button(ui, Kind::Secondary, "", t(K::Use)).clicked() {
                     *chosen = Some(m.id.into());
                 }
@@ -1042,10 +1063,21 @@ pub fn models(ui: &mut Ui, chosen: &mut Option<String>, voice: &mut Voice) {
                 }
             }
         });
+        if let Some((_, why)) = voice.stuck.as_ref().filter(|s| s.0 == m.id) {
+            ui.add_space(8.0);
+            message(ui, Tone::Bad, tf(K::RemoveFailed, &[("why", why)]).trim());
+        }
         if let Model::Failed(why) = &state {
             ui.add_space(8.0);
             message(ui, Tone::Bad, tf(K::DownloadFailed, &[("why", why)]).trim());
         }
+    }
+}
+/// Also the way out of a file that was damaged after the download.
+fn remove(ui: &mut Ui, voice: &mut Voice, id: &str, name: &str) {
+    let r = crate::widgets::icon_button(ui, ic::TRASH, &tf(K::RemoveModel, &[("name", &name)]));
+    if r.clicked() {
+        voice.remove(id);
     }
 }
 fn size(bytes: u64) -> String {
@@ -1061,11 +1093,11 @@ fn size(bytes: u64) -> String {
     }
 }
 /// The crate names its models in Portuguese.
-fn model_label(_id: &str, label: &str) -> String {
+fn model_label(label: &str) -> String {
     let en = match label {
         "Rápido" => "Fast",
         "Equilibrado" => "Balanced",
-        "Mais preciso" => "Most accurate",
+        "Mais preciso, mais lento" => "Most accurate, slowest",
         other => other,
     };
     if crate::i18n::lang() == Lang::En {
@@ -1084,6 +1116,13 @@ mod tests {
         assert!((contrast(Color::WHITE, Color::BLACK) - 21.0).abs() < 0.01);
         assert!((contrast(Color::BLACK, Color::BLACK) - 1.0).abs() < 1e-6);
         assert!(contrast(Color::hex(0x777777), Color::WHITE) < 4.5);
+    }
+    #[test]
+    fn every_voice_model_has_a_name_in_english() {
+        let _turn = crate::fake::speak(Lang::En);
+        for m in takeo_speech::models() {
+            assert_ne!(model_label(m.label), m.label);
+        }
     }
     #[test]
     fn a_failure_says_what_to_do_and_never_shows_the_key() {

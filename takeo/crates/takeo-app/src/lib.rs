@@ -4,6 +4,8 @@
 pub mod app;
 pub mod brand;
 pub mod dialogs;
+#[cfg(target_os = "macos")]
+pub mod documents;
 pub mod editor;
 #[cfg(test)]
 mod fake;

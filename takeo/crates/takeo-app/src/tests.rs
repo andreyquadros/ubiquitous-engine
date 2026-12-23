@@ -300,6 +300,87 @@ fn a_key_is_tested_kept_and_never_written_in_the_settings() {
 }
 
 #[test]
+fn a_damaged_voice_model_can_be_removed_and_downloaded_again() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Arc::new(Fake::default());
+    fake.installed.lock().push("turbo".into());
+    fake.remove_fails.store(true, Relaxed);
+    let mut h = app(fake.clone(), settings(Lang::PtBr), vec2(1360.0, 840.0), 1.0);
+    h.state_mut().screen = Screen::Settings;
+    h.state_mut().prefs.tab = Tab::Voice;
+    h.run_steps(3);
+    assert_eq!(h.query_all_by_label("Baixar").count(), 2);
+    h.get_by_label("Remover modelo: Equilibrado").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("arquivo em uso").is_some());
+    fake.remove_fails.store(false, Relaxed);
+    h.get_by_label("Remover modelo: Equilibrado").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("arquivo em uso").is_none());
+    assert!(fake.installed.lock().is_empty());
+    assert_eq!(h.query_all_by_label("Baixar").count(), 3);
+}
+
+#[test]
+fn the_voice_is_only_said_to_stay_when_it_stays() {
+    let _turn = speak(Lang::PtBr);
+    let mut s = settings(Lang::PtBr);
+    s.ai.enabled = true;
+    s.ai.provider = takeo_ai::Provider::OpenAi;
+    let mut h = app(Arc::default(), s, vec2(1360.0, 840.0), 1.0);
+    h.state_mut().screen = Screen::Settings;
+    h.state_mut().prefs.tab = Tab::Ai;
+    h.run_steps(3);
+    let stays = "a câmera e o som não são enviados";
+    assert!(h.query_by_label_contains(stays).is_some());
+    h.state_mut().shell.settings.speech.mode = SpeechMode::Cloud;
+    h.run_steps(2);
+    assert!(h.query_by_label_contains(stays).is_none());
+    assert!(h.query_by_label_contains("O som da sua voz também").is_some());
+    // This service does not transcribe, so nothing is heard there.
+    h.state_mut().shell.settings.ai.provider = takeo_ai::Provider::Anthropic;
+    h.run_steps(2);
+    assert!(h.query_by_label_contains(stays).is_some());
+}
+
+#[test]
+fn the_key_of_one_server_is_not_sent_to_another() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Arc::new(Fake::default());
+    let (ours, theirs) = ("https://openrouter.ai/api/v1", "https://colega.example/v1");
+    let mut s = settings(Lang::PtBr);
+    s.ai.enabled = true;
+    s.ai.provider = takeo_ai::Provider::Compatible;
+    s.ai.base_url = ours.into();
+    let mut h = app(fake.clone(), s, vec2(1360.0, 840.0), 1.0);
+    h.state_mut().screen = Screen::Settings;
+    h.state_mut().prefs.tab = Tab::Ai;
+    h.run_steps(3);
+    h.get_by_role(Role::PasswordInput).click();
+    h.run_steps(2);
+    h.get_by_role(Role::PasswordInput).type_text("sk-or-1");
+    h.run_steps(2);
+    h.get_by_label("Salvar e testar").click();
+    appears(&mut h, "Funcionando com");
+
+    h.state_mut().shell.settings.ai.base_url = theirs.into();
+    h.run_steps(2);
+    assert_eq!(h.state().shell.ai().unwrap().key, "");
+    assert!(h
+        .query_by_label_contains("A chave guardada é de https://openrouter.ai")
+        .is_some());
+    h.get_by_label("Testar").click();
+    until(&mut h, "tested", |_| fake.sent.lock().len() == 2);
+    let sent = fake.sent.lock().clone();
+    assert_eq!(sent[0], (ours.to_owned(), "sk-or-1".to_owned()));
+    assert_eq!(sent[1], (theirs.to_owned(), String::new()));
+
+    // Back to the first address it is still there.
+    h.state_mut().shell.settings.ai.base_url = "https://openrouter.ai/api/v1/".into();
+    assert_eq!(h.state().shell.ai().unwrap().key, "sk-or-1");
+}
+
+#[test]
 fn a_store_that_refuses_the_key_is_said() {
     let _turn = speak(Lang::PtBr);
     let fake = Arc::new(Fake {
@@ -399,6 +480,20 @@ fn a_dropped_video_becomes_a_project() {
 }
 
 #[test]
+fn starting_it_again_brings_the_window_back_even_minimised() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = app(Arc::default(), settings(Lang::PtBr), vec2(960.0, 600.0), 1.0);
+    h.run_steps(2);
+    h.state().inbox().send(vec![]).unwrap();
+    h.step();
+    let said = &h.output().viewport_output[&egui::ViewportId::ROOT].commands;
+    use egui::ViewportCommand::{Focus, Minimized};
+    let restored = said.iter().position(|c| *c == Minimized(false));
+    let focused = said.iter().position(|c| *c == Focus);
+    assert!(restored.is_some() && restored < focused, "{said:?}");
+}
+
+#[test]
 fn a_project_that_does_not_open_says_why_and_stays_in_the_list() {
     let _turn = speak(Lang::PtBr);
     let t = tempfile::tempdir().unwrap();
@@ -418,6 +513,43 @@ fn a_project_that_does_not_open_says_why_and_stays_in_the_list() {
     appears(&mut h, "Não foi possível abrir Ruim");
     assert!(h.state().editor.is_none());
     assert_eq!(h.state().shell.settings.recent, [bad]);
+}
+
+#[test]
+fn a_project_that_had_to_be_repaired_says_so_until_it_is_read() {
+    let _turn = speak(Lang::PtBr);
+    let t = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    *fake.notes.lock() = [
+        "O projeto foi recuperado da cópia de segurança.",
+        "b",
+        "c",
+        "d",
+        "e",
+    ]
+    .map(String::from)
+    .to_vec();
+    let s = Settings {
+        projects: t.path().into(),
+        ..settings(Lang::PtBr)
+    };
+    let mut h = app(fake, s, vec2(1100.0, 700.0), 1.0);
+    h.run_steps(2);
+    let dir = project(t.path(), "Aula", 3);
+    h.state().inbox().send(vec![dir.clone()]).unwrap();
+    until(&mut h, "editor", |a| a.editor.is_some());
+    // Long after a passing message would be gone.
+    h.state_mut().notice.as_mut().unwrap().at -= std::time::Duration::from_secs(600);
+    h.run_steps(3);
+    assert!(h
+        .query_by_label_contains("recuperado da cópia de segurança")
+        .is_some());
+    assert!(h.query_by_label_contains("e mais 2").is_some());
+    look(&mut h, "repaired");
+    assert_eq!(h.state().notice.as_ref().unwrap().folder, Some(dir));
+    h.get_by_label("Dispensar").click();
+    h.run_steps(2);
+    assert!(h.state().notice.is_none());
 }
 
 #[test]
