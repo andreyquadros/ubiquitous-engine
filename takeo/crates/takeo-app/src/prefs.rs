@@ -770,7 +770,8 @@ fn general(ui: &mut Ui, shell: &mut Shell, ask: &mut Option<Ask>) {
     });
     row(ui, t(K::Version), "", |ui| {
         ui.label(
-            RichText::new(env!("CARGO_PKG_VERSION"))
+            // The one of the installer, which the build scripts give.
+            RichText::new(option_env!("TAKEO_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))
                 .size(13.5)
                 .color(Tokens::TEXT2),
         )
