@@ -119,6 +119,21 @@ fn a_cut_word_leaves_and_a_cut_alone_does_not_break() {
     );
 }
 #[test]
+fn what_is_left_of_a_sentence_starts_with_a_capital() {
+    // One word every 0.4 s or so: the first attempt goes, whatever the times are.
+    let text = |said: &str, cut: std::ops::Range<usize>| {
+        let words = say(said, 0.0);
+        let mut p = project(words.clone(), 9.0);
+        let (from, to) = (words[cut.start].start, words[cut.end - 1].end);
+        p.clips[0].cuts = vec![Cut::new(from, to, CutReason::Retake)];
+        joined(&go(&p))
+    };
+    assert_eq!(text("Oi! Eu vou, eu vou mostrar", 1..3), "Oi! Eu vou mostrar");
+    // In the middle of a sentence nothing changes, nor does a name written its own way.
+    assert_eq!(text("Hoje eu vou, eu vou mostrar", 1..3), "Hoje eu vou mostrar");
+    assert_eq!(text("Oi! Bom, iPhone novo", 1..2), "Oi! iPhone novo");
+}
+#[test]
 fn a_pause_breaks_only_if_the_viewer_hears_it() {
     let mut words = say("primeira parte da", 0.0);
     words.extend(say("mesma frase", 4.0));

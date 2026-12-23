@@ -186,6 +186,18 @@ fn break_after(w: &str) -> Break {
     }
 }
 
+/// "Oi! Eu vou, eu vou mostrar" without its first attempt: what is left starts the sentence.
+fn capital(w: String) -> String {
+    let mut c = w.chars();
+    match c.next() {
+        // Not "iPhone".
+        Some(first) if first.is_lowercase() && !c.as_str().chars().any(char::is_uppercase) => {
+            first.to_uppercase().chain(c).collect()
+        }
+        _ => w,
+    }
+}
+
 /// Without line breaks, control characters or the marks that reverse the direction of the text around them.
 fn tidy(s: &str) -> String {
     let clean: String = s
@@ -309,17 +321,27 @@ fn stretches(p: &Project, run: &Run, source: &Source) -> Vec<Vec<Token>> {
     let mut v: Vec<Vec<Token>> = vec![];
     match source {
         Source::Words(words) => {
+            // Whether the next word starts a sentence, and whether words before it were left out.
+            let (mut fresh, mut skipped) = (true, false);
             for w in words {
                 let r = TimeRange::new(w.start, w.end);
                 if !middle(&r) {
                     continue;
                 }
-                let Some(at) = run.place(r) else { continue };
+                let Some(at) = run.place(r) else {
+                    skipped = true;
+                    continue;
+                };
                 // Mostly cut, or so fast that it is silent: a caption for it would show what nobody hears.
                 if at.kept * 2 < r.len() || at.max_speed > audible {
+                    skipped = true;
                     continue;
                 }
                 let mut w = w.clone();
+                if fresh && skipped {
+                    w.text = capital(w.text);
+                }
+                (fresh, skipped) = (w.after == SENTENCE, false);
                 (w.start, w.end) = (at.out.start, at.out.end);
                 match v.last_mut() {
                     Some(l) if l.last().is_some_and(|l| w.start - l.end < PAUSE) => l.push(w),
