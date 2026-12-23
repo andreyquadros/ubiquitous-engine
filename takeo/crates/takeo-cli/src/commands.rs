@@ -31,13 +31,20 @@ pub fn run(c: Command) -> Result<bool> {
         Command::Export(e) => {
             let (dir, p) = open(&e.project)?;
             let s = settings(&p, &e);
-            let out = e.out.unwrap_or_else(|| {
-                dir.dir.with_extension(if s.format == ExportFormat::Gif {
-                    "gif"
-                } else {
-                    "mp4"
-                })
-            });
+            let out = match e.out {
+                Some(o) => {
+                    may_write(&o, e.overwrite)?;
+                    o
+                }
+                None => beside(
+                    &dir.dir,
+                    if s.format == ExportFormat::Gif {
+                        "gif"
+                    } else {
+                        "mp4"
+                    },
+                ),
+            };
             export(&dir, p, &s, &out)?;
         }
         Command::Demo(d) => demo(d)?,
@@ -231,6 +238,9 @@ fn is_project(path: &Path) -> bool {
     path.is_dir() || path.file_name().is_some_and(|n| n == takeo_engine::DOCUMENT)
 }
 fn edit(e: Edit) -> Result<()> {
+    if let Some(out) = &e.export {
+        may_write(out, e.overwrite)?;
+    }
     let req = request(&e)?;
     let (dir, p) = if is_project(&e.input) {
         open(&e.input)?
@@ -420,6 +430,31 @@ fn for_file(mut s: ExportSettings, out: &Path) -> ExportSettings {
     }
     s
 }
+fn exists(f: &Path) -> bool {
+    std::fs::symlink_metadata(f).is_ok()
+}
+/// A file that is there is only replaced by who asked for it.
+fn may_write(out: &Path, overwrite: bool) -> Result<()> {
+    if exists(out) && !overwrite {
+        bail!(
+            "{} já existe: escolha outro nome ou use --overwrite para substituir",
+            out.display()
+        );
+    }
+    Ok(())
+}
+/// Where the video of a project goes when nobody said it. The video that was edited is often right there, with
+/// the same name: that one is never touched.
+fn beside(project: &Path, ext: &str) -> PathBuf {
+    let name = project.file_stem().unwrap_or_default().to_string_lossy();
+    let mut f = project.with_extension(ext);
+    let mut n = 2;
+    while exists(&f) {
+        f = project.with_file_name(format!("{name} ({n}).{ext}"));
+        n += 1;
+    }
+    f
+}
 fn export(dir: &ProjectDir, p: Project, s: &ExportSettings, out: &Path) -> Result<()> {
     let job = ExportJob::start(dir, Arc::new(p), s, out)?;
     let last = loop {
@@ -458,6 +493,9 @@ fn export(dir: &ProjectDir, p: Project, s: &ExportSettings, out: &Path) -> Resul
 }
 
 fn demo(d: Demo) -> Result<()> {
+    if let Some(out) = &d.export {
+        may_write(out, d.overwrite)?;
+    }
     let parent = d.out.clone().unwrap_or(std::env::current_dir()?);
     let new = NewProject {
         name: d.name.clone(),
@@ -502,6 +540,30 @@ mod tests {
             (ExportFormat::Gif, 720)
         );
         assert_eq!(s("a.mp4"), ExportSettings::default());
+    }
+    #[test]
+    fn a_file_that_exists_is_replaced_only_when_asked() {
+        let t = tempfile::tempdir().unwrap();
+        let project = t.path().join("palestra.v2.takeo");
+        let at = |n: &str| t.path().join(n);
+        assert_eq!(beside(&project, "mp4"), at("palestra.v2.mp4"));
+        std::fs::write(at("palestra.v2.mp4"), "o original").unwrap();
+        assert_eq!(beside(&project, "mp4"), at("palestra.v2 (2).mp4"));
+        std::fs::write(at("palestra.v2 (2).mp4"), "o primeiro").unwrap();
+        assert_eq!(beside(&project, "mp4"), at("palestra.v2 (3).mp4"));
+        assert_eq!(beside(&project, "gif"), at("palestra.v2.gif"));
+
+        let e = may_write(&at("palestra.v2.mp4"), false).unwrap_err().to_string();
+        assert!(e.contains("já existe") && e.contains("--overwrite"), "{e}");
+        assert!(may_write(&at("palestra.v2.mp4"), true).is_ok());
+        assert!(may_write(&at("novo.mp4"), false).is_ok());
+        // Before anything is created.
+        let d = Demo {
+            out: Some(at("pasta")),
+            export: Some(at("palestra.v2.mp4")),
+            ..Default::default()
+        };
+        assert!(demo(d).is_err() && !at("pasta").exists());
     }
     #[test]
     fn what_was_typed_wins_over_the_project() {

@@ -65,12 +65,15 @@ lado dele.
   --no-zoom            Sem zoom automático
   --no-cards           Sem cartão de abertura
   --music              Com música de fundo
-  --export <arquivo>   Exporta em seguida";
+  --export <arquivo>   Exporta em seguida
+  --overwrite          Substitui o arquivo de --export, se ele já existir";
 
 const EXPORT: &str = "\
 Uso: takeo export <projeto> [opções]
 
-  --out <arquivo>      Destino (padrão: o nome do projeto, ao lado dele)
+  --out <arquivo>      Destino (padrão: o nome do projeto, ao lado dele; com um número, se já houver um
+                       arquivo com esse nome)
+  --overwrite          Substitui o arquivo de --out, se ele já existir
   --resolution <n>     720, 1080, 1440 ou 2160 (4K): o lado menor do vídeo
   --fps <n>            Quadros por segundo, de 5 a 120
   --quality <q>        draft, standard, high ou max
@@ -86,7 +89,8 @@ Uso: takeo demo [opções]
   --out <pasta>        Onde criar o projeto (padrão: a pasta atual)
   --name <nome>        Nome do projeto
   --raw                Deixa a gravação sem editar
-  --export <arquivo>   Exporta em seguida";
+  --export <arquivo>   Exporta em seguida
+  --overwrite          Substitui o arquivo de --export, se ele já existir";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -129,6 +133,7 @@ pub struct Edit {
     pub no_cards: bool,
     pub music: bool,
     pub export: Option<PathBuf>,
+    pub overwrite: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Transcribe {
@@ -150,6 +155,7 @@ pub struct Export {
     pub gif: bool,
     pub no_captions: bool,
     pub srt: bool,
+    pub overwrite: bool,
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Demo {
@@ -157,6 +163,7 @@ pub struct Demo {
     pub name: String,
     pub raw: bool,
     pub export: Option<PathBuf>,
+    pub overwrite: bool,
 }
 
 type R<T> = Result<T, String>;
@@ -271,12 +278,16 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
                     Long("no-cards") => c.no_cards = true,
                     Long("music") => c.music = true,
                     Long("export") => c.export = Some(path(p)?),
+                    Long("overwrite") => c.overwrite = true,
                     a => return Err(say(a.unexpected())),
                 }
             }
             c.input = input.ok_or("falta o vídeo ou o projeto")?;
             if c.transcribe == Transcribe::Cloud && c.ai.is_none() {
                 return Err("--transcribe cloud precisa de --ai openai ou --ai groq".into());
+            }
+            if c.overwrite && c.export.is_none() {
+                return Err("--overwrite precisa de --export".into());
             }
             Ok(Command::Edit(c))
         }
@@ -317,6 +328,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
                     Long("gif") => c.gif = true,
                     Long("no-captions") => c.no_captions = true,
                     Long("srt") => c.srt = true,
+                    Long("overwrite") => c.overwrite = true,
                     a => return Err(say(a.unexpected())),
                 }
             }
@@ -324,6 +336,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
                 return Err("escolha --gif ou --hevc, não os dois".into());
             }
             c.project = project.ok_or("falta o projeto")?;
+            if c.overwrite && c.out.is_none() {
+                return Err("--overwrite precisa de --out".into());
+            }
             Ok(Command::Export(c))
         }
         "demo" => {
@@ -335,8 +350,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
                     Long("name") => c.name = text(p)?,
                     Long("raw") => c.raw = true,
                     Long("export") => c.export = Some(path(p)?),
+                    Long("overwrite") => c.overwrite = true,
                     a => return Err(say(a.unexpected())),
                 }
+            }
+            if c.overwrite && c.export.is_none() {
+                return Err("--overwrite precisa de --export".into());
             }
             Ok(Command::Demo(c))
         }
@@ -389,6 +408,9 @@ mod tests {
             "export a --fps 0",
             "export a --fps",
             "export a --gif --hevc",
+            "export a --overwrite",
+            "edit a --overwrite",
+            "demo --overwrite",
             "export a --nada",
         ] {
             assert!(run(bad).is_err(), "{bad}");
