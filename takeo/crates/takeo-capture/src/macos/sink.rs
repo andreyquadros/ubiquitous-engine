@@ -163,6 +163,7 @@ impl Sink {
         let first = o.last().is_none();
         if first && track == Track::Camera {
             o.offset = t;
+            *self.health.camera_at.lock() = Some(t / 1000);
         }
         let offset = o.offset;
         let Some(w) = &mut o.writer else {

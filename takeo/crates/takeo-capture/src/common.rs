@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use takeo_core::geom::{Rect, Vec2};
 use takeo_core::ink::{BoardSpan, InkPoint, InkStroke, InkTool};
 use takeo_core::model::{new_id, MediaRef, Take};
@@ -366,6 +367,8 @@ struct TelemetryState {
     area: Rect,
     /// The last stroke is still under the pen.
     drawing: bool,
+    /// Since the last copy on the disk.
+    changed: bool,
     out: Telemetry,
 }
 impl TelemetryBuilder {
@@ -376,6 +379,7 @@ impl TelemetryBuilder {
             state: Mutex::new(TelemetryState {
                 area,
                 drawing: false,
+                changed: false,
                 out: Telemetry {
                     scale,
                     ..Default::default()
@@ -397,6 +401,7 @@ impl TelemetryBuilder {
             }
             _ => return,
         } / 1000;
+        s.changed = true;
         let area = s.area;
         let norm = |p: Vec2| Vec2::new((p.x - area.x) / area.w.max(1.0), (p.y - area.y) / area.h.max(1.0));
         let o = &mut s.out;
@@ -458,6 +463,7 @@ impl TelemetryBuilder {
     }
     pub fn draw(&self, host_ns: i64, e: InkEvent) {
         let mut s = self.state.lock();
+        s.changed = true;
         let t = self.clock.position(host_ns) / 1000;
         let area = s.area;
         let norm = |p: Vec2| Vec2::new((p.x - area.x) / area.w.max(1.0), (p.y - area.y) / area.h.max(1.0));
@@ -540,15 +546,26 @@ impl TelemetryBuilder {
     }
     pub fn mark(&self, host_ns: i64) {
         let t = self.clock.position(host_ns) / 1000;
-        self.state.lock().out.marks.push(t);
+        let mut s = self.state.lock();
+        s.changed = true;
+        s.out.marks.push(t);
     }
-    /// Sorted: events of different kinds come from different threads.
+    /// What there is until now, if it changed since the last time. A board that is open stays open: whoever reads
+    /// this lost the end of the recording, and it lasts until then.
+    fn so_far(&self) -> Option<Telemetry> {
+        let mut s = self.state.lock();
+        std::mem::take(&mut s.changed).then(|| Self::ordered(s.out.clone()))
+    }
     pub fn finish(&self) -> Telemetry {
         let mut o = std::mem::take(&mut self.state.lock().out);
         let end = self.clock.position(i64::MAX) / 1000;
         for b in o.boards.iter_mut().filter(|b| b.end == Us::MAX) {
             b.end = end;
         }
+        Self::ordered(o)
+    }
+    /// Events of different kinds come from different threads.
+    fn ordered(mut o: Telemetry) -> Telemetry {
         o.boards.retain(|b| b.end > b.start);
         o.ink.retain(|s| s.erased.is_none_or(|e| e > s.start()));
         o.fullscreen.sort_by_key(|s| s.t);
@@ -578,6 +595,8 @@ pub struct Shared {
 pub struct Health {
     pub frames: AtomicU64,
     pub dropped: AtomicU64,
+    /// Take time of the first picture of the camera, once there is one.
+    pub camera_at: Mutex<Option<Us>>,
     failure: Mutex<Option<String>>,
     warnings: Mutex<Vec<String>>,
 }
@@ -594,6 +613,85 @@ impl Health {
         let mut w = self.warnings.lock();
         if !w.contains(&what) {
             w.push(what);
+        }
+    }
+}
+
+/// Writes aside and renames, so that a crash or a full disk never costs the copy that was there.
+fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    let r = File::create(&tmp)
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
+}
+fn telemetry_path(dir: &Path, prefix: &str) -> PathBuf {
+    dir.join(format!("{prefix}-telemetry.json"))
+}
+fn write_telemetry(dir: &Path, prefix: &str, t: &Telemetry) -> std::io::Result<()> {
+    write_whole(&telemetry_path(dir, prefix), &serde_json::to_vec(t)?)
+}
+/// Exists only while recording: afterwards it is in the take.
+fn camera_at_path(dir: &Path, prefix: &str) -> PathBuf {
+    dir.join(format!("{prefix}-starts.json"))
+}
+pub fn camera_offset(dir: &Path, prefix: &str) -> Option<Us> {
+    serde_json::from_slice(&std::fs::read(camera_at_path(dir, prefix)).ok()?).ok()
+}
+
+/// Copies to the disk what is only in memory: neither the pointer nor what is drawn is in the picture, so without
+/// them a crash would leave a lesson without its whiteboard.
+struct Saver {
+    stop: Option<crossbeam_channel::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+impl Saver {
+    const EVERY: Duration = Duration::from_secs(10);
+    fn start(cfg: &RecordConfig, shared: &Shared, every: Duration) -> Self {
+        let (stop, stopped) = crossbeam_channel::bounded(0);
+        let (dir, prefix) = (cfg.dir.clone(), cfg.prefix.clone());
+        let (telemetry, health) = (shared.telemetry.clone(), shared.health.clone());
+        let thread = std::thread::Builder::new()
+            .name("takeo-telemetry".into())
+            .spawn(move || {
+                let (mut wait, mut camera) = (every, None);
+                while let Err(crossbeam_channel::RecvTimeoutError::Timeout) = stopped.recv_timeout(wait) {
+                    let from = Instant::now();
+                    let at = *health.camera_at.lock();
+                    let r = match at.filter(|_| at != camera) {
+                        Some(t) => write_whole(&camera_at_path(&dir, &prefix), t.to_string().as_bytes()),
+                        None => Ok(()),
+                    };
+                    if r.is_ok() {
+                        camera = at;
+                    }
+                    let r = r.and_then(|()| match telemetry.so_far() {
+                        Some(t) => write_telemetry(&dir, &prefix, &t),
+                        None => Ok(()),
+                    });
+                    if let Err(e) = r {
+                        tracing::warn!("copy of the telemetry: {e}");
+                    }
+                    // It grows with the recording: after some hours it is written less often.
+                    wait = every.max(from.elapsed() * 100);
+                }
+            })
+            .inspect_err(|e| tracing::error!("telemetry thread: {e}"))
+            .ok();
+        Self {
+            stop: Some(stop),
+            thread,
+        }
+    }
+}
+impl Drop for Saver {
+    fn drop(&mut self) {
+        self.stop = None;
+        if self.thread.take().is_some_and(|t| t.join().is_err()) {
+            tracing::error!("the telemetry thread died");
         }
     }
 }
@@ -620,6 +718,7 @@ pub struct Session {
     pub cfg: RecordConfig,
     pub shared: Shared,
     pub backend: Box<dyn Backend>,
+    saver: Option<Saver>,
     stopped: bool,
 }
 impl Session {
@@ -643,6 +742,7 @@ impl Session {
     }
     pub fn new(cfg: RecordConfig, shared: Shared, backend: Box<dyn Backend>) -> Self {
         Self {
+            saver: Some(Saver::start(&cfg, &shared, Saver::EVERY)),
             cfg,
             shared,
             backend,
@@ -655,7 +755,17 @@ impl Session {
         // Freezes the clock: whatever is still in flight is not part of the take.
         self.shared.clock.pause(now);
         let end = self.shared.clock.position(now) / 1000;
-        let files = self.backend.stop(end)?;
+        let files = self.backend.stop(end);
+        self.saver = None;
+        let telemetry = self.shared.telemetry.finish();
+        let (dir, prefix) = (&self.cfg.dir, &self.cfg.prefix);
+        let tel_path = telemetry_path(dir, prefix);
+        if let Err(e) = write_telemetry(dir, prefix, &telemetry) {
+            // The last copy, a few seconds old, is still there. The video is worth more than the pointer.
+            tracing::error!("telemetry: {e}");
+            self.shared.health.warn(format!("movimentos do mouse: {e}"));
+        }
+        let files = files?;
         if end <= 0 || !files.screen.exists() {
             return Err(CaptureError::Backend(
                 self.shared
@@ -664,10 +774,6 @@ impl Session {
                     .unwrap_or_else(|| "nenhuma imagem foi gravada".into()),
             ));
         }
-        let telemetry = self.shared.telemetry.finish();
-        let tel_path = self.cfg.dir.join(format!("{}-telemetry.json", self.cfg.prefix));
-        let json = serde_json::to_vec(&telemetry).map_err(|e| CaptureError::Backend(e.to_string()))?;
-        std::fs::write(&tel_path, json)?;
         // A track that failed is a warning, not a reason to lose the video.
         let close = |t: Option<Arc<AudioTrack>>, what: &str| -> Option<MediaRef> {
             let t = unwrap_arc(t?)?;
@@ -681,6 +787,7 @@ impl Session {
         };
         let mic = close(self.shared.mic.take(), "microfone");
         let system = close(self.shared.system.take(), "som do sistema");
+        let _ = std::fs::remove_file(camera_at_path(&self.cfg.dir, &self.cfg.prefix));
         Ok(Take {
             id: new_id("take"),
             name: self.cfg.prefix.clone(),
@@ -695,7 +802,7 @@ impl Session {
             width: files.width,
             height: files.height,
             fps: self.cfg.fps,
-            telemetry: Some(file_name(&tel_path)),
+            telemetry: tel_path.is_file().then(|| file_name(&tel_path)),
             ..Default::default()
         })
     }
@@ -853,6 +960,98 @@ mod tests {
         );
         assert_eq!(t.clicks.len(), 1);
         assert_eq!((t.clicks[0].x, t.clicks[0].up), (0.25, 2_500_000));
+    }
+
+    struct Blind {
+        dir: PathBuf,
+        fails: bool,
+    }
+    impl Backend for Blind {
+        fn now_ns(&self) -> i64 {
+            20 * S
+        }
+        fn stop(&mut self, _: Us) -> Result<BackendFiles> {
+            if self.fails {
+                return Err(CaptureError::Backend("x".into()));
+            }
+            let screen = self.dir.join("take-1-screen.mp4");
+            std::fs::write(&screen, "video")?;
+            Ok(BackendFiles {
+                screen,
+                ..Default::default()
+            })
+        }
+    }
+    fn session(dir: &Path, fails: bool) -> Session {
+        let cfg = RecordConfig {
+            source: crate::Source::Display(0),
+            fps: 30,
+            camera: None,
+            mic: None,
+            system_audio: false,
+            dir: dir.into(),
+            prefix: "take-1".into(),
+        };
+        let shared = Session::shared(&cfg, Rect::new(0.0, 0.0, 200.0, 100.0), 1.0).unwrap();
+        shared.clock.anchor(0);
+        let backend = Blind {
+            dir: dir.into(),
+            fails,
+        };
+        Session::new(cfg, shared, Box::new(backend))
+    }
+    fn on_disk(dir: &Path) -> Option<Telemetry> {
+        serde_json::from_slice(&std::fs::read(telemetry_path(dir, "take-1")).ok()?).ok()
+    }
+
+    #[test]
+    fn what_a_crash_leaves_behind_has_the_pointer_and_the_drawing() {
+        let t = tempfile::tempdir().unwrap();
+        let mut s = session(t.path(), false);
+        s.saver = Some(Saver::start(&s.cfg, &s.shared, Duration::from_millis(5)));
+        let until = |what: &str, ok: &dyn Fn(Telemetry) -> bool| {
+            let from = Instant::now();
+            while !on_disk(t.path()).is_some_and(ok) {
+                assert!(
+                    from.elapsed() < Duration::from_secs(20),
+                    "never on the disk: {what}"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let tel = &s.shared.telemetry;
+        tel.push(S, InputEvent::Move(Vec2::new(100.0, 50.0)));
+        *s.shared.health.camera_at.lock() = Some(1_500_000);
+        tel.draw(2 * S, InkEvent::Board(Some(BoardStyle::White)));
+        // Without the end of the recording there is no end of the board either.
+        until("the board", &|t| {
+            t.cursor.len() == 1 && t.boards.first().is_some_and(|b| b.end == Us::MAX)
+        });
+        let begin = InkEvent::Begin {
+            tool: InkTool::Pen,
+            color: Color::WHITE,
+            width: 0.01,
+            at: Vec2::ZERO,
+        };
+        tel.draw(3 * S, begin);
+        until("the stroke", &|t| t.ink.len() == 1);
+        tel.mark(4 * S);
+        until("the mark", &|t| t.marks == [4_000_000]);
+        assert_eq!(camera_offset(t.path(), "take-1"), Some(1_500_000));
+        let take = s.finish().unwrap();
+        assert_eq!(take.telemetry.as_deref(), Some("take-1-telemetry.json"));
+        assert_eq!(on_disk(t.path()).unwrap().boards[0].end, 20_000_000);
+        assert_eq!(camera_offset(t.path(), "take-1"), None, "now it is in the take");
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_video_that_could_not_be_closed_still_has_its_telemetry() {
+        let t = tempfile::tempdir().unwrap();
+        let mut s = session(t.path(), true);
+        s.shared.telemetry.mark(4 * S);
+        assert!(s.finish().is_err());
+        assert_eq!(on_disk(t.path()).unwrap().marks, [4_000_000]);
     }
 
     #[test]

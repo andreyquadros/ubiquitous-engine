@@ -280,12 +280,17 @@ fn rescue(dir: &Path, prefix: &str) -> Option<Take> {
                 .then(|| MediaRef::new(format!("{prefix}-{rest}")))
         })
     };
+    // The size says nothing about this one: a short recording has a small one.
+    let telemetry = format!("{prefix}-telemetry.json");
     Some(Take {
         screen: file("screen")?,
-        camera: file("camera"),
+        camera: file("camera").map(|m| MediaRef {
+            offset: takeo_capture::camera_offset(dir, prefix).unwrap_or(0),
+            ..m
+        }),
         mic: file("mic"),
         system: file("system"),
-        telemetry: file("telemetry").map(|m| m.path),
+        telemetry: dir.join(&telemetry).is_file().then_some(telemetry),
         // Read from the file when the take joins a project.
         duration: 0,
         ..Default::default()
@@ -347,6 +352,22 @@ mod tests {
             .collect();
         left.sort();
         assert_eq!(left, ["logo.png", "take-10-screen.mp4"]);
+    }
+
+    #[test]
+    fn a_rescued_take_has_its_drawing_and_a_camera_in_step() {
+        let t = tempfile::tempdir().unwrap();
+        for n in ["take-1-screen.mp4", "take-1-camera.mp4"] {
+            std::fs::write(t.path().join(n), vec![0; 2000]).unwrap();
+        }
+        let take = rescue(t.path(), "take-1").unwrap();
+        assert_eq!((take.telemetry, take.camera.unwrap().offset), (None, 0));
+        // What the capture leaves on the disk while it records.
+        std::fs::write(t.path().join("take-1-telemetry.json"), r#"{"marks":[5]}"#).unwrap();
+        std::fs::write(t.path().join("take-1-starts.json"), "1500000").unwrap();
+        let take = rescue(t.path(), "take-1").unwrap();
+        assert_eq!(take.telemetry.as_deref(), Some("take-1-telemetry.json"));
+        assert_eq!(take.camera.unwrap().offset, 1_500_000);
     }
 
     #[test]

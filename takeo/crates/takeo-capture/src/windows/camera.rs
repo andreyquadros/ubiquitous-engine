@@ -296,6 +296,7 @@ impl Capture {
                     let t0 = match first.load(Relaxed) {
                         -1 => {
                             first.store(t, Relaxed);
+                            *health.camera_at.lock() = Some(t / 10);
                             t
                         }
                         t0 => t0,
