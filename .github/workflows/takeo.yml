@@ -93,6 +93,8 @@ jobs:
           workspaces: takeo
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
+        # A test that hangs shows its name in the log only when the step ends.
+        timeout-minutes: 30
         if: ${{ !cancelled() }}
         run: cargo test --workspace --locked --no-fail-fast
       - name: Installer

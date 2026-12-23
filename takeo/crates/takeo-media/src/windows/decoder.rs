@@ -15,6 +15,7 @@ use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Variant::VARIANT;
 
 const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 const ALL: u32 = MF_SOURCE_READER_ALL_STREAMS.0 as u32;
@@ -32,6 +33,9 @@ enum Way {
     GpuConvert,
     Cpu,
     CpuConvert,
+    /// Without waiting for later pictures. Microsoft's decoder says the format with its first picture; in a video of a
+    /// few pictures that happens after the end, and then the reader loses all of them.
+    CpuPrompt,
 }
 
 /// Properties of the pictures; they may change in the middle of a file.
@@ -104,6 +108,8 @@ pub struct Native {
     /// Some decoders do not pass these on.
     matrix: Option<u32>,
     range: Option<u32>,
+    /// Declared by the container, which knows better than a decoder that guesses.
+    colour: Option<ColorSpace>,
 }
 
 fn halves(v: u64) -> (u32, u32) {
@@ -178,6 +184,20 @@ fn describe_file(r: &IMFSourceReader, path: &Path) -> Result<(MediaInfo, Native)
             info.fps = native.fps;
         }
     }
+    let declared = if has_video {
+        mp4::scan(path).and_then(|s| s.colour)
+    } else {
+        None
+    };
+    native.colour = declared.and_then(|(matrix, full_range)| {
+        let matrix = match matrix {
+            1 => Matrix::Bt709,
+            5 | 6 => Matrix::Bt601,
+            9 | 10 => Matrix::Bt2020,
+            _ => return None,
+        };
+        Some(ColorSpace { matrix, full_range })
+    });
     if !has_video && !info.has_audio {
         return Err(Error {
             hr: MF_E_UNSUPPORTED_BYTESTREAM_TYPE,
@@ -210,7 +230,13 @@ impl Decoder {
             .ok()
             .filter(|d| d.video);
         let mut last = err("nenhum decodificador");
-        for way in [Way::Gpu, Way::GpuConvert, Way::Cpu, Way::CpuConvert] {
+        for way in [
+            Way::Gpu,
+            Way::GpuConvert,
+            Way::Cpu,
+            Way::CpuConvert,
+            Way::CpuPrompt,
+        ] {
             let d3d = match way {
                 Way::Gpu | Way::GpuConvert if gpu.is_none() => continue,
                 Way::Gpu | Way::GpuConvert => gpu.clone(),
@@ -272,7 +298,8 @@ impl Decoder {
 
     fn reader(path: &Path, way: Way, d3d: Option<&D3d>) -> Result<IMFSourceReader> {
         let a = attributes(4)?;
-        // SAFETY: setters that copy or take a reference to their arguments. The manager is kept alive by the
+        // SAFETY: on success the service is one owned reference of the interface asked for. The others are setters that
+        // copy or take a reference to their arguments. The manager is kept alive by the
         // attribute store, which the reader holds.
         unsafe {
             a.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, d3d.is_some() as u32)?;
@@ -287,6 +314,7 @@ impl Decoder {
             match way {
                 Way::GpuConvert => a.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?,
                 Way::CpuConvert => a.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?,
+                Way::CpuPrompt => a.SetUINT32(&MF_LOW_LATENCY, 1)?,
                 _ => {}
             }
             let r = open_reader(path, Some(&a))?;
@@ -298,6 +326,15 @@ impl Decoder {
             // Fails for HEVC and AV1 when their extension from the Microsoft Store is missing.
             r.SetCurrentMediaType(VIDEO, None, &t)
                 .ctx("não há decodificador para este vídeo")?;
+            if way == Way::CpuPrompt {
+                // The attribute of the reader does not reach every decoder.
+                let mut p = std::ptr::null_mut();
+                let got = r.GetServiceForStream(VIDEO, &GUID::zeroed(), &ICodecAPI::IID, &mut p);
+                if got.is_ok() && !p.is_null() {
+                    let api = ICodecAPI::from_raw(p);
+                    let _ = api.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
+                }
+            }
             Ok(r)
         }
     }
@@ -665,7 +702,7 @@ pub fn format_of(t: &IMFMediaType, native: &Native) -> Result<Format> {
         height,
         crop,
         stride: stride.max(1),
-        color: ColorSpace { matrix, full_range },
+        color: native.colour.unwrap_or(ColorSpace { matrix, full_range }),
         rotation: if turned { 0 } else { native.rotation },
     })
 }

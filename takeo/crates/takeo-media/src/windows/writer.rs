@@ -284,9 +284,6 @@ impl Mp4Writer {
             // would never return. `wait_for_room` limits the queue instead.
             attrs.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
             attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)?;
-            if !cfg.live {
-                attrs.SetUINT32(&MF_MPEG4SINK_MOOV_BEFORE_MDAT, 1)?;
-            }
             let mut manager = None;
             if mode == Mode::GpuTextures {
                 let d = d3d.ok_or_else(|| err("sem adaptador de vídeo"))?;
@@ -296,7 +293,7 @@ impl Mp4Writer {
                 m.ResetDevice(&d.device, token).ctx("ResetDevice")?;
                 attrs.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, &m)?;
             }
-            // Readable too: moving the index to the front reads the media back.
+            // Readable too: the container reads back what it wrote.
             let file = OutFile(
                 MFCreateFile(
                     MF_ACCESSMODE_READWRITE,
@@ -591,6 +588,7 @@ impl Mp4Writer {
         let wrote = self.flush(last, until).inspect_err(|e| self.hardware_failed(e));
         let (video, software) = (self.video, self.mode == Mode::Software);
         let watched = self.writer.clone();
+        let (path, export) = (self.cfg.path.clone(), !self.cfg.live);
         let suspect = self.mode != Mode::Software && self.hardware != Some(false);
 
         let (done_tx, done) = mpsc::channel();
@@ -617,8 +615,8 @@ impl Mp4Writer {
                 Err(mpsc::RecvTimeoutError::Disconnected) => break Err(err("Finalize interrompido")),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let now = progress(&watched, video);
-                    // Only an encoder that still owes pictures can be stuck: moving the index of a large file to the
-                    // front may take long, and shows no progress. Without statistics there is no way to tell.
+                    // Only an encoder that still owes pictures can be stuck: writing the index of a large file may take
+                    // long, and shows no progress. Without statistics there is no way to tell.
                     if now != seen || now.is_none_or(|n| n.0 == 0) {
                         (seen, since) = (now, Instant::now());
                     }
@@ -638,7 +636,16 @@ impl Mp4Writer {
         drop(go);
         // Wait until the file is really closed: whoever called will read, move or delete it.
         let _ = done.recv_timeout(Duration::from_secs(10));
-        wrote.and(result)
+        wrote.and(result)?;
+        if export {
+            match super::mp4::finish_export(&path) {
+                Ok(true) => {}
+                // Complete all the same.
+                Ok(false) => tracing::warn!("the index stays at the end of {}", path.display()),
+                Err(e) => return Err(err(format!("não foi possível concluir o arquivo: {e}"))),
+            }
+        }
+        Ok(())
     }
 }
 

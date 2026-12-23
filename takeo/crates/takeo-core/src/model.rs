@@ -838,7 +838,7 @@ impl Default for CaptionStyle {
             position: CaptionPosition::Bottom,
             color: Color::WHITE,
             highlight: None,
-            background: 0.6,
+            background: 0.82,
             uppercase: false,
             max_lines: 2,
             lang: None,

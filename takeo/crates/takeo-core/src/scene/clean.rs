@@ -343,7 +343,7 @@ fn project(p: &mut Project) {
     }
     let c = &mut p.captions;
     num(&mut c.size, 0.01, 0.3, 0.042);
-    num(&mut c.background, 0.0, 1.0, 0.6);
+    num(&mut c.background, 0.0, 1.0, 0.82);
     c.max_lines = c.max_lines.clamp(1, 6);
     color(&mut c.color);
     color_opt(&mut c.highlight);

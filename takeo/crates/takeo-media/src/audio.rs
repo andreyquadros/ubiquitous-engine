@@ -97,10 +97,18 @@ pub fn open(path: &Path, cache: Option<&Path>, cancel: &AtomicBool) -> Result<Bo
     if let Some(d) = cache.parent() {
         std::fs::create_dir_all(d)?;
     }
-    // Two windows may open the same file at once: each writes its own and the last rename wins.
+    // Two windows may open the same file at once: each writes its own and the last rename wins. `persist` cannot
+    // replace a file that is being read on Windows, which is what happens when the original of a sound that is
+    // playing changes; `rename` can.
     let part = tempfile::TempPath::try_from_path(cache.with_file_name(format!(".{}.part", new_id("audio"))))?;
     decode_file(path, &part, stamp, cancel)?;
-    part.persist(cache).map_err(|e| MediaError::Io(e.error))?;
+    if let Err(e) = std::fs::rename(&part, cache) {
+        tracing::warn!("the cache of {} could not be replaced: {e}", path.display());
+        return Ok(Box::new(WavSource {
+            wav: Wav::open(&part)?,
+            _temp: Some(part),
+        }));
+    }
     let wav = Wav::open(cache)?;
     Ok(Box::new(WavSource { wav, _temp: None }))
 }

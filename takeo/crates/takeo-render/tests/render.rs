@@ -4,6 +4,7 @@ use parking_lot::{Mutex, MutexGuard};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::model::{Align, CursorSkin, FontFamily};
 use takeo_core::scene::*;
@@ -22,7 +23,13 @@ static SHARED: LazyLock<Mutex<Renderer>> = LazyLock::new(|| {
     Mutex::new(Renderer::new(GPU.clone(), opts).expect("renderer"))
 });
 fn renderer() -> MutexGuard<'static, Renderer> {
-    SHARED.lock()
+    /// Who has it: when a driver hangs, the log must name the frame and not everyone who waits for it.
+    static HOLDER: Mutex<String> = Mutex::new(String::new());
+    let Some(r) = SHARED.try_lock_for(Duration::from_secs(150)) else {
+        panic!("the renderer is stuck in {}", HOLDER.lock());
+    };
+    *HOLDER.lock() = std::thread::current().name().unwrap_or("?").into();
+    r
 }
 
 #[derive(Default)]

@@ -3,6 +3,7 @@ use crate::pipes::{texture, view, RGBA};
 use crate::{Gpu, RenderError};
 use std::collections::VecDeque;
 use std::sync::mpsc;
+use std::time::Duration;
 use takeo_media::{ColorSpace, Matrix, Nv12Frame};
 use wgpu::*;
 
@@ -52,6 +53,9 @@ fn map(buffer: &Buffer) -> mpsc::Receiver<Result<(), BufferAsyncError>> {
     });
     rx
 }
+/// A frame takes seconds only on a software adapter. A driver that hangs must not freeze the application.
+const PATIENCE: Duration = Duration::from_secs(30);
+
 /// Waits for one submission, not for the whole queue: waiting for everything would undo the ring.
 fn wait(
     gpu: &Gpu,
@@ -61,7 +65,7 @@ fn wait(
 ) -> Result<(), RenderError> {
     let until = PollType::Wait {
         submission_index: Some(at),
-        timeout: None,
+        timeout: Some(PATIENCE),
     };
     lost.wait(gpu, until)?;
     match done.try_recv() {
