@@ -1605,76 +1605,48 @@ fn hunt() {
             }
             names.push(name.to_string());
         };
-        for (n, v, rect) in [
-            ("A", 1e6, Rect::new(0.0, 0.0, 1e6, 10.0)),
-            ("B", 3000.0, Rect::new(0.0, 0.0, 3000.0, 10.0)),
+        let white = fill(32, 32, Color::WHITE);
+        let Draw::Shape(a) = hostile(1e6, Rect::new(0.0, 0.0, 1e6, 10.0))[0].clone() else {
+            unreachable!()
+        };
+        let a = Draw::Shape(a);
+        let blocks = |rect: Rect, block: f32| {
+            Draw::Backdrop(Backdrop {
+                rect,
+                radius: 0.0,
+                mode: BackdropMode::Pixelate(block),
+                opacity: 1.0,
+            })
+        };
+        let all = Rect::new(0.0, 0.0, 32.0, 32.0);
+        for b in [
+            4.0, 15.0, 16.0, 31.0, 32.0, 40.0, 64.0, 100.0, 300.0, 1000.0, 3000.0, 1e5, 1e6,
         ] {
-            let all = hostile(v, rect);
-            let Draw::Shape(base) = all[0].clone() else {
-                unreachable!()
-            };
-            let first = Draw::Shape(base);
-            for k in 1..all.len() {
-                let what = format!("{:?}", all[k]).chars().take(9).collect::<String>();
+            case(
+                &format!("white, whole picture, {b}"),
+                true,
+                vec![white.clone(), blocks(all, b)],
+            );
+        }
+        for b in [16.0, 32.0, 100.0, 3000.0, 1e6] {
+            case(
+                &format!("shape, whole picture, {b}"),
+                true,
+                vec![a.clone(), blocks(all, b)],
+            );
+            case(
+                &format!("nothing, whole picture, {b}"),
+                true,
+                vec![blocks(all, b)],
+            );
+        }
+        for w in [100.0, 1000.0, 3000.0, 1e5, 1e6] {
+            for b in [16.0, 3000.0] {
                 case(
-                    &format!("{n} shape + {k} {what}"),
+                    &format!("white, {w} wide, {b}"),
                     true,
-                    vec![first.clone(), all[k].clone()],
+                    vec![white.clone(), blocks(Rect::new(0.0, 0.0, w, 10.0), b)],
                 );
-                let mut most = all.clone();
-                most.remove(k);
-                case(&format!("{n} everything but {k} {what}"), true, most);
-            }
-            let Some(Draw::Group(g)) = all.last().cloned() else {
-                unreachable!()
-            };
-            for (what, g) in [
-                (
-                    "no tilt",
-                    Group {
-                        tilt: Vec2::ZERO,
-                        ..g.clone()
-                    },
-                ),
-                (
-                    "no exposure",
-                    Group {
-                        blur: Default::default(),
-                        ..g.clone()
-                    },
-                ),
-                (
-                    "no clip",
-                    Group {
-                        clip: None,
-                        ..g.clone()
-                    },
-                ),
-                (
-                    "no offset",
-                    Group {
-                        offset: Vec2::ZERO,
-                        ..g.clone()
-                    },
-                ),
-                (
-                    "no layers",
-                    Group {
-                        layers: vec![],
-                        ..g.clone()
-                    },
-                ),
-                (
-                    "one layer",
-                    Group {
-                        layers: vec![first.clone()],
-                        ..g.clone()
-                    },
-                ),
-            ] {
-                let mut l = all[..all.len() - 1].to_vec();
-                l.push(Draw::Group(g));
-                case(&format!("{n} everything, group {what}"), true, l);
             }
         }
         names
