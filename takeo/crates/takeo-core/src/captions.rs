@@ -321,7 +321,7 @@ fn stretches(p: &Project, run: &Run, source: &Source) -> Vec<Vec<Token>> {
     let mut v: Vec<Vec<Token>> = vec![];
     match source {
         Source::Words(words) => {
-            // Whether the next word starts a sentence, and whether words before it were left out.
+            // Whether the next word starts a sentence, and whether one with a capital was left out before it.
             let (mut fresh, mut skipped) = (true, false);
             for w in words {
                 let r = TimeRange::new(w.start, w.end);
@@ -329,12 +329,12 @@ fn stretches(p: &Project, run: &Run, source: &Source) -> Vec<Vec<Token>> {
                     continue;
                 }
                 let Some(at) = run.place(r) else {
-                    skipped = true;
+                    skipped |= w.text.starts_with(char::is_uppercase);
                     continue;
                 };
                 // Mostly cut, or so fast that it is silent: a caption for it would show what nobody hears.
                 if at.kept * 2 < r.len() || at.max_speed > audible {
-                    skipped = true;
+                    skipped |= w.text.starts_with(char::is_uppercase);
                     continue;
                 }
                 let mut w = w.clone();

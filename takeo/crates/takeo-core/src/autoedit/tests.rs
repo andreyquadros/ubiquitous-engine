@@ -181,7 +181,7 @@ fn restarts_go_and_rhetoric_stays() {
     };
     assert_eq!(
         go("pt", &[("eu quero eu quero mostrar isso", 0.1)]),
-        ("Eu quero mostrar isso".into(), 1)
+        ("eu quero mostrar isso".into(), 1)
     );
     assert_eq!(
         go("pt", &[("Aqui eu digito, aqui eu digito o nome.", 0.1)]),
@@ -200,7 +200,7 @@ fn restarts_go_and_rhetoric_stays() {
             ]
         )
         .0,
-        "Vamos exportar o vídeo agora"
+        "vamos exportar o vídeo agora"
     );
     for keep in [
         "Isso é muito muito bom",
