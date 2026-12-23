@@ -79,7 +79,9 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>, p: Popover) {
         )
     };
     ctx.show_viewport_deferred(panel_id(), builder, move |ui, class| {
-        protect(ui.ctx());
+        if !protect(ui.ctx()) {
+            return;
+        }
         if class != egui::ViewportClass::EmbeddedWindow {
             let s = sh.state();
             let full = ui.ctx().content_rect();
@@ -459,7 +461,9 @@ pub fn show_notice(ctx: &egui::Context, sh: &Arc<Shared>) {
     };
     let id = egui::ViewportId::from_hash_of("takeo-notice");
     ctx.show_viewport_deferred(id, builder, move |ui, class| {
-        protect(ui.ctx());
+        if !protect(ui.ctx()) {
+            return;
+        }
         if class != egui::ViewportClass::EmbeddedWindow {
             let s = sh.state();
             let k = place::Map::of(ui.ctx(), s.bar).k;

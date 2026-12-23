@@ -716,3 +716,40 @@ fn the_keys_of_the_drawing_are_not_shortcuts_of_the_lesson() {
         assert_eq!(left, [60_000_000], "{by_the_system}");
     }
 }
+
+#[test]
+fn every_notice_is_protected_before_anything_of_it_is_seen() {
+    let _turn = speak(Lang::PtBr);
+    let h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
+    let sh = shared(&h);
+    let ctx = egui::Context::default();
+    crate::theme::install(&ctx);
+    ctx.set_embed_viewports(false);
+    let id = egui::ViewportId::from_hash_of("takeo-notice");
+    let declare = |sh: &Arc<Shared>| {
+        let mut out = ctx.run_ui(Default::default(), |ui| panel::show_notice(ui.ctx(), sh));
+        out.textures_delta.clear();
+        out.viewport_output.get(&id).cloned()
+    };
+    // The system makes a new window for each one.
+    for n in 1..=2 {
+        sh.notice(Tone::Warn, format!("Aviso {n}"));
+        let draw = declare(&sh).unwrap().viewport_ui_cb.unwrap();
+        let pass = || {
+            let mut input = egui::RawInput {
+                viewport_id: id,
+                ..Default::default()
+            };
+            input.viewports.insert(id, Default::default());
+            let mut out = ctx.run_ui(input, |ui| draw(ui));
+            out.textures_delta.clear();
+            let drawn = out.shapes.iter().any(|s| s.shape != egui::Shape::Noop);
+            let protected = egui::ViewportCommand::ContentProtected(true);
+            (drawn, out.viewport_output[&id].commands.contains(&protected))
+        };
+        assert_eq!(pass(), (false, true), "{n}");
+        assert!(pass().0, "{n}");
+        sh.state().notice = None;
+        assert!(declare(&sh).is_none());
+    }
+}

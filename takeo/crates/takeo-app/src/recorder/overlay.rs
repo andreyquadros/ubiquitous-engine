@@ -71,7 +71,9 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
     };
     let sh = sh.clone();
     ctx.show_viewport_deferred(overlay_id(), builder, move |ui, class| {
-        protect(ui.ctx());
+        if !protect(ui.ctx()) {
+            return;
+        }
         if class != egui::ViewportClass::EmbeddedWindow {
             let on = sh.state().on_display;
             place::hold(ui.ctx(), on);
@@ -398,7 +400,9 @@ pub fn show_chooser(ctx: &egui::Context, sh: &Arc<Shared>, d: DisplayInfo) {
     let builder = cover("area", d.bounds, d.scale);
     let sh = sh.clone();
     ctx.show_viewport_deferred(chooser_id(d.id), builder, move |ui, class| {
-        protect(ui.ctx());
+        if !protect(ui.ctx()) {
+            return;
+        }
         if class != egui::ViewportClass::EmbeddedWindow {
             place::hold(ui.ctx(), d.bounds);
         }

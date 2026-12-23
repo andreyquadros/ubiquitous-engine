@@ -101,12 +101,16 @@ pub fn window(id: &str, size: Vec2) -> ViewportBuilder {
         .with_window_level(WindowLevel::AlwaysOnTop)
 }
 /// Once per window: it must not be in the recording. (The capture also leaves our program out, because newer
-/// versions of macOS do not obey this alone.)
-pub fn protect(ctx: &egui::Context) {
-    let id = egui::Id::unique(("protected", ctx.viewport_id()));
-    if !ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<bool>(id), true)) {
+/// versions of macOS do not obey this alone.) The same viewport is another window each time it is declared again.
+/// False in its first pass, where nothing may be drawn: the order only arrives after it is painted.
+#[must_use]
+pub fn protect(ctx: &egui::Context) -> bool {
+    let first = ctx.cumulative_frame_nr() == 0;
+    if first {
         ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));
+        ctx.request_repaint();
     }
+    !first
 }
 
 pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
@@ -129,7 +133,9 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
     let sh = sh.clone();
     ctx.show_viewport_deferred(bar_id(), builder, move |ui, class| {
         let ctx = ui.ctx().clone();
-        protect(&ctx);
+        if !protect(&ctx) {
+            return;
+        }
         if ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             sh.close();
