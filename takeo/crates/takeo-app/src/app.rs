@@ -51,10 +51,16 @@ pub struct Shell {
     pub keys: std::collections::HashMap<takeo_ai::Provider, String>,
 }
 impl Shell {
+    /// The key for the service in use; empty when there is none.
+    pub fn key(&self) -> String {
+        let a = &self.settings.ai;
+        let key = self.keys.get(&a.provider).filter(|_| a.key_fits());
+        key.cloned().unwrap_or_default()
+    }
     /// The AI settings with their key; `None` when it is off or has no key.
     pub fn ai(&self) -> Option<AiConfig> {
         let a = &self.settings.ai;
-        let key = self.keys.get(&a.provider).cloned().unwrap_or_default();
+        let key = self.key();
         let ready = !key.is_empty() || a.provider == takeo_ai::Provider::Compatible;
         (a.enabled && ready).then(|| AiConfig {
             provider: a.provider,

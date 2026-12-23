@@ -39,6 +39,8 @@ pub struct Fake {
     pub keys: Mutex<Vec<(Provider, String)>>,
     pub keychain_fails: bool,
     pub test: Mutex<Result<String, AiError>>,
+    /// Address and key of each test of the service.
+    pub sent: Mutex<Vec<(String, String)>>,
     pub installed: Mutex<Vec<String>>,
     pub saved: Mutex<Vec<Settings>>,
     pub models: Vec<ModelInfo>,
@@ -69,6 +71,7 @@ impl Default for Fake {
             keys: Default::default(),
             keychain_fails: false,
             test: Mutex::new(Ok("claude-sonnet-5".into())),
+            sent: Default::default(),
             installed: Default::default(),
             saved: Default::default(),
             models: vec![
@@ -312,7 +315,8 @@ impl Platform for Fake {
         self.installed.lock().push(id.into());
         Ok(())
     }
-    fn test_ai(&self, _: AiConfig) -> Result<String, AiError> {
+    fn test_ai(&self, c: AiConfig) -> Result<String, AiError> {
+        self.sent.lock().push((c.base_url, c.key));
         std::mem::replace(&mut *self.test.lock(), Err(AiError::BadKey))
     }
     fn ai_models(&self, _: AiConfig) -> Result<Vec<String>, AiError> {

@@ -18,7 +18,8 @@ mod texts;
 
 pub use director::{Apply, Direction};
 pub use provider::{
-    check_base_url, default_model, key_url, label, suggested_models, supports_transcription, PROVIDERS,
+    check_base_url, default_model, key_url, label, server, suggested_models, supports_transcription,
+    PROVIDERS,
 };
 
 use client::{Ask, Client, Effort, Turn};

@@ -299,6 +299,43 @@ fn a_key_is_tested_kept_and_never_written_in_the_settings() {
 }
 
 #[test]
+fn the_key_of_one_server_is_not_sent_to_another() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Arc::new(Fake::default());
+    let (ours, theirs) = ("https://openrouter.ai/api/v1", "https://colega.example/v1");
+    let mut s = settings(Lang::PtBr);
+    s.ai.enabled = true;
+    s.ai.provider = takeo_ai::Provider::Compatible;
+    s.ai.base_url = ours.into();
+    let mut h = app(fake.clone(), s, vec2(1360.0, 840.0), 1.0);
+    h.state_mut().screen = Screen::Settings;
+    h.state_mut().prefs.tab = Tab::Ai;
+    h.run_steps(3);
+    h.get_by_role(Role::PasswordInput).click();
+    h.run_steps(2);
+    h.get_by_role(Role::PasswordInput).type_text("sk-or-1");
+    h.run_steps(2);
+    h.get_by_label("Salvar e testar").click();
+    appears(&mut h, "Funcionando com");
+
+    h.state_mut().shell.settings.ai.base_url = theirs.into();
+    h.run_steps(2);
+    assert_eq!(h.state().shell.ai().unwrap().key, "");
+    assert!(h
+        .query_by_label_contains("A chave guardada é de https://openrouter.ai")
+        .is_some());
+    h.get_by_label("Testar").click();
+    until(&mut h, "tested", |_| fake.sent.lock().len() == 2);
+    let sent = fake.sent.lock().clone();
+    assert_eq!(sent[0], (ours.to_owned(), "sk-or-1".to_owned()));
+    assert_eq!(sent[1], (theirs.to_owned(), String::new()));
+
+    // Back to the first address it is still there.
+    h.state_mut().shell.settings.ai.base_url = "https://openrouter.ai/api/v1/".into();
+    assert_eq!(h.state().shell.ai().unwrap().key, "sk-or-1");
+}
+
+#[test]
 fn a_store_that_refuses_the_key_is_said() {
     let _turn = speak(Lang::PtBr);
     let fake = Arc::new(Fake {

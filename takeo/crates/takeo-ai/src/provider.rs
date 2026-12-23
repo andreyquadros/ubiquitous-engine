@@ -161,6 +161,13 @@ pub fn check_base_url(url: &str) -> Result<String> {
     }
 }
 
+/// Who answers at an address (`https://openrouter.ai`): a key belongs to one server and no other may see it.
+/// `None` while the address is not usable.
+pub fn server(url: &str) -> Option<String> {
+    let uri = check_base_url(url).ok()?.parse::<ureq::http::Uri>().ok()?;
+    Some(format!("{}://{}", uri.scheme_str()?, uri.authority()?).to_ascii_lowercase())
+}
+
 /// Lists of models include many that cannot hold a conversation.
 pub(crate) fn is_chat_model(p: Provider, id: &str) -> bool {
     let id = id.to_ascii_lowercase();
@@ -222,6 +229,20 @@ mod tests {
         ] {
             assert!(check_base_url(u).is_err(), "{u}");
         }
+    }
+    #[test]
+    fn a_server_is_the_same_whatever_the_path() {
+        let s = server("https://OpenRouter.ai/api/v1/").unwrap();
+        assert_eq!(s, "https://openrouter.ai");
+        assert_eq!(server("https://openrouter.ai").unwrap(), s);
+        for other in [
+            "https://openrouter.ai.evil.com/api/v1",
+            "https://openrouter.ai:8443/api/v1",
+            "http://localhost/api/v1",
+        ] {
+            assert!(server(other).is_some_and(|o| o != s), "{other}");
+        }
+        assert_eq!(server("openrouter.ai"), None);
     }
     #[test]
     fn every_provider_but_compatible_is_ready_to_use() {

@@ -131,6 +131,7 @@ crate::messages! {
     Works: "Funcionando com {model}.", "Working with {model}.";
     KeyHelp: "Fica guardada no cofre de senhas do sistema, nunca no projeto.", "Kept in the system's password store, never in the project.";
     NotKept: "O sistema não deixou guardar a chave. Ela vale até você fechar o Takeo.", "The system did not let Takeo keep the key. It works until you close the app.";
+    OtherServer: "A chave guardada é de {server} e não é enviada para este endereço. Se ele pede uma, cole aqui.", "The saved key belongs to {server} and is not sent to this address. If it needs one, paste it here.";
     Address: "Endereço", "Address";
     Model: "Modelo", "Model";
     ModelHelp: "O padrão já é uma boa escolha.", "The default is already a good choice.";
@@ -430,6 +431,7 @@ impl Prefs {
         });
         let provider = a.provider;
         let compatible = provider == Provider::Compatible;
+        let reachable = !compatible || takeo_ai::server(&a.base_url).is_some();
         if compatible {
             row(ui, t(K::Address), "", |ui| {
                 text_field(
@@ -448,7 +450,8 @@ impl Prefs {
                 }
             }
         }
-        let saved = shell.keys.get(&provider).is_some_and(|k| !k.is_empty());
+        let saved = !shell.key().is_empty();
+        let stored = shell.keys.get(&provider).is_some_and(|k| !k.is_empty());
         let running = matches!(self.test, Test::Running(..));
         let mut go = false;
         row(ui, t(K::Key), t(K::KeyHelp), |ui| {
@@ -460,12 +463,17 @@ impl Prefs {
             } else {
                 K::Test
             });
-            let can = !running && (typed || saved || compatible);
+            let can = !running && reachable && (typed || saved || compatible);
             ui.add_enabled_ui(can, |ui| go = button(ui, Kind::Secondary, "", text).clicked());
             let hint = t(if saved { K::KeySaved } else { K::KeyHint });
             let r = text_field(ui, &mut self.key, t(K::Key), hint, 230.0, true);
             go |= can && r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         });
+        let of = &shell.settings.ai.key_server;
+        if stored && !saved && reachable && !of.is_empty() {
+            ui.add_space(10.0);
+            message(ui, Tone::Warn, &tf(K::OtherServer, &[("server", of)]));
+        }
         if let Test::Done(c) = &self.test {
             if c.provider == provider {
                 ui.add_space(10.0);
@@ -484,7 +492,7 @@ impl Prefs {
             if !url.is_empty() && link(ui, t(K::GetKey)).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
-            if saved {
+            if stored {
                 ui.add_space(12.0);
                 if link(ui, t(K::Remove)).clicked() {
                     shell.keys.remove(&provider);
@@ -539,12 +547,16 @@ impl Prefs {
         let new = !typed.is_empty();
         if new {
             shell.keys.insert(provider, typed);
+            if provider == Provider::Compatible {
+                let ai = &mut shell.settings.ai;
+                ai.key_server = takeo_ai::server(&ai.base_url).unwrap_or_default();
+            }
         }
         let cfg = AiConfig {
             provider,
             model: shell.settings.ai.model.clone(),
             base_url: shell.settings.ai.base_url.clone(),
-            key: shell.keys.get(&provider).cloned().unwrap_or_default(),
+            key: shell.key(),
         };
         let (tx, rx) = channel();
         let (p, ctx) = (platform.clone(), ctx.clone());
