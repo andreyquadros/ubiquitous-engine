@@ -2,6 +2,7 @@ use super::*;
 use crate::captions;
 use crate::geom::{Rect, Vec2};
 use crate::ink::{BoardSpan, BoardStyle, InkPoint, InkStroke};
+use crate::ops::EditOp;
 use crate::telemetry::{Button, Click, CursorSample, KeyPress, Scroll};
 use crate::time::{secs, subtract_ranges};
 
@@ -2148,6 +2149,26 @@ fn a_nudge_of_the_pointer_does_not_end_a_moment() {
         .collect();
     assert_eq!(edit(&always), [(0.0, 8.4), (42.0, 60.0)]);
 }
+#[test]
+fn a_moment_of_the_person_wins_over_an_automatic_one() {
+    // Placed before the automatic edit, and stretched over one of its moments afterwards.
+    let (mut p, t) = lesson();
+    let mut mine = CameraSpan {
+        id: "mine".into(),
+        span: Span::take("t", secs(10.0), secs(12.0)),
+        layout: CameraLayout::Hidden,
+        origin: Origin::Manual,
+    };
+    p.camera_spans = vec![mine.clone()];
+    auto_edit(&mut p, &with(Some(t), None), &talking());
+    assert!(full(&p).contains(&(15.0, 35.75)), "{:?}", full(&p));
+    mine.span.end = secs(20.0);
+    crate::ops::apply(&mut p, &EditOp::PutCameraSpan { span: mine }).unwrap();
+    let ctx = crate::scene::SceneContext::new(Arc::new(p), &HashMap::new());
+    assert_eq!(ctx.camera_at(secs(18.0)), CameraLayout::Hidden);
+    assert_eq!(ctx.camera_at(secs(25.0)), CameraLayout::Full);
+}
+
 #[test]
 fn what_has_to_be_seen_is_not_hidden() {
     use crate::telemetry::FullscreenChange;

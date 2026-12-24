@@ -262,17 +262,18 @@ fn about_the_microphone(w: Warning, recording: Option<&str>) -> String {
 }
 
 /// Swaps the automatic elements of a list. One that comes out exactly as before keeps its id: running the edit
-/// twice gives the same document, and the selection in the interface survives.
+/// twice gives the same document, and the selection in the interface survives. They come first, because the last of a
+/// list goes over the others, and that is for what somebody placed.
 fn replace_auto<T: PartialEq>(list: &mut Vec<T>, new: Vec<T>, parts: fn(&mut T) -> (&mut Id, Origin)) {
     // Ids are set aside so that the rest can be compared.
-    let (mut ids, mut old, mut out) = (vec![], vec![], vec![]);
+    let (mut ids, mut old, mut placed) = (vec![], vec![], vec![]);
     for mut x in std::mem::take(list) {
         let (id, origin) = parts(&mut x);
         if origin == Origin::Auto {
             ids.push(std::mem::take(id));
             old.push(x);
         } else {
-            out.push(x);
+            placed.push(x);
         }
     }
     let mut at = 0;
@@ -288,9 +289,9 @@ fn replace_auto<T: PartialEq>(list: &mut Vec<T>, new: Vec<T>, parts: fn(&mut T) 
             None => String::new(),
         };
         *parts(&mut x).0 = if id.is_empty() { fresh } else { id };
-        out.push(x);
+        list.push(x);
     }
-    *list = out;
+    list.append(&mut placed);
 }
 
 // ------------------------------------------------------------------------------------ cuts and speed
