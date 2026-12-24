@@ -66,6 +66,14 @@ pub(crate) fn appears(h: &mut Harness<App>, text: &str) {
     }
     panic!("never said: {text}");
 }
+/// Also from the Dock or the taskbar.
+pub(crate) fn comes_to_front(h: &Harness<App>) {
+    let said = &h.output().viewport_output[&egui::ViewportId::ROOT].commands;
+    use egui::ViewportCommand::{Focus, Minimized};
+    let restored = said.iter().position(|c| *c == Minimized(false));
+    let focused = said.iter().position(|c| *c == Focus);
+    assert!(restored.is_some() && restored < focused, "{said:?}");
+}
 /// For each language and size, with a name for the pictures.
 pub(crate) fn everywhere(mut f: impl FnMut(Lang, Vec2, f32, &str)) {
     for (l, lang) in LANGS {
@@ -530,11 +538,7 @@ fn starting_it_again_brings_the_window_back_even_minimised() {
     h.run_steps(2);
     h.state().inbox().send(vec![]).unwrap();
     h.step();
-    let said = &h.output().viewport_output[&egui::ViewportId::ROOT].commands;
-    use egui::ViewportCommand::{Focus, Minimized};
-    let restored = said.iter().position(|c| *c == Minimized(false));
-    let focused = said.iter().position(|c| *c == Focus);
-    assert!(restored.is_some() && restored < focused, "{said:?}");
+    comes_to_front(&h);
 }
 
 #[test]

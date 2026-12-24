@@ -320,7 +320,7 @@ impl App {
                 // until the end.
                 if !self.may_leave(Next::Record(dir.clone())) {
                     // The shortcut also comes from other programs.
-                    return ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+                    return to_front(ctx);
                 }
                 if let Some(e) = &mut self.editor {
                     e.stop();

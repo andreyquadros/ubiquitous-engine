@@ -1584,8 +1584,12 @@ fn a_recording_only_begins_when_nothing_else_changes_the_project() {
     // What a translation or an import brought meanwhile was replaced with the project as it was at the start.
     let mut p = program(Fake::default());
     p.import_slowly();
-    let more = Go::Record(Some(p.dir()));
-    p.go(more);
+    let (ctx, more) = (p.h.ctx.clone(), Go::Record(Some(p.dir())));
+    p.h.state_mut().go(&ctx, more);
+    p.h.step();
+    // The shortcut comes from other programs too, and this window has a question.
+    crate::tests::comes_to_front(&p.h);
+    p.h.run_steps(4);
     assert!(
         p.h.state().recorder.is_none(),
         "the import would be lost at its end"
