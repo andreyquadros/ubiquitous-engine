@@ -7,10 +7,10 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use takeo_ai::{AiConfig, DirectorOptions, Provider};
-use takeo_capture::{self as capture, RecordConfig, Source};
+use takeo_capture::{self as capture, Missing, RecordConfig, RecordStatus, Source};
 use takeo_core::autoedit::AutoEditOptions;
 use takeo_core::model::{ExportFormat, ExportSettings, Project};
-use takeo_core::time::to_secs;
+use takeo_core::time::{to_secs, Us};
 use takeo_engine::{
     auto_edit, demo_project, finish_recording, AutoRequest, Error, ExportJob, NewProject, ProjectDir, Stage,
     Transcriber,
@@ -124,6 +124,56 @@ fn source(r: &Record) -> Result<Source> {
         .context("monitor não encontrado (veja “takeo record --list”)")
 }
 
+/// What the recording goes without, and for how long.
+#[derive(Default)]
+struct Lost {
+    all: Vec<(Missing, Us)>,
+    last: Us,
+}
+impl Lost {
+    /// What to say now. Once is enough: whoever knows and goes on wants it so.
+    fn see(&mut self, s: &RecordStatus) -> Vec<Missing> {
+        let step = s.elapsed - std::mem::replace(&mut self.last, s.elapsed);
+        let mut new = vec![];
+        for m in &s.missing {
+            match self.all.iter_mut().find(|(kind, _)| kind == m) {
+                Some((_, time)) => *time += step,
+                None => {
+                    self.all.push((*m, 0));
+                    new.push(*m);
+                }
+            }
+        }
+        new
+    }
+    /// What was so for most of the recording.
+    fn most(&self) -> Vec<Missing> {
+        let most = self.all.iter().filter(|(_, time)| time * 2 > self.last);
+        most.map(|(kind, _)| *kind).collect()
+    }
+}
+/// While there is something to do about it, and at the end.
+fn words(m: Missing) -> [&'static str; 2] {
+    match m {
+        Missing::Muted => [
+            "nenhum som chega do microfone; veja se ele está no mudo, ou escolha outro com --mic",
+            "o microfone ficou sem som na maior parte da gravação",
+        ],
+        Missing::NoVoice => [
+            "o microfone ainda não ouviu nenhuma voz; veja se é o certo, ou escolha outro com --mic",
+            "nenhuma voz foi ouvida na maior parte da gravação",
+        ],
+        Missing::Playing => [
+            "o computador está tocando som, que não está sendo gravado; use --system-audio",
+            "o computador tocou som na maior parte da gravação, e ele não foi gravado",
+        ],
+        Missing::Dark => [
+            "a câmera só mostra preto; veja se ela está tampada, ou escolha outra com --camera",
+            "a câmera ficou preta na maior parte da gravação",
+        ],
+    }
+}
+
 fn record(r: Record) -> Result<()> {
     let source = source(&r)?;
     let camera = r
@@ -180,9 +230,15 @@ fn record(r: Record) -> Result<()> {
     };
     eprintln!("Gravando. Ctrl+C para terminar.");
     let limit = r.duration.map(|s| (s * 1e6) as i64);
+    let mut lost = Lost::default();
     let status = loop {
         std::thread::sleep(Duration::from_millis(100));
         let s = recording.status();
+        for m in lost.see(&s) {
+            // The progress is drawn over itself.
+            end_line();
+            eprintln!("aviso: {}", words(m)[0]);
+        }
         let k = limit.map_or(0.0, |l| s.elapsed as f32 / l as f32);
         progress(
             "Gravando",
@@ -201,6 +257,9 @@ fn record(r: Record) -> Result<()> {
     end_line();
     // From here on Ctrl+C is about what follows, not about the recording.
     STOP.store(false, Ordering::Relaxed);
+    for m in lost.most() {
+        eprintln!("aviso: {}", words(m)[1]);
+    }
     for w in status.warnings.iter().chain(&status.failure) {
         eprintln!("aviso: {w}");
     }
@@ -533,6 +592,27 @@ fn demo(d: Demo) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use takeo_core::time::SEC;
+
+    #[test]
+    fn what_is_missing_is_said_once_and_again_at_the_end_if_it_lasted() {
+        let (mut lost, mut said) = (Lost::default(), vec![]);
+        // An hour. The microphone was muted for most of it, and two short videos played.
+        for s in 0..3600 {
+            let now = [
+                (Missing::Muted, (5..2400).contains(&s)),
+                (Missing::Playing, s % 1800 > 1700),
+            ];
+            said.extend(lost.see(&RecordStatus {
+                elapsed: s * SEC,
+                missing: now.into_iter().filter(|m| m.1).map(|m| m.0).collect(),
+                ..Default::default()
+            }));
+        }
+        assert_eq!(said, [Missing::Muted, Missing::Playing]);
+        assert_eq!(lost.most(), [Missing::Muted]);
+        assert_eq!(Lost::default().most(), []);
+    }
 
     #[test]
     fn the_name_of_the_file_chooses_the_format() {
