@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        os: [macos-15, macos-26, windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -49,14 +49,6 @@ jobs:
       - run: cargo build --locked -p takeo-app
       - if: startsWith(matrix.os, 'windows')
         run: powershell -NoProfile -Command "'DragFullWindows', (Get-ItemProperty 'HKCU:\Control Panel\Desktop').DragFullWindows"
-      - name: The same drag, many times
-        if: startsWith(matrix.os, 'windows')
-        timeout-minutes: 20
-        env:
-          TAKEO_TRIAL: "16"
-        run: |
-          target/debug/takeo-app --rehearsal "$RUNNER_TEMP/trial" | tee "$RUNNER_TEMP/said"
-          grep -qx "rehearsal: ok" "$RUNNER_TEMP/said"
       - name: With the windows in the pictures
         if: ${{ !cancelled() }}
         timeout-minutes: 8

@@ -2056,7 +2056,8 @@ fn the_keyboard_goes_back_after_what_floats_is_moved() {
             modifiers: Modifiers::NONE,
         }));
         assert!(!sh.state().give_back);
-        assert!(hand(Some(to(30.0))).contains(&egui::ViewportCommand::StartDrag));
+        let asked = hand(Some(to(30.0))).contains(&egui::ViewportCommand::StartDrag);
+        assert_eq!(asked, cfg!(not(windows)), "there we move it");
         assert!(std::mem::take(&mut sh.state().give_back));
     }
 }

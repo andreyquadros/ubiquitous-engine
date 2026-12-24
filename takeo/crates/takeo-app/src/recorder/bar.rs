@@ -64,24 +64,7 @@ pub const SURFACE: Sense = Sense::CLICK.union(Sense::DRAG);
 pub fn moves(surface: &Response) -> bool {
     let begins = surface.drag_started();
     #[cfg(windows)]
-    {
-        use crate::trial;
-        if begins {
-            trial::note(format!("begins, holds {}", crate::focus::pressing()));
-        }
-        if trial::way() == 0 {
-            follow(surface, crate::focus::hand());
-        } else if begins && crate::focus::pressing() {
-            let ctx = &surface.ctx;
-            if trial::way() == 1 {
-                trial::move_it();
-            } else {
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-            }
-            ctx.stop_dragging();
-            ctx.input_mut(|i| i.pointer = Default::default());
-        }
-    }
+    follow(surface, crate::focus::hand());
     #[cfg(not(windows))]
     ask(surface, begins);
     begins
@@ -106,7 +89,9 @@ struct Grab {
     window: egui::Pos2,
     scale: f32,
 }
-/// The window goes where the mouse is, `hand` in pixels of the desktop, until the button is up.
+/// The window goes where the mouse is, `hand` in pixels of the desktop, until the button is up. Windows would do it, and
+/// takes the window back to where it was when it loses the keyboard before Windows has read that the button is up: we
+/// give the keyboard back to the other program at that very moment.
 #[cfg(any(windows, test))]
 fn follow(surface: &Response, hand: Option<Vec2>) {
     let ctx = &surface.ctx;
@@ -682,6 +667,7 @@ mod tests {
             assert_eq!(pass(other, 1.0, Some(hand), vec![]), None);
         }
     }
+    #[cfg(not(windows))]
     #[test]
     fn a_window_moves_every_time_it_is_dragged() {
         let ctx = egui::Context::default();
