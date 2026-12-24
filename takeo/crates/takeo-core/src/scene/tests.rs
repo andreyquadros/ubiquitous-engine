@@ -641,6 +641,22 @@ fn the_camera_leaves_before_a_cut_to_where_it_had_not_begun() {
 }
 
 #[test]
+fn a_camera_without_its_cable_leaves_no_frozen_face() {
+    for layout in CAMERA_LAYOUTS {
+        let ctx = plain(|p| {
+            p.camera.layout = layout;
+            let gone = [(10, 20), (30, 40)].map(|(a, b)| TimeRange::new(a * SEC, b * SEC));
+            p.takes[0].camera_gaps = gone.into();
+        });
+        let v = camera_and_screen(&ctx, 8 * SEC, 32 * SEC);
+        assert!(is_smooth(&v), "{layout:?}");
+        let at = |s: f32| v[((s - 8.0) * 240.0) as usize].0;
+        assert_eq!([8.0, 9.0, 22.0, 29.0].map(at), [1.0; 4], "{layout:?}");
+        assert_eq!([10.1, 15.0, 20.0, 30.1, 31.9].map(at), [0.0; 5], "{layout:?}");
+    }
+}
+
+#[test]
 fn a_camera_that_began_after_the_end_is_never_seen() {
     let of = |f: fn(&mut Take)| {
         late(|p| {

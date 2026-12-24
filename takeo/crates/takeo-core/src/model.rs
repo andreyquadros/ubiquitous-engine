@@ -170,6 +170,9 @@ pub struct Take {
     /// Size of the camera's picture in pixels; 0 when it is not known, and 16:9 is assumed.
     pub camera_width: u32,
     pub camera_height: u32,
+    /// Take time in which the camera sent nothing, because it was unplugged or stopped: its file repeats the last picture.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub camera_gaps: Vec<TimeRange>,
     /// Path of the telemetry file (`telemetry::Telemetry` as JSON).
     pub telemetry: Option<String>,
     pub transcript: Option<Transcript>,
@@ -196,6 +199,7 @@ impl Default for Take {
             fps: 60,
             camera_width: 0,
             camera_height: 0,
+            camera_gaps: vec![],
             telemetry: None,
             transcript: None,
             translations: vec![],

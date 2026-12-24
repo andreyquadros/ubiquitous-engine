@@ -281,6 +281,7 @@ fn project(p: &mut Project) {
             c.h = y1 - c.y;
         }
         t.crop = if c.w < 0.01 || c.h < 0.01 { Rect::UNIT } else { c };
+        t.camera_gaps.iter_mut().for_each(range);
         for f in t.faces.iter_mut().flatten() {
             time(&mut f.t);
             rect(&mut f.at, Rect::new(0.4, 0.3, 0.2, 0.3));

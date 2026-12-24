@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_core::model::*;
-use takeo_core::time::{frame_count, frame_to_us, Us, MS, SEC};
+use takeo_core::time::{frame_count, frame_to_us, TimeRange, Us, MS, SEC};
 use takeo_core::timeline::TimelineMap;
 use takeo_engine::{
     auto_edit, finish_recording, thumbnail, AutoRequest, Error, ExportJob, NewProject, Player, ProjectDir,
@@ -499,6 +499,8 @@ fn a_camera_and_a_voice_turned_on_late_come_in_where_they_began() {
     const CAMERA: Us = 8 * SEC;
     /// Magenta until here, yellow afterwards.
     const CHANGES: Us = 12 * SEC;
+    /// The cable comes out, and the file goes on with the last picture.
+    const GONE: Us = 16 * SEC;
     let go = AtomicBool::new(false);
     let tmp = tempfile::tempdir().unwrap();
     let (dir, p) = recording(tmp.path(), 1280, 720, LENGTH);
@@ -510,6 +512,7 @@ fn a_camera_and_a_voice_turned_on_late_come_in_where_they_began() {
     };
     let mut take = p.takes[0].clone();
     take.camera = late(CAMERA, "take-1-camera.mp4");
+    take.camera_gaps = vec![TimeRange::new(GONE, LENGTH)];
     take.mic = late(MIC, "take-1-late.wav");
     let words = &mut take.transcript.as_mut().unwrap().words;
     words.retain(|w| w.start >= MIC);
@@ -573,6 +576,9 @@ fn a_camera_and_a_voice_turned_on_late_come_in_where_they_began() {
     assert_eq!(camera(CAMERA + SEC), (true, false));
     assert_eq!(camera(CHANGES - 100 * MS), (true, false));
     assert_eq!(camera(CHANGES + 100 * MS), (false, true));
+    for f in all.iter().filter(|f| f.pts >= place(GONE)) {
+        assert_eq!((share(f, &MAGENTA), share(f, &YELLOW)), (0.0, 0.0), "{}", f.pts);
+    }
 
     // The voice where it was heard, by its level, and what the computer played where it was from the start.
     let mut sound = audio::open(&out, None, &go).unwrap();

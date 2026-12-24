@@ -122,6 +122,12 @@ fn a_recording_with_a_pause_and_a_still_screen() {
     assert_eq!(s.status().failure, None);
     assert_eq!(s.status().warnings, Vec::<String>::new());
     let take = Box::new(s).stop().unwrap();
+    // The camera sent nothing more: the pictures of the ticker are not its own.
+    let gone = take.camera_gaps.as_slice();
+    assert!(
+        matches!(gone, [g] if g.end == take.duration && (0..1_000_000).contains(&(g.start - camera_from))),
+        "{gone:?} {camera_from}"
+    );
 
     let screen = dir.path().join(&take.screen.path);
     let i = probe(&screen).unwrap();

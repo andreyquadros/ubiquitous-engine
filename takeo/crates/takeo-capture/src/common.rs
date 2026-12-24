@@ -24,7 +24,7 @@ use takeo_core::model::{new_id, MediaRef, Take};
 use takeo_core::telemetry::{
     Button, Click, CursorSample, CursorShape, FullscreenChange, KeyPress, Scroll, ShapeChange, Telemetry,
 };
-use takeo_core::time::{Us, MS};
+use takeo_core::time::{TimeRange, Us, MS, SEC};
 use takeo_media::{ColorSpace, Nv12Frame};
 
 /// Host clock to take time. One instance is shared by screen, camera, audio and telemetry, so the tracks are
@@ -1049,10 +1049,28 @@ pub struct Health {
     pub camera: AtomicBool,
     /// Take time of the first picture of the camera, once there is one.
     pub camera_at: Mutex<Option<Us>>,
+    /// The newest one in its file, and the stretches in which it sent none.
+    film: Mutex<(Option<Us>, Vec<TimeRange>)>,
     failure: Mutex<Option<String>>,
     warnings: Mutex<Vec<String>>,
 }
 impl Health {
+    /// More than the slowest camera takes between two pictures in the dark.
+    const UNPLUGGED: Us = 2 * SEC;
+
+    /// There is a picture of the camera at `t`, in take time. The end of the recording counts as one.
+    pub fn filmed(&self, t: Us) {
+        let (last, gaps) = &mut *self.film.lock();
+        if let Some(from) = last.replace(t).filter(|l| t - l > Self::UNPLUGGED) {
+            gaps.push(TimeRange::new(from, t));
+        }
+    }
+    /// Of one that did not turn on.
+    #[cfg(any(target_os = "macos", test))]
+    pub fn forget_camera(&self) {
+        *self.camera_at.lock() = None;
+        *self.film.lock() = Default::default();
+    }
     /// The recording cannot go on; only the first reason is kept.
     pub fn fail(&self, why: impl Into<String>) {
         self.failure.lock().get_or_insert(why.into());
@@ -1282,8 +1300,10 @@ impl Session {
             ));
         }
         let _ = std::fs::remove_file(starts_path(dir, prefix));
+        self.shared.health.filmed(end);
         Ok(Take {
             id: new_id("take"),
+            camera_gaps: std::mem::take(&mut self.shared.health.film.lock().1),
             screen: MediaRef::new(file_name(&files.screen)),
             camera: files.camera.map(|(p, offset)| MediaRef {
                 offset,
@@ -2036,6 +2056,23 @@ mod tests {
         assert!(from.elapsed() < Duration::from_secs(5), "{:?}", from.elapsed());
         drop(hangs);
         soon("it is let go", || fake.lights() == 0);
+    }
+
+    #[test]
+    fn a_camera_without_its_cable_says_from_when_to_when() {
+        let t = tempfile::tempdir().unwrap();
+        let (mut s, _fake, _answer) = recording(t.path(), false);
+        // Pictures each tenth of a second. One second without any is only a computer that is busy.
+        for n in (0..=50).chain(60..=80).chain(130..=150) {
+            s.shared.health.filmed(n * 100 * MS);
+        }
+        let gone = [(8, 13), (15, 20)].map(|(a, b)| TimeRange::new(a * SEC, b * SEC));
+        assert_eq!(s.finish().unwrap().camera_gaps, gone);
+        // Turned off, or one that was never there.
+        let (mut s, ..) = recording(t.path(), false);
+        s.shared.health.filmed(SEC);
+        s.shared.health.forget_camera();
+        assert_eq!(s.finish().unwrap().camera_gaps, []);
     }
 
     #[test]

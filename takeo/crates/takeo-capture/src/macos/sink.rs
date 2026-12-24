@@ -143,6 +143,8 @@ impl Sink {
                 &self.health.dropped
             };
             n.fetch_add(1, Relaxed);
+        } else if written {
+            self.health.filmed(t / 1000);
         }
     }
 
@@ -218,7 +220,7 @@ impl Sink {
         if let Some(w) = old.writer {
             w.cancel();
         }
-        *self.health.camera_at.lock() = None;
+        self.health.forget_camera();
     }
 
     pub fn content_rect(&self, r: CGRect) {

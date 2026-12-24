@@ -111,7 +111,7 @@ impl SceneContext {
             .flat_map(|s| map.resolve(&s.span).into_iter().map(|r| (r, s.layout)))
             .collect();
         // After the others, because the last one wins: whatever was asked for, there is no picture to show.
-        spans.extend(before_camera(&project, &map).map(|r| (r, CameraLayout::Hidden)));
+        spans.extend(without_camera(&project, &map).map(|r| (r, CameraLayout::Hidden)));
         let full: Vec<(TimeRange, Option<bool>)> = project
             .full_spans
             .iter()
@@ -493,10 +493,13 @@ impl SceneContext {
     }
 }
 
-/// When there is no picture of the camera, because it was turned on with the recording already going.
-fn before_camera(p: &Project, map: &TimelineMap) -> impl Iterator<Item = TimeRange> {
-    let late = |t: &Take| t.camera.as_ref().map_or(0, MediaRef::late);
-    let absent = p.takes.iter().map(|t| Span::take(&t.id, 0, late(t)));
+/// When there is no picture of the camera, because it was turned on with the recording already going or lost its cable.
+fn without_camera(p: &Project, map: &TimelineMap) -> impl Iterator<Item = TimeRange> {
+    let late = |t: &Take| TimeRange::new(0, t.camera.as_ref().map_or(0, MediaRef::late));
+    let absent = p.takes.iter().flat_map(|t| {
+        let all = std::iter::once(late(t)).chain(t.camera_gaps.iter().copied());
+        all.map(|r| Span::take(&t.id, r.start, r.end))
+    });
     merge_ranges(absent.flat_map(|s| map.resolve(&s)).collect(), 0)
         .into_iter()
         .filter(|r| r.len() >= Schedule::<Look>::FLICKER)

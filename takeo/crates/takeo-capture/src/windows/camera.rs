@@ -431,6 +431,7 @@ impl Capture {
                             health.warn("a gravação da câmera foi interrompida");
                             break;
                         }
+                        health.filmed(t / 10);
                     }
                     Some(enc)
                 })?;
