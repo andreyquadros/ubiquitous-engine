@@ -524,16 +524,11 @@ fn from_the_first_click_to_the_project() {
 #[test]
 fn what_the_hand_draws_reaches_the_recording_in_global_units() {
     let _turn = speak(Lang::PtBr);
-    let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, |ui, sh| {
-        overlay::contents(ui, sh)
-    });
-    // The second display, larger than this window: one point here is 1.5 units there.
+    // Beside another display, and larger than this window: one point here is 1.5 units there.
+    let fake = Fake::default();
+    fake.displays.lock()[0].bounds = Rect::new(1440.0, 0.0, 2160.0, 1350.0);
+    let mut h = desk(fake, Lang::PtBr, SCREEN, 1.0, |ui, sh| overlay::contents(ui, sh));
     let sh = start(&mut h);
-    {
-        let mut s = sh.state();
-        s.on_display = Rect::new(1440.0, 0.0, 2160.0, 1350.0);
-        s.area = s.on_display;
-    }
     sh.toggle_pen();
     h.run_steps(2);
     h.key_press(Key::Num5);
