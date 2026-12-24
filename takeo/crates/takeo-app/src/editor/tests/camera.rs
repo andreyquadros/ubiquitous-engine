@@ -835,6 +835,51 @@ impl Rig {
     }
 }
 
+/// Whoever decides not to appear must not find their face over the whole picture in the finished video.
+#[test]
+fn no_camera_in_the_whole_video_is_no_camera_in_the_automatic_moments_either() {
+    let mut p = talking();
+    let corner = CameraLayout::Corner {
+        corner: Corner::TopLeft,
+    };
+    p.camera_spans.extend([
+        moment("aside", 36, 38, corner, Origin::Auto),
+        moment("asked", 38, 40, CameraLayout::Full, Origin::Ai),
+        moment("mine", 1, 3, CameraLayout::Full, Origin::Manual),
+    ]);
+    let mut r = rig_with(Lang::PtBr, TALL, 1.0, p, Fake::default(), false);
+    r.d().tab = Tab::Camera;
+    // Where the camera is small.
+    r.at(4 * SEC);
+    let before = r.p().clone();
+    r.click(t(K::LayoutHidden));
+    assert_eq!(r.camera().layout, CameraLayout::Hidden);
+    let left: Vec<&str> = r.p().camera_spans.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(left, ["mine"], "what was asked for by hand stays");
+    r.h.get_by_label("A câmera também saiu dos momentos automáticos");
+    r.shot("camera-hidden");
+    r.at(20 * SEC);
+    assert_eq!(r.places().camera, None);
+    r.undone(&before);
+
+    // Beside the screen it hides nothing, and has nowhere to step aside to.
+    r.at(4 * SEC);
+    r.click(t(K::SplitRight));
+    let left: Vec<&str> = r.p().camera_spans.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(left, ["talk", "asked", "mine"]);
+    r.undone(&before);
+
+    // Another corner leaves them all, and so does what is chosen for one moment.
+    r.at(4 * SEC);
+    r.click(t(K::CornerBL));
+    assert_eq!(r.p().camera_spans, before.camera_spans);
+    r.undone(&before);
+    r.at(20 * SEC);
+    r.click(t(K::LayoutHidden));
+    assert_eq!(r.p().camera_spans.len(), before.camera_spans.len());
+    r.undone(&before);
+}
+
 /// Under the camera nobody would see it, and nothing would say why.
 #[test]
 fn what_is_put_on_the_screen_is_seen_where_the_camera_had_taken_it() {

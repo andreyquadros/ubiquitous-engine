@@ -713,11 +713,29 @@ pub fn set_layout(d: &mut Desk, layout: CameraLayout, key: Option<&str>) {
             span.layout = layout;
             d.doc.edit(&[EditOp::PutCameraSpan { span }], key);
         }
-        None if d.p().camera.layout == layout => {}
         None => {
-            let mut camera = d.p().camera.clone();
-            camera.layout = layout;
-            d.doc.edit(&[EditOp::SetCamera { camera }], key);
+            let p = d.p();
+            // What the automatic edit had planned for another arrangement goes with it: in a video without the camera
+            // nobody appears, and one that hides nothing has no reason to step aside.
+            let outdated = |s: &&CameraSpan| match layout {
+                CameraLayout::Hidden => true,
+                CameraLayout::Full | CameraLayout::Split { .. } => s.layout != CameraLayout::Full,
+                CameraLayout::Corner { .. } | CameraLayout::Free { .. } => false,
+            };
+            let planned = p.camera_spans.iter().filter(|s| s.origin != Origin::Manual);
+            let mut ops: Vec<EditOp> = planned
+                .filter(outdated)
+                .map(|s| EditOp::Remove { id: s.id.clone() })
+                .collect();
+            let left = layout == CameraLayout::Hidden && !ops.is_empty();
+            if p.camera.layout != layout {
+                let mut camera = p.camera.clone();
+                camera.layout = layout;
+                ops.push(EditOp::SetCamera { camera });
+            }
+            if d.doc.edit(&ops, key) && left {
+                d.say(t(K::CameraLeft), true);
+            }
         }
     }
 }

@@ -289,6 +289,7 @@ crate::messages! {
     NoTalkFound: "Não achei nenhum trecho só de fala com o mouse parado por {n} s", "I found no stretch where you just talk with the mouse still for {n} s";
     CameraFull: "Câmera cheia", "Full camera";
     CameraGaveWay: "A câmera deu lugar ao que você pôs na tela", "The camera made room for what you put on the screen";
+    CameraLeft: "A câmera também saiu dos momentos automáticos", "The camera also left the automatic moments";
     FaceTitle: "Seu rosto", "Your face";
     CenterFace: "Centralizar o rosto", "Center my face";
     CenterFaceHint: "Mantém você no meio, mesmo quando se mexe.", "Keeps you in the middle, even when you move.";
