@@ -11,7 +11,8 @@ use takeo_core::time::{Us, MS, SEC};
 use takeo_engine::ProjectDir;
 use takeo_media::{convert::nv12_to_rgba, open_video, DecodeOptions};
 
-const LENGTH: Us = 8 * SEC;
+/// The helper that clicks takes some seconds to start, and nothing comes closer at the very end of a video.
+const LENGTH: Us = 14 * SEC;
 type Picture = (u32, u32, Vec<u8>);
 
 fn run(args: &[&str]) {
