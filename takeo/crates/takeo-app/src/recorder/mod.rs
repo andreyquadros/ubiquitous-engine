@@ -51,7 +51,7 @@ use takeo_capture::{
     CameraView, CaptureError, DeviceInfo, DisplayInfo, Level, Parts, Permission, PermissionState,
     RecordStatus, Source, WindowInfo,
 };
-use takeo_core::geom::Rect;
+use takeo_core::geom::{Rect, Vec2};
 use takeo_core::ink::BoardStyle;
 use takeo_core::model::Project;
 use takeo_engine::ProjectDir;
@@ -190,7 +190,7 @@ pub struct State {
     /// Of the card, and the microphone that it heard last.
     watched: (Watch, Option<String>),
     pub reminders: Reminders,
-    /// A window of ours was pressed, and the program being presented needs its keyboard.
+    /// A window of ours was pressed, and the program being presented needs its keyboard. It waits for the hand.
     give_back: bool,
     pub pen: Pen,
     pub asking: Option<Ask>,
@@ -293,6 +293,22 @@ impl Shared {
     }
     fn order(&self, o: Order) {
         let _ = self.orders.send(o);
+    }
+    /// The hand on a window of ours, or on a part of one, that is `full`. What it presses there is not of the lesson,
+    /// and the system gives the keyboard to the window that is pressed, on a button or not: the arrows of a slide show
+    /// would stop working.
+    fn touched(&self, ui: &egui::Ui, full: egui::Rect) {
+        let (pressed, released) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.any_released()));
+        if pressed && ui.rect_contains_pointer(full) {
+            self.job(Job::Press);
+        }
+        if released {
+            self.give_back();
+        }
+    }
+    fn give_back(&self) {
+        self.state().give_back = true;
+        self.wake();
     }
     fn set_phase(&self, p: Phase) {
         self.state().phase = p;
@@ -448,6 +464,8 @@ impl Shared {
     }
     /// The recording, or a countdown.
     pub fn discard(&self) {
+        // The choices come back, and Windows only lets them have the keyboard if it is still ours.
+        self.state().give_back = false;
         self.throw(Job::Discard);
     }
     /// The same recording from zero, with the countdown.
@@ -1070,10 +1088,12 @@ impl Recorder {
     }
     /// Runs also while the main window is hidden. Copies what was chosen back to the settings.
     pub fn logic(&mut self, ctx: &egui::Context, settings: &mut Settings) -> Option<Outcome> {
-        let (phase, closed, drawing, tracks, give_back, wants_devices) = {
+        let (phase, closed, drawing, tracks, give_back, holds, wants_devices) = {
             let mut s = self.shared.state();
             settings.record = s.prefs.clone();
-            let give_back = std::mem::take(&mut s.give_back);
+            let give_back = s.give_back && !crate::focus::pressing();
+            s.give_back &= !give_back;
+            let holds = s.give_back;
             // A window is followed closely, but only while something is drawn on it.
             let tracks = match &s.source {
                 Some(Source::Window(_)) if !s.pen.drawing && !s.pen.visible() => None,
@@ -1081,7 +1101,7 @@ impl Recorder {
                 other => other.clone().map(|d| (d, Duration::from_secs(1))),
             };
             let wants = s.wants_devices();
-            (s.phase, s.closed, s.pen.drawing, tracks, give_back, wants)
+            (s.phase, s.closed, s.pen.drawing, tracks, give_back, holds, wants)
         };
         if let Ok(e) = self.events.try_recv() {
             return Some(match e {
@@ -1108,8 +1128,14 @@ impl Recorder {
             }
         }
         self.typing = typing;
-        if let (true, false, Some(f)) = (give_back, typing, &self.front) {
-            crate::focus::restore(f);
+        // After the last moment of a recording the main window comes, and Windows only lets it if we have the keyboard.
+        if give_back && !typing && phase != Phase::Saving {
+            if let Some(f) = &self.front {
+                crate::focus::restore(f);
+            }
+        }
+        if holds {
+            ctx.request_repaint_after(Duration::from_millis(60));
         }
         if !drawing && matches!(phase, Phase::Setup | Phase::Recording) {
             self.front = crate::focus::current().or(self.front.take());

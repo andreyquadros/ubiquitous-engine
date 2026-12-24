@@ -302,15 +302,7 @@ fn paint(ui: &mut Ui, sh: &Shared, n: &Notice, full: Rect) {
     let all = format!("{} {}", n.text, n.more);
     bg.widget_info(|| WidgetInfo::labeled(Role::Alert, true, all.trim()));
     if live {
-        let (pressed, released) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.any_released()));
-        if pressed && ui.rect_contains_pointer(full) {
-            sh.job(super::Job::Press);
-        }
-        // The system gave the keyboard to the window that was pressed, on a button or not.
-        if released {
-            sh.state().give_back = true;
-            sh.wake();
-        }
+        sh.touched(ui, full);
     }
     let [text, more] = n.words(ui.ctx());
     let p = ui.painter();

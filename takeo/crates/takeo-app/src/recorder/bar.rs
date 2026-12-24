@@ -53,6 +53,9 @@ crate::messages! {
 }
 
 pub const SIZE: Vec2 = vec2(546.0, 118.0);
+/// Where the dots that move it are, and "Pausar": for a hand that comes from outside, in the rehearsal.
+pub const GRIP: Vec2 = vec2(15.0, 59.0);
+pub const PAUSE: Vec2 = vec2(348.0, 32.0);
 /// Under what is born at the bottom of a display: the dock and the taskbar stay in front of our windows.
 pub const BELOW: f32 = if cfg!(target_os = "macos") { 88.0 } else { 64.0 };
 
@@ -60,14 +63,17 @@ pub const BELOW: f32 = if cfg!(target_os = "macos") { 88.0 } else { 64.0 };
 /// nothing to see, nor to do.
 pub const SURFACE: Sense = Sense::CLICK.union(Sense::DRAG);
 /// Its window goes with the hand that drags it. From there on the system has the button, and may not say when it is
-/// released, as on a Mac: egui would believe that the hand never left, and would not notice the next time.
-pub fn moves(surface: &Response) {
-    if surface.drag_started() {
+/// released, as on a Mac: egui would believe that the hand never left, and would not notice the next time. True when
+/// it begins.
+pub fn moves(surface: &Response) -> bool {
+    let begins = surface.drag_started();
+    if begins {
         let ctx = &surface.ctx;
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         ctx.stop_dragging();
         ctx.input_mut(|i| i.pointer = Default::default());
     }
+    begins
 }
 
 /// The left corner at the bottom: in sight, and out of the middle, where the lesson is. The other corner is for the
@@ -134,7 +140,9 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
                 s.keep_bar();
             }
         }
-        moves(&contents(ui, &sh));
+        if moves(&contents(ui, &sh)) {
+            sh.give_back();
+        }
         title(&ctx, &sh.state());
         let over = {
             let mut s = sh.state();
@@ -180,9 +188,7 @@ pub fn contents(ui: &mut Ui, sh: &Shared) -> Response {
     let full = ui.max_rect();
     // Registered first, so that everything else is on top of it.
     let bg = ui.interact(full, ui.unique_id().with("move"), SURFACE);
-    if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(full) {
-        sh.job(super::Job::Press);
-    }
+    sh.touched(ui, full);
     let (phase, paused) = {
         let s = sh.state();
         (s.phase, s.phase == Phase::Recording && s.status.paused)
@@ -560,7 +566,9 @@ mod tests {
                 ..Default::default()
             };
             let id = egui::Id::unique("move");
-            let mut out = ctx.run_ui(input, |ui| moves(&ui.interact(full, id, SURFACE)));
+            let mut out = ctx.run_ui(input, |ui| {
+                moves(&ui.interact(full, id, SURFACE));
+            });
             out.textures_delta.clear();
             let told = &out.viewport_output[&egui::ViewportId::ROOT].commands;
             let asked = told.contains(&ViewportCommand::StartDrag);

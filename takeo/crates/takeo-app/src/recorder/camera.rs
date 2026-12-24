@@ -305,7 +305,9 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
                 s.keep_face();
             }
         }
-        bar::moves(&contents(ui, &sh));
+        if bar::moves(&contents(ui, &sh)) {
+            sh.give_back();
+        }
     });
     face_id()
 }
@@ -353,9 +355,7 @@ pub fn contents(ui: &mut Ui, sh: &Shared) -> Response {
     let full = ui.max_rect();
     let (at, radius) = (full.center(), full.width().min(full.height()) / 2.0 - EDGE);
     let bg = ui.interact(full, ui.unique_id().with("face"), SURFACE);
-    if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(full) {
-        sh.job(super::Job::Press);
-    }
+    sh.touched(ui, full);
     let bg = bg.on_hover_cursor(CursorIcon::Grab);
     bg.widget_info(|| WidgetInfo::labeled(Role::Image, true, t(K::Mine)));
     let live = {

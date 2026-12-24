@@ -1811,8 +1811,20 @@ impl Desktop {
     }
     /// One pass of a window: whether it drew something, and what it asked of the system.
     fn pass(&self, id: egui::ViewportId, draw: &Arc<egui::DeferredViewportUiCallback>) -> (bool, Commands) {
+        self.feel(id, draw, None, vec![])
+    }
+    /// The same of a window of this size, with the hand on it.
+    fn feel(
+        &self,
+        id: egui::ViewportId,
+        draw: &Arc<egui::DeferredViewportUiCallback>,
+        size: Option<Vec2>,
+        events: Vec<egui::Event>,
+    ) -> (bool, Commands) {
         let mut input = egui::RawInput {
             viewport_id: id,
+            screen_rect: size.map(|s| egui::Rect::from_min_size(Pos2::ZERO, s)),
+            events,
             ..Default::default()
         };
         input.viewports.insert(id, Default::default());
@@ -1824,6 +1836,57 @@ impl Desktop {
         }
         let drawn = out.shapes.iter().any(|s| s.shape != egui::Shape::Noop);
         (drawn, out.viewport_output[&id].commands.clone())
+    }
+}
+
+/// The system gives it to the window that is pressed, and has the mouse until the end of a drag, which it does not tell.
+#[test]
+fn the_keyboard_goes_back_after_what_floats_is_moved() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
+    let sh = start(&mut h);
+    type Show = fn(&egui::Context, &Arc<Shared>) -> egui::ViewportId;
+    let image = Vec2::splat(sh.state().prefs.face_size.points());
+    for (show, size, at) in [
+        (bar::show as Show, bar::SIZE, bar::GRIP),
+        (camera::show, image, image / 2.0),
+    ] {
+        let mut screen = Desktop::new();
+        let mut id = egui::ViewportId::ROOT;
+        screen.declare(|ctx| id = show(ctx, &sh));
+        let draw = screen.out.viewport_output[&id].viewport_ui_cb.clone().unwrap();
+        let hand = |e: Option<egui::Event>| screen.feel(id, &draw, Some(size), e.into_iter().collect()).1;
+        let to = |x: f32| egui::Event::PointerMoved(at.to_pos2() + vec2(x, 0.0));
+        // Its first pass only protects it.
+        for e in [None, None, Some(to(0.0))] {
+            hand(e);
+        }
+        hand(Some(egui::Event::PointerButton {
+            pos: at.to_pos2(),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }));
+        assert!(!sh.state().give_back);
+        assert!(hand(Some(to(30.0))).contains(&egui::ViewportCommand::StartDrag));
+        assert!(std::mem::take(&mut sh.state().give_back));
+    }
+}
+
+/// The choices come back, and they need it themselves.
+#[test]
+fn the_keyboard_stays_when_the_recording_is_thrown_away() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, bar::SIZE, 1.0, |ui, sh| {
+        bar::contents(ui, sh);
+    });
+    let sh = start(&mut h);
+    // It asks first.
+    for goes_back in [true, false] {
+        h.run_steps(2);
+        h.get_by_label("Descartar").click();
+        h.step();
+        assert_eq!(sh.state().give_back, goes_back);
     }
 }
 

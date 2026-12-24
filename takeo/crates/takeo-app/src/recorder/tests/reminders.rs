@@ -888,6 +888,23 @@ fn whatever_is_pressed_the_keyboard_goes_back() {
     h.get_by_label(MUTED).click();
     h.step();
     assert!(sh.state().give_back);
+    // The same with the controls and the image of the person: until the next pass of the main window.
+    for name in [
+        "Pausar",
+        "Continuar",
+        "Zoom aqui",
+        "Reiniciar",
+        "Continuar gravando",
+        "Mudar o tamanho",
+    ] {
+        h.run_steps(2);
+        assert!(!sh.state().give_back, "{name}");
+        let all: Vec<_> = h.query_all_by_label(name).collect();
+        assert!(!all.is_empty(), "{name}");
+        all[0].click();
+        h.step();
+        assert!(sh.state().give_back, "{name}");
+    }
 }
 
 #[test]

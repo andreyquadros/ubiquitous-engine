@@ -4,7 +4,7 @@
 #[cfg(target_os = "macos")]
 mod os {
     use objc2::rc::Retained;
-    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
+    use objc2_app_kit::{NSApplicationActivationOptions, NSEvent, NSRunningApplication, NSWorkspace};
 
     pub struct Front(Retained<NSRunningApplication>);
     pub fn current() -> Option<Front> {
@@ -14,10 +14,14 @@ mod os {
     pub fn restore(f: &Front) {
         f.0.activateWithOptions(NSApplicationActivationOptions::empty());
     }
+    pub fn pressing() -> bool {
+        NSEvent::pressedMouseButtons() != 0
+    }
 }
 #[cfg(windows)]
 mod os {
     use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
     };
@@ -38,6 +42,12 @@ mod os {
         // SAFETY: a stale handle makes the call fail, nothing else.
         unsafe { SetForegroundWindow(f.0) };
     }
+    pub fn pressing() -> bool {
+        // The other one is the first for who swapped them.
+        // SAFETY: no memory is passed.
+        let down = |b: u16| unsafe { GetAsyncKeyState(b.into()) } < 0;
+        down(VK_LBUTTON) || down(VK_RBUTTON)
+    }
 }
 #[cfg(not(any(windows, target_os = "macos")))]
 mod os {
@@ -46,6 +56,11 @@ mod os {
         None
     }
     pub fn restore(_: &Front) {}
+    pub fn pressing() -> bool {
+        false
+    }
 }
 
+/// A button of the mouse is down, wherever the hand is: the system does not say when it lets go of a window.
+pub use os::pressing;
 pub use os::{current, restore, Front};
