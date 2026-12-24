@@ -15,7 +15,10 @@ monta o vídeo. Depois é só ajustar o que quiser e exportar. Para macOS 13 ou 
 - **Marca a tela enquanto grava**: caneta, marca-texto, setas, formas e quadro branco. Os traços ficam como elementos do
   projeto: dá para apagar, mudar a cor ou mover depois.
 - **Edita sozinho**, sem internet e sem chave: cortes de pausas, hesitações e recomeços, zoom nos cliques, zoom que
-  segue o mouse, câmera que cresce na saudação, tela cheia durante apresentações, cartão de abertura.
+  segue o mouse, tela cheia durante apresentações, cartão de abertura.
+- **Mostra você quando você só fala**: depois de alguns segundos sem mexer no mouse nem no teclado, a câmera ocupa o
+  vídeo inteiro, com o rosto no centro, e a tela volta antes da próxima ação. Slides, quadro branco, um vídeo tocando e
+  frases como “reparem nesse gráfico” deixam a tela à vista.
 - **Legenda** com reconhecimento de voz no próprio computador, em cinco estilos.
 - **Animações**: textos, tarjas, chamadas, setas, destaques, áreas ocultas, cartões, transições e gráficos em movimento.
 - **IA com a sua chave** (Anthropic, OpenAI, Gemini, Groq ou servidor compatível): melhora os cortes, cria títulos,
@@ -27,6 +30,8 @@ monta o vídeo. Depois é só ajustar o que quiser e exportar. Para macOS 13 ou 
 
 - O que você digita nunca é gravado, só atalhos e teclas com nome (como Enter).
 - A chave da IA fica no cofre de senhas do sistema, nunca em arquivo.
+- Para pôr o rosto no centro da câmera, o Takeo procura no próprio computador onde ele está. Ninguém é reconhecido, e a
+  posição do rosto não é enviada a lugar nenhum: fica só no projeto.
 - Vídeo e imagem não são enviados à IA, só texto. O áudio só sai do computador se você escolher a transcrição na nuvem.
 
 ## Desenvolvimento
