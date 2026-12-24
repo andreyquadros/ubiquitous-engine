@@ -60,7 +60,7 @@ crate::messages! {
     MicLevel: "Nível do microfone", "Microphone level";
     MicHint: "Fale e veja a barra se mexer.", "Speak and watch the bar move.";
     MicOff: "O vídeo vai ficar sem a sua voz.", "The video will not have your voice.";
-    MicMuted: "O microfone está mudo. Ligue-o ou escolha outro.", "The mic is muted. Turn it on or choose another.";
+    MicMuted: "O microfone está mudo. Tire do mudo ou troque.", "The mic is muted. Unmute it or choose another.";
     Test: "Testar", "Test";
     StopTest: "Parar o teste", "Stop the test";
     Speak: "Fale alguma coisa… {n}", "Say something… {n}";

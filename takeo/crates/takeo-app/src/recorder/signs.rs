@@ -24,7 +24,7 @@ crate::messages! {
     TurnSystem: "Gravar o som", "Record the sound";
     Turning: "Ligando…", "Starting…";
     NoMic: "Sem microfone", "No microphone";
-    NoSound: "Sem som", "No sound";
+    Muted: "Microfone mudo", "Mic is muted";
     NoVoice: "Sem voz", "No voice";
     Help: "O que fazer?", "What to do?";
 }
@@ -215,7 +215,7 @@ pub fn source(ui: &mut Ui, sh: &Shared, r: Rect, part: Part, level: f32) {
             let short = if m == Missing::NoVoice {
                 K::NoVoice
             } else {
-                K::NoSound
+                K::Muted
             };
             (t(short), notice::lost(m).to_owned())
         }

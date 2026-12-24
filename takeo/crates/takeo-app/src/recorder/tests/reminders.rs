@@ -134,13 +134,13 @@ fn the_card_says_what_is_missing_without_being_asked() {
         let _turn = speak(lang);
         let [muted, dark, plays, turn_on] = match lang {
             Lang::PtBr => [
-                "O microfone está mudo. Ligue-o ou escolha outro.",
+                "O microfone está mudo. Tire do mudo ou troque.",
                 "A imagem está escura: a câmera pode estar tampada.",
                 "O computador está tocando som agora, e ele vai ficar de fora.",
                 "Ligar",
             ],
             Lang::En => [
-                "The mic is muted. Turn it on or choose another.",
+                "The mic is muted. Unmute it or choose another.",
                 "The picture is dark: the camera may be covered.",
                 "The computer is playing sound now, and it will be left out.",
                 "Turn on",
