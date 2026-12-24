@@ -94,8 +94,10 @@ pub fn run(sh: &Arc<Shared>, rx: &Receiver<Job>) {
             Job::Start { mut req, mut at } => loop {
                 match session(sh, rx, &req, at) {
                     Next::Again => {
+                        // Nobody keeps looking at them during a recording.
+                        super::devices(sh);
                         let mut s = sh.state();
-                        at = s.count_down();
+                        at = s.count_down_again();
                         // What was turned on in the middle is there from the beginning.
                         req.devices.clone_from(&s.devices);
                     }

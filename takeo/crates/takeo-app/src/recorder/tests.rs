@@ -1202,6 +1202,43 @@ fn when_it_cannot_start_over_the_card_comes_back_and_says_why() {
 }
 
 #[test]
+fn starting_over_goes_on_with_what_is_still_connected() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = start(&mut h);
+    let fake = h.state().fake.clone();
+    let last = |f: &Fake| {
+        f.said
+            .lock()
+            .iter()
+            .rfind(|s| matches!(s, Said::Started(..)))
+            .cloned()
+    };
+    fake.mics.lock().retain(|d| d.id != "yeti");
+    sh.restart();
+    starts(&mut h, 2);
+    let (camera, mic) = (Some("cam".into()), Some("mac".into()));
+    assert_eq!(
+        last(&fake),
+        Some(Said::Started("Display(1)".into(), camera, mic, true))
+    );
+    // The card would show which one it is.
+    h.run_steps(2);
+    assert!(sees(
+        &h,
+        "Gravando com Microfone do MacBook, no lugar do que foi desconectado."
+    ));
+    // Without any, a whole lesson could go by without the voice.
+    fake.mics.lock().clear();
+    sh.restart();
+    until(&mut h, "refused", |_| {
+        let s = sh.state();
+        s.phase == Phase::Setup && s.notice.is_some()
+    });
+    assert_eq!((started(&fake), projects(&h).len()), (2, 0));
+}
+
+#[test]
 fn nothing_is_left_out_because_the_devices_were_still_being_listed() {
     let _turn = speak(Lang::PtBr);
     let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);

@@ -72,6 +72,7 @@ crate::messages! {
     ChooseArea: "Escolha uma área da tela.", "Choose an area of the screen.";
     NoDisplay: "Nenhuma tela foi encontrada.", "No display was found.";
     Marked: "Zoom marcado aqui", "Zoom marked here";
+    Instead: "Gravando com {names}, no lugar do que foi desconectado.", "Recording with {names}, in place of what was unplugged.";
     Crashed: "A gravação parou por um erro interno. O que foi gravado está na pasta do projeto.", "Recording stopped because of an internal error. What was recorded is in the project folder.";
 }
 
@@ -626,6 +627,26 @@ impl State {
         };
         let at = Instant::now() + Duration::from_secs(u64::from(self.prefs.countdown.min(10)));
         self.phase = Phase::Countdown { until: at };
+        at
+    }
+    /// The same recording again. What was unplugged in the meantime has another in its place, as on the card, which would
+    /// show which one. When there is no other it does not begin, and says why: never without the voice in silence.
+    fn count_down_again(&mut self) -> Instant {
+        let ours = &mut self.devices;
+        let others: Vec<String> = [(&mut ours.camera, &self.cameras), (&mut ours.mic, &self.mics)]
+            .into_iter()
+            .filter_map(|(id, all)| {
+                let other = chosen(id, all).filter(|d| id.as_ref().is_some_and(|id| *id != d.id))?;
+                *id = Some(other.id.clone());
+                Some(other.name.clone())
+            })
+            .collect();
+        let at = self.count_down();
+        if !others.is_empty() {
+            let text = tf(K::Instead, &[("names", &others.join(", "))]);
+            // It is read after the countdown.
+            self.notice = Some((Tone::Warn, text, at));
+        }
         at
     }
 }

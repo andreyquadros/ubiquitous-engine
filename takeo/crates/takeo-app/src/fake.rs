@@ -421,6 +421,14 @@ impl Platform for Fake {
             return Err(CaptureError::Device("Yeti".into()));
         }
         self.minds.store(c.mind_system, Relaxed);
+        for (id, all) in [(&c.camera, &self.cameras), (&c.mic, &self.mics)] {
+            if id
+                .as_ref()
+                .is_some_and(|id| all.lock().iter().all(|d| d.id != *id))
+            {
+                return Err(CaptureError::Device("o dispositivo não está conectado".into()));
+            }
+        }
         // Also when the camera is off: it may be turned on.
         if let Some(v) = &c.view {
             let (w, h, px) = self.film(7);
