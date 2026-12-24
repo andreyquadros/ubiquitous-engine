@@ -366,9 +366,9 @@ impl Work {
 }
 
 /// Only where nobody had looked: the project may have changed since the job began.
-fn keep_faces(p: &mut Project, mut found: HashMap<Id, Vec<FaceAt>>) {
+fn keep_faces(p: &mut Project, found: &HashMap<Id, Vec<FaceAt>>) {
     for t in p.takes.iter_mut().filter(|t| t.faces.is_none()) {
-        t.faces = found.remove(&t.id);
+        t.faces = found.get(&t.id).cloned();
     }
 }
 
@@ -463,9 +463,7 @@ fn finish(d: &mut Desk, done: Done) {
         }
         Done::Faces(found) => {
             let seen = found.values().any(|f| !f.is_empty());
-            let mut p = d.p().clone();
-            keep_faces(&mut p, found);
-            d.doc.replace(p);
+            d.doc.learn(|p| keep_faces(p, &found), seen);
             d.say(t(if seen { K::FaceFound } else { K::NoFace }), seen);
         }
         Done::Talk(moments, still) => {
@@ -473,7 +471,7 @@ fn finish(d: &mut Desk, done: Done) {
             let full = |s: &&CameraSpan| s.layout == CameraLayout::Full;
             let n = moments.spans.iter().filter(full).count();
             let mut p = d.p().clone();
-            keep_faces(&mut p, moments.faces);
+            keep_faces(&mut p, &moments.faces);
             p.camera_spans.retain(|s| s.origin != Origin::Auto);
             // Where two meet the last one wins, and that is the one made by hand.
             p.camera_spans.splice(0..0, moments.spans);

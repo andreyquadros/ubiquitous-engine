@@ -1201,6 +1201,39 @@ fn history_undoes_redoes_and_joins_drags() {
 }
 
 #[test]
+fn what_is_found_out_leaves_what_was_undone_to_be_redone() {
+    let rename = |n: &str| EditOp::Rename { name: n.into() };
+    let faces = |h: &History| h.project().takes[0].faces.clone();
+    let found = |p: &mut Project| p.takes[0].faces = Some(vec![]);
+    for step in [true, false] {
+        let mut h = History::new(project());
+        let first = h.project().clone();
+        h.apply(&rename("um")).unwrap();
+        h.apply(&rename("dois")).unwrap();
+        assert!(h.undo() && h.undo());
+        h.learn(found, step);
+        assert_eq!((&h.project().name, faces(&h)), (&first.name, Some(vec![])));
+        assert_eq!(h.can_undo(), step, "only what can be seen is undone");
+        for name in ["um", "dois"] {
+            assert!(h.redo());
+            assert_eq!((h.project().name.as_str(), faces(&h)), (name, Some(vec![])));
+        }
+        assert!(!h.can_redo());
+        // What was known already is no news.
+        h.learn(found, true);
+        while h.undo() {}
+        assert_eq!(*h.project() == first, step);
+        assert_eq!(h.project().name, first.name);
+    }
+    // In the middle of a drag, which is still one step.
+    let mut h = History::new(project());
+    h.apply_all(&[rename("arr")], Some("nome")).unwrap();
+    h.learn(found, false);
+    h.apply_all(&[rename("arrasto")], Some("nome")).unwrap();
+    assert!(h.undo() && !h.can_undo());
+}
+
+#[test]
 fn a_batch_is_all_or_nothing_and_one_step() {
     let mut h = History::new(project());
     let first = h.project().clone();

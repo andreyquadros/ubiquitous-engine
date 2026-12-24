@@ -116,6 +116,12 @@ impl Doc {
         self.history.push(p, None);
         self.refresh(&before);
     }
+    /// What was found out about the recordings, which is no edit of the person: see [`History::learn`].
+    pub fn learn(&mut self, found: impl Fn(&mut Project), step: bool) {
+        let before = self.p().clone();
+        self.history.learn(found, step);
+        self.refresh(&before);
+    }
     /// The gesture ended.
     pub fn seal(&mut self) {
         self.history.seal()

@@ -450,6 +450,37 @@ fn what_is_done_while_the_face_is_looked_for_stays() {
     r.undone(&mine);
 }
 
+/// Nobody asks for the search that begins with the panel: whoever had undone something only to compare gets it back.
+#[test]
+fn what_was_undone_can_be_redone_after_the_face_was_looked_for() {
+    for found in [vec![], face()] {
+        let mut r = rig_with(Lang::PtBr, TALL, 1.0, demo(), Fake::default(), false);
+        *r.fake.faces.lock() = found.clone();
+        let faces = |r: &Rig| r.p().take(RECORDED).unwrap().faces.clone();
+        let name = |r: &Rig| r.p().name.clone();
+        let first = name(&r);
+        r.d().doc.op(EditOp::Rename { name: "Meu".into() });
+        r.d().doc.op(EditOp::Rename { name: "Nosso".into() });
+        r.key(Modifiers::COMMAND, Key::Z);
+        r.key(Modifiers::COMMAND, Key::Z);
+        r.d().tab = Tab::Camera;
+        r.settle();
+        r.finished();
+        assert_eq!((name(&r), faces(&r)), (first.clone(), Some(found.clone())));
+        for back in ["Meu", "Nosso"] {
+            r.key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+            assert_eq!((name(&r).as_str(), faces(&r)), (back, Some(found.clone())));
+        }
+        assert!(!r.d().doc.can_redo());
+        // A face that nobody found changes nothing in the picture, and the key would seem to do nothing.
+        r.key(Modifiers::COMMAND, Key::Z);
+        r.key(Modifiers::COMMAND, Key::Z);
+        assert_eq!(name(&r), first);
+        assert_eq!(r.d().doc.can_undo(), !found.is_empty());
+        assert_eq!(r.looked().len(), 1);
+    }
+}
+
 #[test]
 fn a_cancelled_search_changes_nothing_and_waits_to_be_asked() {
     let mut r = rig_with(Lang::PtBr, TALL, 1.0, demo(), Fake::default(), false);
