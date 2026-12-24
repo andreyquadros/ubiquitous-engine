@@ -38,13 +38,20 @@ struct VideoOut {
     latest: Option<HeldBuffer>,
     /// Take time of the first frame of the file, always 0 for the screen.
     offset: i64,
-    /// The writer has failed. Kept, because closing it may still save the file.
+    /// Nothing more is written: the writer has failed (kept, because closing it may still save the file) or has ended.
     broken: bool,
 }
 impl VideoOut {
     /// Take time of the last frame written.
     fn last(&self) -> Option<i64> {
         self.writer.as_ref()?.last().map(|t| t + self.offset)
+    }
+    /// The writer, to be closed. A camera that hangs may still deliver a picture after this, and it must not begin a
+    /// new file over the one that is ready.
+    fn end(&mut self) -> Option<LiveWriter> {
+        self.latest = None;
+        self.broken = true;
+        self.writer.take()
     }
 }
 struct AudioIn {
@@ -270,8 +277,7 @@ impl Sink {
     pub fn close(&self, track: Track, end: i64) -> Closed {
         let mut o = self.out(track).lock();
         let Some(last) = o.last() else {
-            o.latest = None;
-            if let Some(w) = o.writer.take() {
+            if let Some(w) = o.end() {
                 w.cancel();
             }
             return Closed::default();
@@ -284,13 +290,11 @@ impl Sink {
             // A real picture at the end: not every decoder believes the duration of the last sample.
             self.repeat(track, &mut o, end - frame);
         }
-        o.latest = None;
         let offset = o.offset;
         Closed {
             offset: Some(offset / 1000),
             error: o
-                .writer
-                .take()
+                .end()
                 .and_then(|w| w.finish(end - offset).err())
                 .map(|e| e.to_string()),
         }
@@ -299,9 +303,7 @@ impl Sink {
     pub fn abandon(&self) {
         self.release_sound();
         for track in [Track::Screen, Track::Camera] {
-            let mut o = self.out(track).lock();
-            o.latest = None;
-            if let Some(w) = o.writer.take() {
+            if let Some(w) = self.out(track).lock().end() {
                 w.cancel();
             }
         }
@@ -310,7 +312,7 @@ impl Sink {
 
 /// Uncompressed audio of any layout to 48 kHz stereo: ScreenCaptureKit sends one buffer per channel, devices
 /// send interleaved samples.
-fn stereo(sample: &CMSampleBuffer, convert: &mut ToStereo) -> Option<Vec<f32>> {
+pub fn stereo(sample: &CMSampleBuffer, convert: &mut ToStereo) -> Option<Vec<f32>> {
     // SAFETY: getters of a live sample buffer; the stream description lives as long as `format`.
     let (asbd, frames) = unsafe {
         let format = sample.format_description()?;

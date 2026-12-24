@@ -1,6 +1,7 @@
 //! Clock, `CMTime` and dictionary helpers, shared with the macOS recorder of `takeo-capture`. Not part of the
 //! portable interface of this crate.
 
+pub use super::pixels::{matrix, Lock};
 pub use super::writer::{LiveWriter, Tags, VideoSpec};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
