@@ -159,7 +159,8 @@ impl Camera {
             // SAFETY: the out parameters outlive the call; `s` receives an owned reference.
             unsafe {
                 r.ReadSample(VIDEO, 0, None, Some(&mut flags), Some(&mut t), Some(&mut s))
-                    .ctx("ReadSample(câmera)")?;
+                    // Only here does Windows say that another program has it: opening it works all the same.
+                    .ctx("a câmera não abriu; talvez outro programa a esteja usando")?;
             }
             let now = qpc_hns();
             let has = |f: MF_SOURCE_READER_FLAG| flags & f.0 as u32 != 0;
@@ -556,6 +557,22 @@ mod tests {
         let info = takeo_media::os::probe(&file).unwrap();
         assert_eq!((info.width, info.height), (640, 360));
         assert!((info.duration - (end / 10 - first)).abs() < 100_000, "{info:?}");
+    }
+
+    /// As Windows does it: the camera opens, and only its first picture is refused.
+    #[test]
+    fn a_camera_in_use_says_so() {
+        let _rt = Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let open = film(&dir.path().join("film.mp4"));
+        let refused = Box::new(move || {
+            let camera = open()?;
+            // SAFETY: plain values.
+            unsafe { out(camera.reader.as_ref(), "reader")?.SetStreamSelection(VIDEO, false) }?;
+            Ok(camera)
+        });
+        let e = preview(refused, CameraView::default()).err().unwrap();
+        assert!(e.to_string().contains("outro programa"), "{e}");
     }
 
     #[test]
