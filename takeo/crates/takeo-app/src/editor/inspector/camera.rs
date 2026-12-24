@@ -439,8 +439,12 @@ fn talk(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
 
 /// The look of this camera as that of the next recordings.
 fn always(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
-    ui.add_space(8.0);
     let now = &d.p().camera;
+    // Where it is comes with it: they would all start without the lesson, or without the person.
+    if matches!(now.layout, CameraLayout::Full | CameraLayout::Hidden) {
+        return;
+    }
+    ui.add_space(8.0);
     if settings.camera.as_ref() == Some(now) {
         kit::note(ui, t(K::AlwaysLookOn));
         if link(ui, t(K::AlwaysLookOff)).clicked() {

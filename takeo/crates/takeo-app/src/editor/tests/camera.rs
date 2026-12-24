@@ -582,7 +582,10 @@ fn the_cut_is_offered_wherever_the_camera_is_small() {
         };
         r.d().doc.op(EditOp::SetCamera { camera });
         r.settle();
-        assert_eq!(r.h.query_by_label(t(K::TalkCut)).is_some(), offered, "{layout:?}");
+        // Nor is the look that of every recording: they would all start without the person, or without the lesson.
+        for k in [K::TalkCut, K::AlwaysLook] {
+            assert_eq!(r.h.query_by_label(t(k)).is_some(), offered, "{layout:?}");
+        }
     }
 }
 
