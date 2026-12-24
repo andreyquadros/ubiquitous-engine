@@ -389,16 +389,17 @@ fn file_description(path: &str) -> Option<String> {
     }
 }
 
-/// Windows 10 refuses ("not enough memory") the windows that let the clicks through, until it is told how opaque they are.
-///
 /// # Safety
 /// `h` is a window of this process.
 unsafe fn exclude(h: HWND) -> windows::core::Result<()> {
-    let first = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
-    if first.is_ok() || GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 == 0 {
-        return first;
+    // Windows 10 refuses ("not enough memory") the windows that let the clicks through, until it is told how opaque
+    // they are.
+    if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 != 0 {
+        SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA)?;
     }
-    SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA)?;
+    if crate::others_see() {
+        return Ok(());
+    }
     SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE)
 }
 
@@ -413,9 +414,6 @@ impl Unseen {
     /// False when Windows cannot do it (before the 2004 version). The alternative there is a black box, which is
     /// worse than showing up.
     pub fn refresh(&mut self) -> bool {
-        if crate::others_see() {
-            return true;
-        }
         // SAFETY: no arguments.
         let me = unsafe { GetCurrentProcessId() };
         let mut all = true;

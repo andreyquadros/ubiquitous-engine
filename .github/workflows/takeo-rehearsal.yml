@@ -41,6 +41,8 @@ jobs:
         with:
           workspaces: takeo
           cache-on-failure: true
+          # What CMake built with one Visual Studio does not serve another.
+          key: ${{ matrix.os == 'windows-2025' && matrix.os || '' }}
       # Not in `env`: an empty path is a wrong one for the others.
       - if: startsWith(matrix.os, 'windows')
         run: echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
