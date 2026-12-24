@@ -752,6 +752,24 @@ fn closing_the_program_keeps_what_is_being_recorded() {
     assert!(dir.path().join("project.json").is_file());
 }
 
+/// Alt and F4 with the controls in front.
+#[test]
+fn closing_the_controls_changes_nothing_then_or_later() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
+    let sh = start(&mut h);
+    sh.close();
+    h.run_steps(3);
+    sh.restart();
+    starts(&mut h, 2);
+    sh.discard();
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    h.run_steps(3);
+    assert!(h.state().end.is_none());
+    sh.close();
+    until(&mut h, "closed", |d| matches!(d.end, Some(Outcome::Closed)));
+}
+
 #[test]
 fn discarding_asks_and_then_removes_everything() {
     let _turn = speak(Lang::PtBr);

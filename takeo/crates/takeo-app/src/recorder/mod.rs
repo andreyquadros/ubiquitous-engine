@@ -316,8 +316,11 @@ impl Shared {
         self.look_again();
     }
 
+    /// While recording it does nothing, and is not remembered for later: starting over would close the recorder.
     pub fn close(&self) {
-        self.state().closed = true;
+        let mut s = self.state();
+        s.closed = !s.phase.live();
+        drop(s);
         self.wake();
     }
     /// Everything that depends on what the system allows. Also where it does not ask: there the person may have
