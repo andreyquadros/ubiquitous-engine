@@ -636,6 +636,37 @@ mod turned_on_late {
         assert_eq!(r.warnings, [noise]);
     }
 
+    #[test]
+    fn whoever_says_little_is_not_noise() {
+        // Three sentences in four minutes, in a room where the detector hears a voice now and then.
+        let said = [(20.0, 23.0), (110.0, 113.0), (200.0, 203.0)];
+        let mut levels = LevelTrack {
+            hop: LevelTrack::HOP,
+            db: (0..24000).map(|i| -60.0 + (i % 5) as f32 * 0.5).collect(),
+            voice: (0..24000)
+                .map(|i| if i % 1700 < 40 { 0.6 } else { 0.1 })
+                .collect(),
+        };
+        for s in said {
+            let r = (s.0 * 100.0) as usize..(s.1 * 100.0) as usize;
+            levels.db[r.clone()].fill(-25.0);
+            levels.voice[r].fill(0.9);
+        }
+        let mut p = project("", vec![], 240.0);
+        p.takes[0].mic = Some(MediaRef::new("mic.wav"));
+        let r = auto_edit(&mut p, &with(None, Some(levels)), &only_cuts());
+        assert!(
+            !r.warnings.iter().any(|w| w.contains("ruído")),
+            "{:?}",
+            r.warnings
+        );
+        // What goes faster has no sound.
+        for (a, b) in hurried(&p).into_iter().chain(cuts(&p).iter().map(|c| (c.0, c.1))) {
+            assert!(said.iter().all(|s| b <= s.0 || a >= s.1), "{a} {b}");
+        }
+        assert!(!hurried(&p).is_empty());
+    }
+
     /// Somebody who talks for 40 seconds and does something at these moments, with a camera from a moment on.
     fn lecture(camera: Option<f64>, clicks: Vec<Click>) -> Project {
         let words = (0..16).flat_map(|i| say("e assim seguimos falando.", i as f64 * 2.5));

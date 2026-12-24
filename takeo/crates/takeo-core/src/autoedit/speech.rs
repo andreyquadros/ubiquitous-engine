@@ -109,7 +109,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
     if let Some(l) = a.levels.as_ref().filter(|_| listened) {
         if is_silent(l) {
             plan.warning = Some(Warning::Silent);
-        } else if words.is_empty() && is_noise(l, &voice) {
+        } else if words.is_empty() && is_noise(l, &voice, offset) {
             voice.clear();
             plan.warning.get_or_insert(Warning::OnlyNoise);
         }
@@ -363,10 +363,19 @@ fn is_silent(l: &LevelTrack) -> bool {
 }
 
 /// Whether noise is all there is. The detector hears a voice here and there in any noise, and all the time in that
-/// of a fan; but nobody talks without getting louder and quieter.
-fn is_noise(l: &LevelTrack, voice: &[TimeRange]) -> bool {
-    let total: Us = voice.iter().map(|r| r.len()).sum();
-    total < 300 * MS || low_and_high(l).is_some_and(|(low, high)| high - low < 6.0)
+/// of a fan, but never 4 dB above the quiet moments; whoever says three sentences in an hour is far above them.
+fn is_noise(l: &LevelTrack, voice: &[TimeRange], offset: Us) -> bool {
+    let Some((quiet, _)) = low_and_high(l) else {
+        return true;
+    };
+    let at = |t: Us| ((t - offset) / l.hop) as usize;
+    let loud = voice
+        .iter()
+        .filter_map(|r| l.db.get(at(r.start)..at(r.end)))
+        .flatten()
+        .filter(|d| **d >= quiet + 6.0)
+        .count() as Us;
+    loud * l.hop < 300 * MS
 }
 
 /// Levels that the sound is seldom below, and seldom above.
