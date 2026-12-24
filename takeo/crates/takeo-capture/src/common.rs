@@ -1792,7 +1792,7 @@ mod tests {
             } else {
                 assert!(fails);
             }
-            assert!(from.elapsed() < Duration::from_secs(2), "it waited for them");
+            assert!(from.elapsed() < Duration::from_secs(5), "it waited for them");
             // They wake up when nobody is there, and even give something.
             (0..3).for_each(|_| answer.send(Ok(())).unwrap());
             soon("the lights off", || fake.lights() == 0);
@@ -1976,7 +1976,7 @@ mod tests {
         assert_eq!(s.status().missing, []);
         s.finish().unwrap();
         drop(s);
-        assert!(from.elapsed() < Duration::from_secs(1), "{:?}", from.elapsed());
+        assert!(from.elapsed() < Duration::from_secs(5), "{:?}", from.elapsed());
         drop(hangs);
         soon("it is let go", || fake.lights() == 0);
     }

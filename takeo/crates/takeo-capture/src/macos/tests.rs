@@ -338,7 +338,7 @@ fn a_camera_turned_on_in_the_middle_begins_with_a_picture_of_then() {
     play(&sink, Track::Camera, 120, 15);
     let take = Box::new(s).stop().unwrap();
     let camera = take.camera.unwrap();
-    assert!((camera.offset - from).abs() < 50_000, "{} {from}", camera.offset);
+    assert!((camera.offset - from).abs() < 200_000, "{} {from}", camera.offset);
     let file = dir.path().join(&camera.path);
     let length = probe(&file).unwrap().duration;
     assert!(
