@@ -15,7 +15,7 @@ mod stream;
 mod tests;
 mod view;
 
-use crate::common::{join_for, until, Backend, BackendFiles, Session, Viewer};
+use crate::common::{join_for, until, Backend, BackendFiles, Devices, Session, Shared, Slot, Viewer};
 use crate::{rules, *};
 use av::{Device, Kind, To};
 use input::Input;
@@ -23,7 +23,7 @@ use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
-use sink::{Sink, Track};
+use sink::{Ear, Sink, Track};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
@@ -62,18 +62,22 @@ pub fn preview_camera(id: &str, view: CameraView) -> Result<Box<dyn Send>> {
     let (viewer, pictures) = Viewer::start(view, view::small)?;
     let to = To {
         view: Some(pictures),
-        sink: None,
+        ..To::default()
     };
     let camera = Keeper::start(Kind::Camera, id, to)?;
     // An iPhone takes its time.
     viewer.first(8)?;
     Ok(Box::new((camera, viewer)))
 }
+/// The sound with which people test it is our own.
 pub fn listen_system() -> Result<Box<dyn Level>> {
+    listen(true)
+}
+fn listen(ourselves: bool) -> Result<Box<dyn Level>> {
     if !granted(Permission::Screen) {
         return Err(CaptureError::Permission(Permission::Screen));
     }
-    autoreleasepool(|_| Ok(Box::new(stream::listen()?) as Box<dyn Level>))
+    autoreleasepool(|_| Ok(Box::new(stream::listen(ourselves)?) as Box<dyn Level>))
 }
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
     av::devices(Kind::Camera)
@@ -128,7 +132,7 @@ impl Files {
 /// From here on there are files to remove when something fails.
 fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
     let fps = cfg.fps.clamp(1, 120);
-    let shared = Session::shared(&cfg, plan.area, plan.scale)?;
+    let shared = Session::shared(&cfg, plan.area, plan.scale);
     let mut spec = VideoSpec {
         path: files.screen.clone(),
         width: plan.width,
@@ -142,34 +146,36 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
     spec.bitrate = rules::bitrate(plan.width, plan.height, fps, hevc);
     let writer = LiveWriter::create(spec).map_err(be)?;
     let sink = Arc::new(Sink::new(&shared, writer, files.camera.clone()));
+    let extras = Arc::new(Extras {
+        shared: shared.clone(),
+        sink: sink.clone(),
+        view: cfg.view.clone().unwrap_or_default(),
+        mic: Slot::default(),
+        camera: Slot::default(),
+        sound: Slot::default(),
+    });
     // From now on a failure drops `mac`, which stops whatever is running.
     let mut mac = Mac {
         sink: sink.clone(),
         size: (plan.width, plan.height),
         files: (files.screen.clone(), files.camera.clone()),
-        devices: vec![],
-        viewer: None,
+        extras: extras.clone(),
         streams: None,
         input: None,
         ticker: None,
         _awake: Awake::new(),
         done: false,
     };
-    let mut to = To {
-        sink: Some(sink.clone()),
-        view: None,
-    };
     // Devices first, because they take long to start: when the screen comes in, everything is already flowing.
     if let Some(id) = &cfg.mic {
-        mac.devices.push(Keeper::start(Kind::Microphone, id, to.clone())?);
+        extras.turn_on(Extra::Mic(id.clone()))?;
     }
     if let Some(id) = &cfg.camera {
-        // To be seen is a comfort: without it the recording goes on.
-        let viewer = cfg.view.clone().and_then(|v| Viewer::start(v, view::small).ok());
-        (mac.viewer, to.view) = viewer.unzip();
-        mac.devices.push(Keeper::start(Kind::Camera, id, to)?);
-        if !until(3, || sink.has_camera()) {
-            shared.health.warn("a câmera ainda não enviou nenhuma imagem");
+        extras.turn_on(Extra::Camera(id.clone()))?;
+    }
+    if cfg.system_audio && !plan.with_sound {
+        if let Err(e) = extras.turn_on(Extra::System) {
+            shared.health.warn(format!("som do sistema: {e}"));
         }
     }
     let whole = match cfg.source {
@@ -183,7 +189,11 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
             .warn("sem a permissão de Monitoramento de Entrada, atalhos e rolagem não são gravados");
     }
     mac.input = Some(input);
-    mac.streams = Some(Streams::start(&plan, &sink)?);
+    let ear = plan.with_sound.then(|| Ear::system(&shared));
+    if let Some(e) = &ear {
+        e.feed.works(SYSTEM)?;
+    }
+    mac.streams = Some(Streams::start(&plan, &sink, ear)?);
     until(10, || sink.clock.anchored() || sink.health.failure().is_some());
     if !sink.clock.anchored() {
         return Err(be(sink.health.failure().unwrap_or_else(|| {
@@ -195,7 +205,73 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
         })));
     }
     mac.ticker = Some(Ticker::start(sink, Some(plan.follow))?);
-    Ok(Session::new(cfg, shared, Box::new(mac)))
+    Ok(Session::new(cfg, shared, Box::new(mac), extras))
+}
+
+/// The only source of its track.
+const SYSTEM: &str = "system";
+/// What can be turned on in the middle.
+struct Extras {
+    shared: Shared,
+    sink: Arc<Sink>,
+    view: CameraView,
+    mic: Slot<Keeper>,
+    camera: Slot<(Keeper, Option<Viewer>)>,
+    /// When it does not come with the picture.
+    sound: Slot<Streams>,
+}
+impl Extras {
+    fn turn_on_inner(&self, what: Extra) -> Result<()> {
+        match what {
+            Extra::Mic(id) => {
+                let ear = Ear::mic(&self.shared);
+                let to = To {
+                    ear: Some(ear.clone()),
+                    ..To::default()
+                };
+                let keeper = Keeper::start(Kind::Microphone, &id, to)?;
+                ear.feed.works(&id)?;
+                self.mic.put(|| Ok(keeper))
+            }
+            Extra::Camera(id) => {
+                // To be seen is a comfort: without it the recording goes on.
+                let (viewer, view) = Viewer::start(self.view.clone(), view::small).ok().unzip();
+                let to = To {
+                    sink: Some(self.sink.clone()),
+                    view,
+                    ear: None,
+                };
+                let keeper = Keeper::start(Kind::Camera, &id, to)?;
+                // An iPhone takes its time, but the recording waits for this one when it is at its start.
+                let late = self.shared.clock.anchored();
+                let secs = if late { 8 } else { 3 };
+                if !until(secs, || self.sink.has_camera() || self.camera.over()) {
+                    if late {
+                        return Err(CaptureError::Device("a câmera não envia imagens".into()));
+                    }
+                    let what = "a câmera ainda não enviou nenhuma imagem";
+                    self.shared.health.warn(what);
+                }
+                self.camera.put(|| Ok((keeper, viewer)))?;
+                self.shared.health.camera.store(true, Relaxed);
+                Ok(())
+            }
+            Extra::System => {
+                let ear = Ear::system(&self.shared);
+                let streams = stream::sound(ear.clone())?;
+                ear.feed.works(SYSTEM)?;
+                self.sound.put(|| Ok(streams))
+            }
+        }
+    }
+}
+impl Devices for Extras {
+    fn turn_on(&self, what: Extra) -> Result<()> {
+        autoreleasepool(|_| self.turn_on_inner(what))
+    }
+    fn listen(&self) -> Result<Box<dyn Level>> {
+        listen(false)
+    }
 }
 
 /// While it lives the system neither sleeps, nor turns the screen off, nor slows our timers down because the
@@ -246,21 +322,22 @@ impl Keeper {
                 while !quit.load(Relaxed) {
                     autoreleasepool(|_| {
                         if device.as_ref().is_some_and(|d| !d.alive()) {
-                            if let Some(s) = &to.sink {
-                                s.health.warn(kind.gone_message());
-                            }
+                            to.lost(kind);
                             device = None;
                             (gone, tried) = (Instant::now(), Instant::now());
-                            if let (Kind::Microphone, Some(s)) = (kind, &to.sink) {
-                                s.mic_gone();
-                            }
                         } else if device.is_none() && tried.elapsed() > Duration::from_secs(1) {
                             let all = av::devices(kind).unwrap_or_default();
                             // Another camera would be another picture; another microphone is still the voice.
                             let any = kind == Kind::Microphone;
                             device = rules::stand_ins(&id, &all, gone.elapsed(), any)
                                 .into_iter()
-                                .find_map(|id| Device::start(kind, id, to.clone()).ok());
+                                .find_map(|id| Some((id, Device::start(kind, id, to.clone()).ok()?)))
+                                .map(|(id, device)| {
+                                    if let Some(e) = &to.ear {
+                                        let _ = e.feed.works(id);
+                                    }
+                                    device
+                                });
                             tried = Instant::now();
                         }
                     });
@@ -346,8 +423,7 @@ struct Mac {
     size: (u32, u32),
     /// Screen and camera.
     files: (PathBuf, PathBuf),
-    devices: Vec<Keeper>,
-    viewer: Option<Viewer>,
+    extras: Arc<Extras>,
     streams: Option<Streams>,
     input: Option<Input>,
     ticker: Option<Ticker>,
@@ -359,10 +435,10 @@ impl Mac {
     fn silence(&mut self) {
         self.ticker = None;
         self.streams = None;
-        self.devices.clear();
-        self.viewer = None;
+        self.extras.sound.end();
+        self.extras.mic.end();
+        self.extras.camera.end();
         self.input = None;
-        self.sink.release_sound();
     }
 }
 impl Backend for Mac {

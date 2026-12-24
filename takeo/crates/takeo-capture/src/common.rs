@@ -4,7 +4,11 @@
 // The development backend uses only part of what the real ones need.
 #![cfg_attr(target_os = "linux", allow(dead_code))]
 
-use crate::{CameraView, CaptureError, InkEvent, Level, RecordConfig, RecordStatus, Recording, Result};
+use crate::watch::{Now, Watch};
+use crate::{
+    CameraView, CaptureError, Extra, InkEvent, Level, Parts, Permission, PermissionState, RecordConfig,
+    RecordStatus, Recording, Result, Starts,
+};
 use crossbeam_channel::Sender;
 use parking_lot::Mutex;
 use std::fs::File;
@@ -129,6 +133,7 @@ pub const RATE: u32 = 48_000;
 /// Turns stamped chunks into one gapless stream: missing time becomes silence, overlaps are trimmed and jitter
 /// below the tolerance is ignored. A quiet computer may deliver no system audio at all.
 struct Aligner {
+    /// The first is the time where the file begins.
     next: i64,
 }
 #[derive(Debug, PartialEq)]
@@ -163,48 +168,98 @@ fn ns_to_frames(ns: i64) -> i64 {
 
 /// Writes one audio track as 16-bit stereo 48 kHz WAV. WAV on purpose: if the computer loses power, everything
 /// but the header survives, and the header is refreshed every few seconds.
+///
+/// Every recording has one for each sound, but the file only exists from the moment a device works: what was left out
+/// may be turned on in the middle.
 pub struct AudioTrack {
-    tx: Option<crossbeam_channel::Sender<(i64, Vec<f32>)>>,
-    thread: Option<JoinHandle<std::io::Result<u64>>>,
     clock: Arc<SessionClock>,
     path: PathBuf,
-    level: Arc<AtomicU32>,
+    file: Mutex<AudioFile>,
+    level: Peak,
+    /// Who gives the sound: the turn of its `Feed`, and the device. No device when nobody does.
+    source: Mutex<(u32, Option<String>)>,
+    turns: AtomicU32,
+    began: Arc<Mutex<Option<Us>>>,
     lost: AtomicU64,
     trouble: Trouble,
 }
+enum AudioFile {
+    Closed,
+    Open(Sender<(i64, Vec<f32>)>, JoinHandle<std::io::Result<u64>>),
+    /// The recording is over. A device that comes too late begins nothing.
+    Over,
+}
 impl AudioTrack {
-    pub fn create(path: &Path, clock: Arc<SessionClock>) -> std::io::Result<Self> {
-        let mut wav = WavWriter::new(File::create(path)?)?;
-        let trouble = wav.trouble.clone();
-        // About ten seconds of buffers: the callback of the audio device must never wait for the disk.
-        let (tx, rx) = crossbeam_channel::bounded::<(i64, Vec<f32>)>(1000);
-        let thread = std::thread::Builder::new()
-            .name("takeo-audio".into())
-            .spawn(move || {
-                let mut al = Aligner { next: 0 };
+    pub fn new(path: PathBuf, clock: Arc<SessionClock>) -> Self {
+        Self {
+            clock,
+            path,
+            file: Mutex::new(AudioFile::Closed),
+            level: Peak::default(),
+            source: Mutex::default(),
+            turns: AtomicU32::new(0),
+            began: Arc::default(),
+            lost: AtomicU64::new(0),
+            trouble: Trouble::default(),
+        }
+    }
+    /// For a device that is about to start.
+    pub fn feed(self: &Arc<Self>) -> Feed {
+        Feed {
+            track: self.clone(),
+            turn: self.turns.fetch_add(1, Relaxed) + 1,
+        }
+    }
+    /// The device that gives the sound now, by its id.
+    pub fn source(&self) -> Option<String> {
+        self.source.lock().1.clone()
+    }
+    /// Take time of the first sample, when that is not the beginning: a file opened in the middle of a take does not
+    /// carry the hours before it as silence.
+    pub fn began(&self) -> Option<Us> {
+        *self.began.lock()
+    }
+    fn open(&self) -> std::io::Result<()> {
+        let mut file = self.file.lock();
+        if !matches!(*file, AudioFile::Closed) {
+            return Ok(());
+        }
+        let late = self.clock.anchored();
+        let begin = || {
+            let mut wav = WavWriter::new(File::create(&self.path)?)?;
+            wav.trouble = self.trouble.clone();
+            let began = self.began.clone();
+            // About ten seconds of buffers: the callback of the audio device must never wait for the disk.
+            let (tx, rx) = crossbeam_channel::bounded::<(i64, Vec<f32>)>(1000);
+            let write = move || {
+                let mut al = (!late).then_some(Aligner { next: 0 });
                 for (t, pcm) in rx {
-                    let p = al.place(t, pcm.len() / 2);
+                    let p = al
+                        .get_or_insert_with(|| {
+                            *began.lock() = Some(t / 1000);
+                            Aligner {
+                                next: ns_to_frames(t),
+                            }
+                        })
+                        .place(t, pcm.len() / 2);
                     wav.silence(p.silence);
                     wav.write(&pcm[p.skip * 2..]);
                 }
                 wav.finish()
-            })?;
-        Ok(Self {
-            tx: Some(tx),
-            thread: Some(thread),
-            clock,
-            path: path.into(),
-            level: Arc::default(),
-            lost: AtomicU64::new(0),
-            trouble,
-        })
+            };
+            let thread = std::thread::Builder::new()
+                .name("takeo-audio".into())
+                .spawn(write)?;
+            Ok((tx, thread))
+        };
+        let (tx, thread) = begin().inspect_err(|_: &std::io::Error| {
+            let _ = std::fs::remove_file(&self.path);
+        })?;
+        *file = AudioFile::Open(tx, thread);
+        Ok(())
     }
-    /// Interleaved stereo f32 at 48 kHz; `host_ns` is the capture time of the first sample.
-    pub fn push(&self, host_ns: i64, pcm: &[f32]) {
-        let peak = pcm.iter().fold(0f32, |m, v| m.max(v.abs())).min(1.0);
-        // Falls slowly, so the meter can be read at the rate of the interface.
-        let shown = f32::from_bits(self.level.load(Relaxed)) * 0.85;
-        self.level.store(peak.max(shown).to_bits(), Relaxed);
+    fn push(&self, host_ns: i64, pcm: &[f32]) {
+        self.level.push(pcm.iter().fold(0f32, |m, v| m.max(v.abs())));
         let frames = pcm.len() / 2;
         // A chunk that starts before the anchor but ends after it: drop only the early part.
         let Some((t, skip)) = (0..frames).step_by(48).find_map(|i| {
@@ -215,35 +270,29 @@ impl AudioTrack {
         }) else {
             return;
         };
-        if let Some(tx) = &self.tx {
+        if let AudioFile::Open(tx, _) = &*self.file.lock() {
             if tx.try_send((t, pcm[skip * 2..frames * 2].to_vec())).is_err() {
                 self.lost.fetch_add(1, Relaxed);
             }
         }
     }
     pub fn level(&self) -> f32 {
-        f32::from_bits(self.level.load(Relaxed))
-    }
-    /// The source is gone: the level is zero, not the last one. On Windows the track gets silence instead.
-    #[cfg_attr(windows, allow(dead_code))]
-    pub fn silent(&self) {
-        self.level.store(0f32.to_bits(), Relaxed);
+        self.level.now()
     }
     /// The sound is not reaching the disk now: why. It goes on by itself when the disk lets it.
     pub fn trouble(&self) -> Option<String> {
         self.trouble.lock().clone()
     }
-    /// `None` when not a single sample arrived. The file is removed in that case.
-    pub fn finish(mut self) -> Result<Option<MediaRef>> {
-        drop(self.tx.take());
-        let written = match self.thread.take().map(JoinHandle::join) {
-            Some(Ok(r)) => r?,
-            _ => {
-                return Err(CaptureError::Backend(
-                    "a gravação do áudio foi interrompida".into(),
-                ))
-            }
+    /// `None` when not a single sample arrived, and then there is no file either.
+    pub fn finish(&self) -> Result<Option<MediaRef>> {
+        let file = std::mem::replace(&mut *self.file.lock(), AudioFile::Over);
+        let AudioFile::Open(tx, thread) = file else {
+            return Ok(None);
         };
+        drop(tx);
+        let written = thread
+            .join()
+            .map_err(|_| CaptureError::Backend("a gravação do áudio foi interrompida".into()))??;
         let lost = self.lost.load(Relaxed);
         if lost > 0 {
             tracing::warn!(lost, path = %self.path.display(), "audio chunks lost: disk too slow");
@@ -252,7 +301,45 @@ impl AudioTrack {
             let _ = std::fs::remove_file(&self.path);
             return Ok(None);
         }
-        Ok(Some(MediaRef::new(file_name(&self.path))))
+        Ok(Some(MediaRef {
+            offset: self.began().unwrap_or(0),
+            ..MediaRef::new(file_name(&self.path))
+        }))
+    }
+}
+
+/// How one device gives its sound to a track. Another one may take its place in the middle of a take: the one before
+/// goes on until the new one works, and is no longer heard after that.
+#[derive(Clone)]
+pub struct Feed {
+    track: Arc<AudioTrack>,
+    turn: u32,
+}
+impl Feed {
+    /// The device works: the track is its own from now on.
+    pub fn works(&self, device: &str) -> std::io::Result<()> {
+        self.track.open()?;
+        let mut source = self.track.source.lock();
+        if source.0 <= self.turn {
+            *source = (self.turn, Some(device.into()));
+            // What is left there was heard by another one.
+            self.track.level.clear();
+        }
+        Ok(())
+    }
+    /// It gives nothing any more, and nobody looks for it.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn gone(&self) {
+        let mut source = self.track.source.lock();
+        if source.0 == self.turn {
+            source.1 = None;
+        }
+    }
+    /// Interleaved stereo f32 at 48 kHz; `host_ns` is the capture time of the first sample.
+    pub fn push(&self, host_ns: i64, pcm: &[f32]) {
+        if self.track.source.lock().0 == self.turn {
+            self.track.push(host_ns, pcm);
+        }
     }
 }
 
@@ -788,6 +875,12 @@ impl Peak {
             *self.0.lock() = Some((v.min(1.0), now));
         }
     }
+    pub fn now(&self) -> f32 {
+        self.at(Instant::now())
+    }
+    fn clear(&self) {
+        *self.0.lock() = None;
+    }
     /// As the meter of the microphone falls, which hears a hundred times a second.
     fn at(&self, now: Instant) -> f32 {
         self.0.lock().map_or(0.0, |(v, from)| {
@@ -799,7 +892,7 @@ impl Peak {
 /// The peak, and what must live for it to go on.
 impl<T: Send> Level for (Peak, T) {
     fn level(&self) -> f32 {
-        self.0.at(Instant::now())
+        self.0.now()
     }
 }
 
@@ -828,21 +921,132 @@ pub fn join_for<T>(t: JoinHandle<T>, limit: Duration, what: &str) -> Option<T> {
         .ok()
 }
 
+// --------------------------------------------------------------------------------- turned on in the middle
+
+/// What can be turned on while it records. Both calls may take seconds, on a thread that nobody waits for: what is ready
+/// only when the recording is over turns itself off (see `Slot`).
+pub trait Devices: Send + Sync {
+    /// Returns when it is being recorded, or why it is not.
+    fn turn_on(&self, what: Extra) -> Result<()>;
+    /// How loud the computer is, without our own sounds.
+    fn listen(&self) -> Result<Box<dyn Level>>;
+    fn permission(&self, p: Permission) -> PermissionState {
+        crate::permission(p)
+    }
+}
+
+/// Where a device stays while it records.
+pub struct Slot<T>(Mutex<(Option<T>, bool)>);
+impl<T> Default for Slot<T> {
+    fn default() -> Self {
+        Self(Mutex::new((None, false)))
+    }
+}
+impl<T> Slot<T> {
+    /// `make` has the last of the work, with the device in it. When the recording is over it does not run: the device
+    /// goes with it, and nothing is left behind. The one that was here is let go of only then, which takes a while.
+    pub fn put(&self, make: impl FnOnce() -> Result<T>) -> Result<()> {
+        let mut s = self.0.lock();
+        if s.1 {
+            return Ok(());
+        }
+        let old = s.0.replace(make()?);
+        drop(s);
+        drop(old);
+        Ok(())
+    }
+    /// The recording is over.
+    pub fn end(&self) -> Option<T> {
+        let mut s = self.0.lock();
+        s.1 = true;
+        s.0.take()
+    }
+    #[cfg_attr(windows, allow(dead_code))]
+    pub fn over(&self) -> bool {
+        self.0.lock().1
+    }
+}
+
+/// Hears whether the computer plays something while its sound is left out.
+struct Ears {
+    level: Arc<Mutex<Option<Box<dyn Level>>>>,
+    /// Closing it ends the thread, which is never waited for: what it opens may take long, or hang.
+    _stop: Sender<()>,
+}
+impl Ears {
+    const EVERY: Duration = Duration::from_millis(300);
+    /// A computer may have no sound now, and get headphones later.
+    const AGAIN: Duration = Duration::from_secs(15);
+
+    fn start(devices: Arc<dyn Devices>, system: Arc<AudioTrack>) -> Self {
+        let level = Arc::<Mutex<Option<Box<dyn Level>>>>::default();
+        let (stop, stopped) = crossbeam_channel::bounded(0);
+        let heard = level.clone();
+        let listen = move || {
+            let mut failed: Option<Instant> = None;
+            while let Err(crossbeam_channel::RecvTimeoutError::Timeout) = stopped.recv_timeout(Self::EVERY) {
+                let (left_out, on) = (system.source().is_none(), heard.lock().is_some());
+                if on && !left_out {
+                    let old = heard.lock().take();
+                    drop(old);
+                } else if !on && left_out && failed.is_none_or(|t| t.elapsed() > Self::AGAIN) {
+                    match devices.listen() {
+                        Ok(l) => *heard.lock() = Some(l),
+                        Err(e) => {
+                            tracing::debug!("whether the computer plays something is not known: {e}");
+                            failed = Some(Instant::now());
+                        }
+                    }
+                }
+            }
+            let last = heard.lock().take();
+            drop(last);
+        };
+        let thread = std::thread::Builder::new().name("takeo-listen".into());
+        if let Err(e) = thread.spawn(listen) {
+            tracing::warn!("listening thread: {e}");
+        }
+        Self { level, _stop: stop }
+    }
+    /// `None` when it is not known.
+    fn level(&self) -> Option<f32> {
+        self.level.lock().as_ref().map(|l| l.level())
+    }
+}
+
 // ------------------------------------------------------------------------------------------- session
 
 /// Shared by the backend's callbacks.
 #[derive(Clone)]
 pub struct Shared {
     pub clock: Arc<SessionClock>,
-    pub mic: Option<Arc<AudioTrack>>,
-    pub system: Option<Arc<AudioTrack>>,
+    pub mic: Arc<AudioTrack>,
+    pub system: Arc<AudioTrack>,
     pub telemetry: Arc<TelemetryBuilder>,
     pub health: Arc<Health>,
+}
+impl Shared {
+    fn parts(&self) -> Parts {
+        Parts {
+            camera: self.health.camera.load(Relaxed),
+            mic: self.mic.source().is_some(),
+            system: self.system.source().is_some(),
+        }
+    }
+    fn starts(&self) -> Starts {
+        Starts {
+            camera: *self.health.camera_at.lock(),
+            mic: self.mic.began(),
+            system: self.system.began(),
+        }
+    }
 }
 #[derive(Default)]
 pub struct Health {
     pub frames: AtomicU64,
     pub dropped: AtomicU64,
+    /// There is a camera. One that was unplugged is still there: its backend waits for it.
+    pub camera: AtomicBool,
     /// Take time of the first picture of the camera, once there is one.
     pub camera_at: Mutex<Option<Us>>,
     failure: Mutex<Option<String>>,
@@ -862,6 +1066,20 @@ impl Health {
         if !w.contains(&what) {
             w.push(what);
         }
+    }
+    /// Somebody asked for it and waits for the answer: said again when it fails again.
+    fn did_not_turn_on(&self, what: &str, e: CaptureError) {
+        let why = match e {
+            // Begins with the name of the device on some systems.
+            CaptureError::Device(e) => ["câmera: ", "microfone: "]
+                .iter()
+                .find_map(|name| e.strip_prefix(name))
+                .unwrap_or(&e)
+                .into(),
+            CaptureError::Permission(_) => "o sistema não deu permissão".into(),
+            e => e.to_string(),
+        };
+        self.warnings.lock().push(format!("{what} não ligou: {why}"));
     }
 }
 
@@ -883,11 +1101,22 @@ fn write_telemetry(dir: &Path, prefix: &str, t: &Telemetry) -> std::io::Result<(
     write_whole(&telemetry_path(dir, prefix), &serde_json::to_vec(t)?)
 }
 /// Exists only while recording: afterwards it is in the take.
-fn camera_at_path(dir: &Path, prefix: &str) -> PathBuf {
+fn starts_path(dir: &Path, prefix: &str) -> PathBuf {
     dir.join(format!("{prefix}-starts.json"))
 }
-pub fn camera_offset(dir: &Path, prefix: &str) -> Option<Us> {
-    serde_json::from_slice(&std::fs::read(camera_at_path(dir, prefix)).ok()?).ok()
+fn write_starts(dir: &Path, prefix: &str, s: &Starts) -> std::io::Result<()> {
+    let s = serde_json::json!({ "camera": s.camera, "mic": s.mic, "system": s.system });
+    write_whole(&starts_path(dir, prefix), s.to_string().as_bytes())
+}
+pub fn starts(dir: &Path, prefix: &str) -> Starts {
+    let read = || serde_json::from_slice(&std::fs::read(starts_path(dir, prefix)).ok()?).ok();
+    let v: serde_json::Value = read().unwrap_or_default();
+    Starts {
+        // Only the camera could begin later once, and it was a number alone.
+        camera: v.as_i64().or(v["camera"].as_i64()),
+        mic: v["mic"].as_i64(),
+        system: v["system"].as_i64(),
+    }
 }
 
 /// Copies to the disk what is only in memory: neither the pointer nor what is drawn is in the picture, so without
@@ -898,33 +1127,36 @@ struct Saver {
 }
 impl Saver {
     const EVERY: Duration = Duration::from_secs(10);
+    /// How late a device began is worth its whole track, and it is a line.
+    const STARTS: Duration = Duration::from_secs(1);
     fn start(cfg: &RecordConfig, shared: &Shared, every: Duration) -> Self {
         let (stop, stopped) = crossbeam_channel::bounded(0);
         let (dir, prefix) = (cfg.dir.clone(), cfg.prefix.clone());
-        let (telemetry, health) = (shared.telemetry.clone(), shared.health.clone());
+        let shared = shared.clone();
         let thread = std::thread::Builder::new()
             .name("takeo-telemetry".into())
             .spawn(move || {
-                let (mut wait, mut camera) = (every, None);
-                while let Err(crossbeam_channel::RecvTimeoutError::Timeout) = stopped.recv_timeout(wait) {
-                    let from = Instant::now();
-                    let at = *health.camera_at.lock();
-                    let r = match at.filter(|_| at != camera) {
-                        Some(t) => write_whole(&camera_at_path(&dir, &prefix), t.to_string().as_bytes()),
-                        None => Ok(()),
-                    };
-                    if r.is_ok() {
-                        camera = at;
+                let (mut wait, mut last, mut known) = (every, Instant::now(), Starts::default());
+                while let Err(crossbeam_channel::RecvTimeoutError::Timeout) =
+                    stopped.recv_timeout(wait.min(Self::STARTS))
+                {
+                    let warn = |e| tracing::warn!("copy of the telemetry: {e}");
+                    let now = shared.starts();
+                    if now != known {
+                        match write_starts(&dir, &prefix, &now) {
+                            Ok(()) => known = now,
+                            Err(e) => warn(e),
+                        }
                     }
-                    let r = r.and_then(|()| match telemetry.so_far() {
-                        Some(t) => write_telemetry(&dir, &prefix, &t),
-                        None => Ok(()),
-                    });
-                    if let Err(e) = r {
-                        tracing::warn!("copy of the telemetry: {e}");
+                    if last.elapsed() < wait {
+                        continue;
+                    }
+                    let from = Instant::now();
+                    if let Some(t) = shared.telemetry.so_far() {
+                        let _ = write_telemetry(&dir, &prefix, &t).map_err(warn);
                     }
                     // It grows with the recording: after some hours it is written less often.
-                    wait = every.max(from.elapsed() * 100);
+                    (wait, last) = (every.max(from.elapsed() * 100), Instant::now());
                 }
             })
             .inspect_err(|e| tracing::error!("telemetry thread: {e}"))
@@ -966,31 +1198,44 @@ pub struct Session {
     pub cfg: RecordConfig,
     pub shared: Shared,
     pub backend: Box<dyn Backend>,
+    pub devices: Arc<dyn Devices>,
+    /// Turned on by somebody, and not there yet.
+    starting: Arc<Mutex<Parts>>,
+    ears: Ears,
+    /// And the microphone that it hears.
+    watch: Mutex<(Watch, Option<String>)>,
     saver: Option<Saver>,
     stopped: bool,
 }
 impl Session {
     /// Creates the shared parts for a configuration. `area` in global coordinates.
-    pub fn shared(cfg: &RecordConfig, area: Rect, scale: f32) -> Result<Shared> {
+    pub fn shared(cfg: &RecordConfig, area: Rect, scale: f32) -> Shared {
         let clock = Arc::new(SessionClock::default());
-        let track = |on: bool, name: &str| -> Result<Option<Arc<AudioTrack>>> {
-            if !on {
-                return Ok(None);
-            }
+        let track = |name: &str| {
             let path = cfg.dir.join(format!("{}-{name}.wav", cfg.prefix));
-            Ok(Some(Arc::new(AudioTrack::create(&path, clock.clone())?)))
+            Arc::new(AudioTrack::new(path, clock.clone()))
         };
-        Ok(Shared {
-            mic: track(cfg.mic.is_some(), "mic")?,
-            system: track(cfg.system_audio, "system")?,
+        Shared {
+            mic: track("mic"),
+            system: track("system"),
             telemetry: Arc::new(TelemetryBuilder::new(clock.clone(), area, scale)),
             health: Arc::default(),
             clock,
-        })
+        }
     }
-    pub fn new(cfg: RecordConfig, shared: Shared, backend: Box<dyn Backend>) -> Self {
+    /// Everything in `cfg` is already being recorded.
+    pub fn new(
+        cfg: RecordConfig,
+        shared: Shared,
+        backend: Box<dyn Backend>,
+        devices: Arc<dyn Devices>,
+    ) -> Self {
         Self {
             saver: Some(Saver::start(&cfg, &shared, Saver::EVERY)),
+            ears: Ears::start(devices.clone(), shared.system.clone()),
+            devices,
+            starting: Arc::default(),
+            watch: Mutex::default(),
             cfg,
             shared,
             backend,
@@ -1013,6 +1258,15 @@ impl Session {
             tracing::error!("telemetry: {e}");
             self.shared.health.warn(format!("movimentos do mouse: {e}"));
         }
+        // Also when the video is lost: nothing may write after this. A track that failed is only a warning.
+        let close = |t: &AudioTrack, what: &str| {
+            t.finish().unwrap_or_else(|e| {
+                self.shared.health.warn(format!("{what}: {e}"));
+                None
+            })
+        };
+        let mic = close(&self.shared.mic, "microfone");
+        let system = close(&self.shared.system, "som do sistema");
         let files = files?;
         if end <= 0 || !files.screen.exists() {
             return Err(CaptureError::Backend(
@@ -1022,20 +1276,7 @@ impl Session {
                     .unwrap_or_else(|| "nenhuma imagem foi gravada".into()),
             ));
         }
-        // A track that failed is a warning, not a reason to lose the video.
-        let close = |t: Option<Arc<AudioTrack>>, what: &str| -> Option<MediaRef> {
-            let t = unwrap_arc(t?)?;
-            match t.finish() {
-                Ok(r) => r,
-                Err(e) => {
-                    self.shared.health.warn(format!("{what}: {e}"));
-                    None
-                }
-            }
-        };
-        let mic = close(self.shared.mic.take(), "microfone");
-        let system = close(self.shared.system.take(), "som do sistema");
-        let _ = std::fs::remove_file(camera_at_path(&self.cfg.dir, &self.cfg.prefix));
+        let _ = std::fs::remove_file(starts_path(dir, prefix));
         Ok(Take {
             id: new_id("take"),
             name: self.cfg.prefix.clone(),
@@ -1054,18 +1295,6 @@ impl Session {
             ..Default::default()
         })
     }
-}
-/// Backends must drop their clones in `stop`; one that leaks costs its track, not a deadlock.
-fn unwrap_arc(mut a: Arc<AudioTrack>) -> Option<AudioTrack> {
-    for _ in 0..100 {
-        match Arc::try_unwrap(a) {
-            Ok(t) => return Some(t),
-            Err(back) => a = back,
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    tracing::error!("audio track still shared after stop");
-    None
 }
 fn file_name(p: &Path) -> String {
     p.file_name()
@@ -1090,25 +1319,90 @@ impl Recording for Session {
     fn draw(&mut self, e: InkEvent) {
         self.shared.telemetry.draw(self.backend.now_ns(), e);
     }
+    fn add(&mut self, what: Extra) -> Result<()> {
+        let parts = self.shared.parts();
+        type Part = fn(&mut Parts) -> &mut bool;
+        let (part, needs, there, name): (Part, _, _, _) = match &what {
+            Extra::Camera(_) => (|p| &mut p.camera, Permission::Camera, parts.camera, "a câmera"),
+            Extra::Mic(id) => {
+                let same = self.shared.mic.source().as_ref() == Some(id);
+                (|p| &mut p.mic, Permission::Microphone, same, "o microfone")
+            }
+            Extra::System => (
+                |p| &mut p.system,
+                Permission::Screen,
+                parts.system,
+                "o som do sistema",
+            ),
+        };
+        if there || *part(&mut self.starting.lock()) {
+            return Ok(());
+        }
+        if self.devices.permission(needs) != PermissionState::Granted {
+            return Err(CaptureError::Permission(needs));
+        }
+        *part(&mut self.starting.lock()) = true;
+        let (devices, starting) = (self.devices.clone(), self.starting.clone());
+        let health = self.shared.health.clone();
+        std::thread::Builder::new()
+            .name("takeo-turn-on".into())
+            .spawn(move || {
+                if let Err(e) = devices.turn_on(what) {
+                    tracing::warn!("{name}: {e}");
+                    health.did_not_turn_on(name, e);
+                }
+                *part(&mut starting.lock()) = false;
+            })
+            .inspect_err(|_| *part(&mut self.starting.lock()) = false)?;
+        Ok(())
+    }
     fn status(&self) -> RecordStatus {
         let h = &self.shared.health;
         for (track, what) in [
             (&self.shared.mic, "o som do microfone"),
             (&self.shared.system, "o som do sistema"),
         ] {
-            if let Some(why) = track.as_ref().and_then(|t| t.trouble()) {
+            if let Some(why) = track.trouble() {
                 h.warn(format!("{what} não está sendo guardado: {why}"));
             }
         }
+        let elapsed = self.shared.clock.position(self.backend.now_ns()) / 1000;
+        let (paused, parts) = (self.shared.clock.paused(), self.shared.parts());
+        let mic_level = self.shared.mic.level();
+        let missing = {
+            let mut w = self.watch.lock();
+            let (watch, heard) = &mut *w;
+            let mic = self.shared.mic.source();
+            let same = *heard == mic;
+            *heard = mic;
+            // The time of the take stands still during a pause, and the microphone goes on from where it was. What
+            // played or was dark before it may be over after it: that is found out again.
+            let view = self.cfg.view.as_ref().filter(|_| parts.camera && !paused);
+            let said = watch.see(
+                elapsed,
+                Now {
+                    mic: (parts.mic && same).then_some(mic_level),
+                    system: self.ears.level().filter(|_| !parts.system && !paused),
+                    camera: view.and_then(|v| v.latest()).as_deref(),
+                },
+            );
+            if paused {
+                vec![]
+            } else {
+                said
+            }
+        };
         RecordStatus {
-            elapsed: self.shared.clock.position(self.backend.now_ns()) / 1000,
-            paused: self.shared.clock.paused(),
-            mic_level: self.shared.mic.as_ref().map_or(0.0, |t| t.level()),
-            system_level: self.shared.system.as_ref().map_or(0.0, |t| t.level()),
+            elapsed,
+            paused,
+            mic_level,
+            system_level: self.shared.system.level(),
             frames: h.frames.load(Relaxed),
             dropped: h.dropped.load(Relaxed),
             failure: h.failure.lock().clone(),
             warnings: h.warnings.lock().clone(),
+            parts,
+            missing,
         }
     }
     fn stop(mut self: Box<Self>) -> Result<Take> {
@@ -1128,6 +1422,8 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Missing;
+    use std::sync::atomic::AtomicI64;
     use takeo_core::geom::Color;
     use takeo_core::ink::BoardStyle;
     use takeo_media::Matrix;
@@ -1177,13 +1473,29 @@ mod tests {
         );
     }
 
+    fn tenth(v: f32) -> Vec<f32> {
+        vec![v; RATE as usize / 10 * 2]
+    }
+    /// The left side of a finished file.
+    fn heard(wav: &Path) -> Vec<i16> {
+        let b = std::fs::read(wav).unwrap();
+        let data = u32::from_le_bytes(b[40..44].try_into().unwrap()) as usize;
+        assert_eq!(data, b.len() - 44);
+        b[44..]
+            .chunks(4)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]))
+            .collect()
+    }
+
     #[test]
     fn audio_gaps_become_silence_and_pauses_disappear() {
         let dir = tempfile::tempdir().unwrap();
         let clock = Arc::new(SessionClock::default());
-        let t = AudioTrack::create(&dir.path().join("a.wav"), clock.clone()).unwrap();
+        let path = dir.path().join("a.wav");
+        let t = AudioTrack::new(path.clone(), clock.clone());
+        t.open().unwrap();
         clock.anchor(10 * S);
-        let tone = vec![0.5f32; 48_000 / 10 * 2];
+        let tone = tenth(0.5);
         t.push(10 * S - S / 20, &tone); // half of it precedes the start
         t.push(11 * S, &tone);
         clock.pause(11 * S + S / 10);
@@ -1191,17 +1503,9 @@ mod tests {
         clock.resume(20 * S);
         t.push(20 * S, &tone);
         assert!(t.level() > 0.4);
-        t.silent();
-        assert_eq!(t.level(), 0.0);
         let r = t.finish().unwrap().unwrap();
-        assert_eq!(r.path, "a.wav");
-        let b = std::fs::read(dir.path().join("a.wav")).unwrap();
-        let data = u32::from_le_bytes(b[40..44].try_into().unwrap()) as usize;
-        assert_eq!(data, b.len() - 44);
-        let pcm: Vec<i16> = b[44..]
-            .chunks(4)
-            .map(|c| i16::from_le_bytes([c[0], c[1]]))
-            .collect();
+        assert_eq!((r.path.as_str(), r.offset), ("a.wav", 0));
+        let pcm = heard(&path);
         // 1.0 s + 0.1 s before the pause + 0.1 s after it.
         assert!((pcm.len() as i64 - 57_600).abs() < 100, "{}", pcm.len());
         assert!(pcm[1000] > 16_000 && pcm[24_000] == 0 && pcm[48_100] > 16_000 && pcm[57_000] > 16_000);
@@ -1211,9 +1515,12 @@ mod tests {
     fn a_silent_track_leaves_no_file() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("a.wav");
-        let t = AudioTrack::create(&p, Arc::default()).unwrap();
-        assert!(t.finish().unwrap().is_none());
+        let t = AudioTrack::new(p.clone(), Arc::default());
+        t.open().unwrap();
+        assert!(p.exists() && t.finish().unwrap().is_none());
         assert!(!p.exists());
+        t.open().unwrap();
+        assert!(!p.exists(), "it is over");
     }
 
     #[test]
@@ -1241,15 +1548,90 @@ mod tests {
         assert_eq!((t.clicks[0].x, t.clicks[0].up), (0.25, 2_500_000));
     }
 
-    struct Blind {
+    /// The light of a device: how many are on.
+    struct Light(Arc<AtomicU32>);
+    impl Light {
+        fn on(count: &Arc<AtomicU32>) -> Self {
+            count.fetch_add(1, Relaxed);
+            Self(count.clone())
+        }
+    }
+    impl Drop for Light {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Relaxed);
+        }
+    }
+    /// A computer whose devices take as long to start as the test wants, and whose clock it moves.
+    struct Fake {
         dir: PathBuf,
         fails: bool,
+        now: AtomicI64,
+        shared: Shared,
+        /// What each device that is starting ends in.
+        answers: crossbeam_channel::Receiver<Result<()>>,
+        lights: Arc<AtomicU32>,
+        feeds: Mutex<Vec<Feed>>,
+        slots: [Slot<Light>; 3],
+        /// Nobody gave the permission.
+        denied: AtomicBool,
+        /// How loud the computer is; opening it waits while this is held.
+        plays: Mutex<f32>,
     }
-    impl Backend for Blind {
+    impl Devices for Fake {
+        fn turn_on(&self, what: Extra) -> Result<()> {
+            let light = Light::on(&self.lights);
+            self.answers.recv().unwrap()?;
+            let play = |id: &str, track: &Arc<AudioTrack>| {
+                let feed = track.feed();
+                feed.works(id)?;
+                self.feeds.lock().push(feed);
+                Ok::<_, CaptureError>(())
+            };
+            let [camera, mic, system] = &self.slots;
+            match what {
+                Extra::Camera(_) => {
+                    camera.put(|| Ok(light))?;
+                    self.shared.health.camera.store(true, Relaxed);
+                }
+                Extra::Mic(id) => {
+                    play(&id, &self.shared.mic)?;
+                    mic.put(|| Ok(light))?;
+                }
+                Extra::System => {
+                    play("system", &self.shared.system)?;
+                    system.put(|| Ok(light))?;
+                }
+            }
+            Ok(())
+        }
+        fn listen(&self) -> Result<Box<dyn Level>> {
+            struct Meter {
+                level: f32,
+                _on: Light,
+            }
+            impl Level for Meter {
+                fn level(&self) -> f32 {
+                    self.level
+                }
+            }
+            let _on = Light::on(&self.lights);
+            let level = *self.plays.lock();
+            Ok(Box::new(Meter { level, _on }))
+        }
+        fn permission(&self, _: Permission) -> PermissionState {
+            if self.denied.load(Relaxed) {
+                PermissionState::Unknown
+            } else {
+                PermissionState::Granted
+            }
+        }
+    }
+    impl Backend for Arc<Fake> {
         fn now_ns(&self) -> i64 {
-            20 * S
+            self.now.load(Relaxed)
         }
         fn stop(&mut self, _: Us) -> Result<BackendFiles> {
+            self.slots.iter().for_each(|s| drop(s.end()));
             if self.fails {
                 return Err(CaptureError::Backend("x".into()));
             }
@@ -1261,7 +1643,8 @@ mod tests {
             })
         }
     }
-    fn session(dir: &Path, fails: bool) -> Session {
+    /// Began at 0 and is now at 20 s.
+    fn recording(dir: &Path, fails: bool) -> (Session, Arc<Fake>, Sender<Result<()>>) {
         let cfg = RecordConfig {
             source: crate::Source::Display(0),
             fps: 30,
@@ -1270,15 +1653,376 @@ mod tests {
             system_audio: false,
             dir: dir.into(),
             prefix: "take-1".into(),
-            view: None,
+            view: Some(CameraView::default()),
         };
-        let shared = Session::shared(&cfg, Rect::new(0.0, 0.0, 200.0, 100.0), 1.0).unwrap();
+        let shared = Session::shared(&cfg, Rect::new(0.0, 0.0, 200.0, 100.0), 1.0);
         shared.clock.anchor(0);
-        let backend = Blind {
+        let (answer, answers) = crossbeam_channel::unbounded();
+        let fake = Arc::new(Fake {
             dir: dir.into(),
             fails,
+            now: AtomicI64::new(20 * S),
+            shared: shared.clone(),
+            answers,
+            lights: Arc::default(),
+            feeds: Mutex::default(),
+            slots: Default::default(),
+            denied: AtomicBool::new(false),
+            plays: Mutex::new(0.0),
+        });
+        let s = Session::new(cfg, shared, Box::new(fake.clone()), fake.clone());
+        (s, fake, answer)
+    }
+    fn session(dir: &Path, fails: bool) -> Session {
+        recording(dir, fails).0
+    }
+    impl Fake {
+        fn at(&self, secs: f64) {
+            self.now.store((secs * S as f64) as i64, Relaxed);
+        }
+        /// The device that was the `n`th to start gives a tenth of a second of sound at a time, from one to the other.
+        fn gives(&self, n: usize, v: f32, (from, to): (f64, f64)) {
+            let feed = self.feeds.lock()[n].clone();
+            for i in 0..((to - from) * 10.0).round() as i64 {
+                feed.push((from * S as f64) as i64 + i * S / 10, &tenth(v));
+            }
+        }
+        fn lights(&self) -> u32 {
+            self.lights.load(Relaxed)
+        }
+    }
+    fn soon(what: &str, ok: impl FnMut() -> bool) {
+        assert!(until(10, ok), "never: {what}");
+    }
+    fn files(dir: &Path) -> Vec<String> {
+        let names = std::fs::read_dir(dir).unwrap();
+        let mut all: Vec<_> = names.map(|f| file_name(&f.unwrap().path())).collect();
+        all.sort();
+        all
+    }
+    const MIC: fn(&str) -> Extra = |id| Extra::Mic(id.into());
+
+    #[test]
+    fn what_was_forgotten_is_recorded_from_the_moment_it_is_turned_on() {
+        let t = tempfile::tempdir().unwrap();
+        let (mut s, fake, answer) = recording(t.path(), false);
+        fake.at(3600.0);
+        assert_eq!(s.status().parts, Parts::default());
+        // Impatient people press more than once.
+        for _ in 0..3 {
+            s.add(MIC("a")).unwrap();
+            s.add(Extra::System).unwrap();
+        }
+        assert_eq!(s.status().parts, Parts::default(), "on their way");
+        (0..2).for_each(|_| answer.send(Ok(())).unwrap());
+        let both = Parts {
+            camera: false,
+            mic: true,
+            system: true,
         };
-        Session::new(cfg, shared, Box::new(backend))
+        soon("both sounds", || s.status().parts == both);
+        soon("turned on", || *s.starting.lock() == Parts::default());
+        s.add(MIC("a")).unwrap();
+        s.add(Extra::System).unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(fake.feeds.lock().len(), 2, "each only once");
+        // The first to start is not always the first that was asked.
+        let mic = (0..2).find(|i| Arc::ptr_eq(&fake.feeds.lock()[*i].track, &fake.shared.mic));
+        fake.gives(mic.unwrap(), 0.5, (3605.25, 3607.25));
+        assert!(s.status().mic_level > 0.4 && s.status().system_level == 0.0);
+        fake.gives(1 - mic.unwrap(), 0.25, (3606.0, 3607.0));
+        fake.at(3608.0);
+        let take = s.finish().unwrap();
+        let (mic, system) = (take.mic.unwrap(), take.system.unwrap());
+        assert_eq!((mic.path.as_str(), mic.offset), ("take-1-mic.wav", 3_605_250_000));
+        assert_eq!(
+            (system.path.as_str(), system.offset),
+            ("take-1-system.wav", 3_606_000_000)
+        );
+        assert_eq!(heard(&t.path().join(&mic.path)), vec![16384; 96_000]);
+        assert_eq!(heard(&t.path().join(&system.path)), vec![8192; 48_000]);
+        drop(s);
+        soon("the lights off", || fake.lights() == 0);
+    }
+
+    #[test]
+    fn a_late_microphone_is_in_step_with_pauses_before_during_and_after() {
+        let t = tempfile::tempdir().unwrap();
+        let (mut s, fake, answer) = recording(t.path(), false);
+        s.pause().unwrap();
+        fake.at(50.0);
+        s.resume().unwrap();
+        fake.at(60.0);
+        s.pause().unwrap();
+        s.add(MIC("a")).unwrap();
+        answer.send(Ok(())).unwrap();
+        soon("the microphone", || s.status().parts.mic);
+        // Take time: 20 s and 10 s. What is said during the pause does not count, whenever it began.
+        fake.gives(0, 0.1, (61.0, 70.0));
+        fake.at(70.0);
+        s.resume().unwrap();
+        fake.gives(0, 0.5, (70.0, 72.0));
+        fake.at(72.0);
+        s.pause().unwrap();
+        fake.gives(0, 0.1, (72.0, 80.0));
+        fake.at(80.0);
+        s.resume().unwrap();
+        // The device had nothing for half a second.
+        fake.gives(0, 0.25, (80.5, 81.0));
+        fake.at(81.0);
+        let take = s.finish().unwrap();
+        assert_eq!(
+            (take.duration, take.mic.unwrap().offset),
+            (33_000_000, 30_000_000)
+        );
+        let pcm = heard(&t.path().join("take-1-mic.wav"));
+        let parts = [vec![16384; 96_000], vec![0; 24_000], vec![8192; 24_000]];
+        assert!(pcm == parts.concat(), "{} samples", pcm.len());
+    }
+
+    #[test]
+    fn a_device_that_is_still_starting_when_it_ends_leaves_nothing() {
+        // Stopped, abandoned, and stopped with a disk that is full.
+        for (stop, fails) in [(true, false), (false, false), (true, true)] {
+            let t = tempfile::tempdir().unwrap();
+            let (mut s, fake, answer) = recording(t.path(), fails);
+            for what in [Extra::Camera("c".into()), MIC("a"), Extra::System] {
+                s.add(what).unwrap();
+            }
+            soon("three devices on", || fake.lights() >= 3);
+            let from = Instant::now();
+            if !stop {
+                drop(s);
+            } else if let Ok(take) = Box::new(s).stop() {
+                assert!(take.camera.is_none() && take.mic.is_none() && take.system.is_none());
+            } else {
+                assert!(fails);
+            }
+            assert!(from.elapsed() < Duration::from_secs(5), "it waited for them");
+            // They wake up when nobody is there, and even give something.
+            (0..3).for_each(|_| answer.send(Ok(())).unwrap());
+            soon("the lights off", || fake.lights() == 0);
+            soon("both sounds", || fake.feeds.lock().len() == 2);
+            fake.gives(0, 0.5, (21.0, 22.0));
+            fake.gives(1, 0.5, (21.0, 22.0));
+            let left = files(t.path());
+            let expected = ["take-1-screen.mp4", "take-1-telemetry.json"];
+            assert_eq!(left, expected[fails as usize..]);
+        }
+    }
+
+    #[test]
+    fn why_it_did_not_turn_on_is_said_each_time_and_the_permission_is_asked_for() {
+        let t = tempfile::tempdir().unwrap();
+        let (mut s, fake, answer) = recording(t.path(), false);
+        fake.denied.store(true, Relaxed);
+        for (what, needs) in [
+            (Extra::Camera("c".into()), Permission::Camera),
+            (MIC("a"), Permission::Microphone),
+        ] {
+            let e = s.add(what).unwrap_err();
+            assert!(matches!(e, CaptureError::Permission(p) if p == needs));
+        }
+        fake.denied.store(false, Relaxed);
+        let mut warnings = vec![];
+        for (what, e, said) in [
+            (
+                Extra::Camera("c".into()),
+                CaptureError::Device("câmera: não está conectado".into()),
+                "a câmera não ligou: não está conectado",
+            ),
+            (
+                Extra::Camera("c".into()),
+                CaptureError::Device("câmera: não está conectado".into()),
+                "a câmera não ligou: não está conectado",
+            ),
+            (
+                MIC("a"),
+                CaptureError::Permission(Permission::Microphone),
+                "o microfone não ligou: o sistema não deu permissão",
+            ),
+            (
+                Extra::System,
+                CaptureError::Backend("o sistema não respondeu (início da captura)".into()),
+                "o som do sistema não ligou: o sistema não respondeu (início da captura)",
+            ),
+        ] {
+            s.add(what).unwrap();
+            answer.send(Err(e)).unwrap();
+            warnings.push(said.to_string());
+            soon(said, || s.status().warnings == warnings);
+            soon("over", || *s.starting.lock() == Parts::default());
+            assert_eq!(s.status().parts, Parts::default());
+        }
+        // Now it is there.
+        s.add(Extra::Camera("c".into())).unwrap();
+        answer.send(Ok(())).unwrap();
+        soon("the camera", || s.status().parts.camera);
+        let take = s.finish().unwrap();
+        assert!(take.mic.is_none() && files(t.path()).len() == 2);
+    }
+
+    #[test]
+    fn another_microphone_goes_on_in_the_same_track() {
+        let t = tempfile::tempdir().unwrap();
+        let (mut s, fake, answer) = recording(t.path(), false);
+        let change = |s: &mut Session, id: &str, works: bool| {
+            s.add(MIC(id)).unwrap();
+            // The one before is heard until this one works.
+            let at = fake.now_ns() as f64 / S as f64;
+            let before = fake.feeds.lock().len().checked_sub(1);
+            if let Some(n) = before {
+                fake.gives(n, 0.5, (at, at + 1.0));
+            }
+            let answer = answer.send(match works {
+                true => Ok(()),
+                false => Err(CaptureError::Device("microfone: não está conectado".into())),
+            });
+            answer.unwrap();
+            soon("the answer", || *s.starting.lock() == Parts::default());
+            fake.at(at + 1.0);
+        };
+        change(&mut s, "a", true);
+        change(&mut s, "b", false);
+        assert_eq!(fake.shared.mic.source().as_deref(), Some("a"));
+        change(&mut s, "b", true);
+        assert_eq!(fake.shared.mic.source().as_deref(), Some("b"));
+        assert_eq!(s.status().warnings.len(), 1);
+        // Both send for a moment, and then only the new one is there: its light and the one of the listener.
+        fake.gives(0, 0.1, (23.0, 24.0));
+        fake.gives(1, 0.25, (23.0, 24.0));
+        soon("the old one off", || {
+            fake.slots[1].0.lock().0.is_some() && fake.lights() <= 2
+        });
+        fake.at(24.0);
+        let take = s.finish().unwrap();
+        assert_eq!(take.mic.unwrap().offset, 21_000_000);
+        let pcm = heard(&t.path().join("take-1-mic.wav"));
+        let parts = [vec![16384; 96_000], vec![8192; 48_000]];
+        assert!(pcm == parts.concat(), "{} samples", pcm.len());
+    }
+
+    #[test]
+    fn what_is_missing_is_said_while_it_records_and_not_during_a_pause() {
+        let t = tempfile::tempdir().unwrap();
+        let (mut s, fake, answer) = recording(t.path(), false);
+        *fake.plays.lock() = 0.5;
+        // Looks ten times a second for so long, while the microphone gives this.
+        let look = |s: &Session, secs: f64, mic: Option<(usize, f32)>| {
+            let mut said = vec![];
+            let from = fake.now_ns() as f64 / S as f64;
+            for i in 1..=(secs * 10.0) as i32 {
+                let at = from + i as f64 / 10.0;
+                if let Some((n, v)) = mic {
+                    fake.gives(n, v, (at - 0.1, at));
+                }
+                fake.at(at);
+                said = s.status().missing;
+            }
+            said
+        };
+        soon("listening", || s.ears.level().is_some());
+        assert_eq!(look(&s, 2.0, None), []);
+        assert_eq!(look(&s, 2.0, None), [Missing::Playing]);
+        s.pause().unwrap();
+        assert_eq!(look(&s, 10.0, None), []);
+        s.resume().unwrap();
+        assert_eq!(look(&s, 1.0, None), [], "it may be over");
+        assert_eq!(look(&s, 3.0, None), [Missing::Playing]);
+        s.add(Extra::System).unwrap();
+        answer.send(Ok(())).unwrap();
+        soon("the sound", || s.status().parts.system);
+        assert_eq!(s.status().missing, []);
+        soon("nobody listens any more", || s.ears.level().is_none());
+
+        s.add(MIC("a")).unwrap();
+        answer.send(Ok(())).unwrap();
+        soon("the microphone", || s.status().parts.mic);
+        assert_eq!(look(&s, 4.0, None), []);
+        s.pause().unwrap();
+        assert_eq!(look(&s, 60.0, None), []);
+        s.resume().unwrap();
+        assert_eq!(
+            look(&s, 2.0, None),
+            [Missing::Muted],
+            "of a device that sends nothing"
+        );
+        assert_eq!(look(&s, 14.0, Some((1, 0.002))), []);
+        assert_eq!(look(&s, 2.0, Some((1, 0.002))), [Missing::NoVoice]);
+        s.add(MIC("b")).unwrap();
+        answer.send(Ok(())).unwrap();
+        soon("the other one", || {
+            fake.shared.mic.source().as_deref() == Some("b")
+        });
+        assert_eq!(look(&s, 4.0, None), [], "nothing is known of it");
+        assert_eq!(
+            look(&s, 2.0, None),
+            [Missing::Muted],
+            "the last sound was of the one before"
+        );
+        assert_eq!(look(&s, 13.0, Some((2, 0.002))), []);
+
+        let view = s.cfg.view.clone().unwrap();
+        view.show(8, 8, vec![0; 256]);
+        assert_eq!(look(&s, 1.0, Some((2, 0.002))), [], "the camera is off");
+        s.add(Extra::Camera("c".into())).unwrap();
+        answer.send(Ok(())).unwrap();
+        soon("the camera", || s.status().parts.camera);
+        assert_eq!(look(&s, 4.0, None), [Missing::NoVoice, Missing::Dark]);
+        s.finish().unwrap();
+    }
+
+    #[test]
+    fn a_computer_that_takes_long_to_be_heard_delays_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let (mut s, fake, _answer) = recording(t.path(), false);
+        let hangs = fake.plays.lock();
+        soon("opening", || fake.lights() == 1);
+        let from = Instant::now();
+        assert_eq!(s.status().missing, []);
+        s.finish().unwrap();
+        drop(s);
+        assert!(from.elapsed() < Duration::from_secs(5), "{:?}", from.elapsed());
+        drop(hangs);
+        soon("it is let go", || fake.lights() == 0);
+    }
+
+    #[test]
+    fn where_each_file_begins_survives_a_crash() {
+        let t = tempfile::tempdir().unwrap();
+        let (mut s, fake, answer) = recording(t.path(), false);
+        s.saver = Some(Saver::start(&s.cfg, &s.shared, Duration::from_millis(5)));
+        assert_eq!(starts(t.path(), "take-1"), Starts::default());
+        s.add(MIC("a")).unwrap();
+        answer.send(Ok(())).unwrap();
+        soon("the microphone", || s.status().parts.mic);
+        fake.gives(0, 0.5, (31.5, 32.0));
+        let mut then = Starts {
+            mic: Some(31_500_000),
+            ..Default::default()
+        };
+        soon("the microphone on the disk", || {
+            starts(t.path(), "take-1") == then
+        });
+        *s.shared.health.camera_at.lock() = Some(40_000_000);
+        then.camera = Some(40_000_000);
+        soon("the camera on the disk", || starts(t.path(), "take-1") == then);
+        s.finish().unwrap();
+        assert_eq!(
+            starts(t.path(), "take-1"),
+            Starts::default(),
+            "now it is in the take"
+        );
+        // What the first versions wrote was only the camera.
+        let write = |s: &str| std::fs::write(starts_path(t.path(), "take-1"), s).unwrap();
+        write("1500000");
+        let old = Starts {
+            camera: Some(1_500_000),
+            ..Default::default()
+        };
+        assert_eq!(starts(t.path(), "take-1"), old);
+        write("{\"camera\": ");
+        assert_eq!(starts(t.path(), "take-1"), Starts::default());
     }
     fn on_disk(dir: &Path) -> Option<Telemetry> {
         serde_json::from_slice(&std::fs::read(telemetry_path(dir, "take-1")).ok()?).ok()
@@ -1301,7 +2045,6 @@ mod tests {
         };
         let tel = &s.shared.telemetry;
         tel.push(S, InputEvent::Move(Vec2::new(100.0, 50.0)));
-        *s.shared.health.camera_at.lock() = Some(1_500_000);
         tel.draw(2 * S, InkEvent::Board(Some(BoardStyle::White)));
         // Without the end of the recording there is no end of the board either.
         until("the board", &|t| {
@@ -1317,12 +2060,10 @@ mod tests {
         until("the stroke", &|t| t.ink.len() == 1);
         tel.mark(4 * S);
         until("the mark", &|t| t.marks == [4_000_000]);
-        assert_eq!(camera_offset(t.path(), "take-1"), Some(1_500_000));
         let take = s.finish().unwrap();
         assert_eq!(take.telemetry.as_deref(), Some("take-1-telemetry.json"));
         assert_eq!(on_disk(t.path()).unwrap().boards[0].end, 20_000_000);
-        assert_eq!(camera_offset(t.path(), "take-1"), None, "now it is in the take");
-        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 2);
+        assert_eq!(files(t.path()).len(), 2);
     }
 
     #[test]

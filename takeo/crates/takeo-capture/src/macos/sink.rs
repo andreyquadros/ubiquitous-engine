@@ -3,7 +3,7 @@
 //! These functions run inside system callbacks: they never panic (it would unwind into Objective-C and abort) nor
 //! wait for anything slow.
 
-use crate::common::{AudioTrack, Health, SessionClock, Shared, TelemetryBuilder};
+use crate::common::{Feed, Health, SessionClock, Shared, TelemetryBuilder};
 use crate::rules::{self, ToStereo};
 use objc2_core_audio_types::*;
 use objc2_core_foundation::{CFRetained, CGRect};
@@ -25,12 +25,6 @@ pub enum Track {
     Screen,
     Camera,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Voice {
-    Mic,
-    System,
-}
-
 #[derive(Default)]
 struct VideoOut {
     writer: Option<LiveWriter>,
@@ -54,11 +48,6 @@ impl VideoOut {
         self.writer.take()
     }
 }
-struct AudioIn {
-    track: Option<Arc<AudioTrack>>,
-    convert: ToStereo,
-}
-
 #[derive(Debug, Default)]
 pub struct Closed {
     /// Take time of the first picture; `None` when there was none, and then no file either.
@@ -71,8 +60,6 @@ pub struct Sink {
     pub clock: Arc<SessionClock>,
     pub telemetry: Arc<TelemetryBuilder>,
     pub health: Arc<Health>,
-    mic: Mutex<AudioIn>,
-    system: Mutex<AudioIn>,
     screen: Mutex<VideoOut>,
     camera: Mutex<VideoOut>,
     camera_file: PathBuf,
@@ -82,18 +69,10 @@ pub struct Sink {
 
 impl Sink {
     pub fn new(shared: &Shared, screen: LiveWriter, camera_file: PathBuf) -> Self {
-        let input = |t: &Option<Arc<AudioTrack>>| {
-            Mutex::new(AudioIn {
-                track: t.clone(),
-                convert: ToStereo::default(),
-            })
-        };
         Self {
             clock: shared.clock.clone(),
             telemetry: shared.telemetry.clone(),
             health: shared.health.clone(),
-            mic: input(&shared.mic),
-            system: input(&shared.system),
             screen: Mutex::new(VideoOut {
                 writer: Some(screen),
                 ..Default::default()
@@ -125,7 +104,9 @@ impl Sink {
             self.clock.anchor(host_ns);
         } else if o.writer.is_none() && !o.broken {
             // Created at the first picture, which tells the size, usually before the take starts: opening an
-            // encoder takes long enough to lose frames.
+            // encoder takes long enough to lose frames. A camera turned on in the middle begins with the picture
+            // after this one, or its file would begin with a face that does not move.
+            let late = self.clock.anchored();
             let (w, h) = (
                 CVPixelBufferGetWidth(buf) as u32,
                 CVPixelBufferGetHeight(buf) as u32,
@@ -146,6 +127,9 @@ impl Sink {
                     o.broken = true;
                     self.health.warn(format!("câmera: {e}"));
                 }
+            }
+            if late {
+                return;
             }
         }
         let Some(t) = self.clock.map(host_ns) else {
@@ -226,35 +210,6 @@ impl Sink {
         self.camera.lock().latest.is_some()
     }
 
-    pub fn sound(&self, voice: Voice, sample: &CMSampleBuffer, host_ns: i64) {
-        let mut a = match voice {
-            Voice::Mic => self.mic.lock(),
-            Voice::System => self.system.lock(),
-        };
-        let AudioIn { track, convert } = &mut *a;
-        let Some(t) = track else {
-            return;
-        };
-        match stereo(sample, convert) {
-            Some(pcm) => t.push(host_ns, &pcm),
-            None => self.health.warn(match voice {
-                Voice::Mic => "o microfone usa um formato de áudio desconhecido",
-                Voice::System => "o som do sistema usa um formato de áudio desconhecido",
-            }),
-        }
-    }
-    /// Nothing comes from it now, and the meter must not stay where it was.
-    pub fn mic_gone(&self) {
-        if let Some(t) = &self.mic.lock().track {
-            t.silent();
-        }
-    }
-    /// Gives the tracks back to the session, whatever still holds this sink.
-    pub fn release_sound(&self) {
-        self.mic.lock().track = None;
-        self.system.lock().track = None;
-    }
-
     pub fn content_rect(&self, r: CGRect) {
         let mut c = self.content.lock();
         *c = Some(c.map_or((r, r), |(first, _)| (first, r)));
@@ -301,11 +256,43 @@ impl Sink {
     }
     /// Removes the files of a recording that did not start.
     pub fn abandon(&self) {
-        self.release_sound();
         for track in [Track::Screen, Track::Camera] {
             if let Some(w) = self.out(track).lock().end() {
                 w.cancel();
             }
+        }
+    }
+}
+
+/// Where the sound of one device arrives, on its way to a track. Not shared by two: the conversion goes on from the last
+/// samples.
+pub struct Ear {
+    pub feed: Feed,
+    pub health: Arc<Health>,
+    convert: Mutex<ToStereo>,
+    unknown: &'static str,
+}
+impl Ear {
+    pub fn mic(shared: &Shared) -> Arc<Self> {
+        let unknown = "o microfone usa um formato de áudio desconhecido";
+        Self::new(shared.mic.feed(), shared, unknown)
+    }
+    pub fn system(shared: &Shared) -> Arc<Self> {
+        let unknown = "o som do sistema usa um formato de áudio desconhecido";
+        Self::new(shared.system.feed(), shared, unknown)
+    }
+    fn new(feed: Feed, shared: &Shared, unknown: &'static str) -> Arc<Self> {
+        Arc::new(Self {
+            feed,
+            health: shared.health.clone(),
+            convert: Mutex::default(),
+            unknown,
+        })
+    }
+    pub fn hear(&self, sample: &CMSampleBuffer, host_ns: i64) {
+        match stereo(sample, &mut self.convert.lock()) {
+            Some(pcm) => self.feed.push(host_ns, &pcm),
+            None => self.health.warn(self.unknown),
         }
     }
 }

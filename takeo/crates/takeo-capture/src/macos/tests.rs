@@ -1,7 +1,6 @@
 //! The whole path from a sample to the files, fed by hand: what a real stream would deliver, on machines without
 //! a camera and without permission to see the screen.
 
-use super::sink::Voice;
 use super::*;
 use objc2_core_audio_types::*;
 use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
@@ -46,7 +45,7 @@ fn config(dir: &std::path::Path) -> RecordConfig {
 }
 /// A session with every part but the devices.
 fn session(cfg: RecordConfig) -> (Session, Arc<Sink>) {
-    let shared = Session::shared(&cfg, Rect::new(100.0, 50.0, 320.0, 180.0), 2.0).unwrap();
+    let shared = Session::shared(&cfg, Rect::new(100.0, 50.0, 320.0, 180.0), 2.0);
     let files = Files::new(&cfg);
     let writer = LiveWriter::create(VideoSpec {
         path: files.screen.clone(),
@@ -59,19 +58,26 @@ fn session(cfg: RecordConfig) -> (Session, Arc<Sink>) {
     })
     .unwrap();
     let sink = Arc::new(Sink::new(&shared, writer, files.camera.clone()));
+    let extras = Arc::new(Extras {
+        shared: shared.clone(),
+        sink: sink.clone(),
+        view: CameraView::default(),
+        mic: Slot::default(),
+        camera: Slot::default(),
+        sound: Slot::default(),
+    });
     let mac = Mac {
         sink: sink.clone(),
         size: (W, H),
         files: (files.screen, files.camera),
-        devices: vec![],
-        viewer: None,
+        extras: extras.clone(),
         streams: None,
         input: None,
         ticker: Some(Ticker::start(sink.clone(), None).unwrap()),
         _awake: Awake::new(),
         done: false,
     };
-    (Session::new(cfg, shared, Box::new(mac)), sink)
+    (Session::new(cfg, shared, Box::new(mac), extras), sink)
 }
 /// Sends `n` frames in real time, 30 a second.
 fn play(sink: &Sink, track: Track, luma: u8, n: u32) {
@@ -189,7 +195,8 @@ fn a_start_that_fails_leaves_no_files() {
     let files = Files::new(&cfg);
     let (mut s, sink) = session(cfg);
     play(&sink, Track::Camera, 100, 2);
-    assert!(files.screen.exists());
+    Ear::mic(&s.shared).feed.works("mic").unwrap();
+    assert!(files.screen.exists() && files.sound[0].exists());
     // `run` gives up before there is a session: the backend is dropped without `stop`.
     let mac = std::mem::replace(&mut s.backend, Box::new(Nothing));
     drop(mac);
@@ -277,6 +284,7 @@ fn the_camera_is_seen_all_the_time_and_recorded_only_in_the_take() {
     let to = To {
         sink: Some(sink.clone()),
         view: Some(pictures),
+        ear: None,
     };
     // Sends pictures of one brightness until that is what the person sees.
     let look = |luma: u8| {
@@ -316,11 +324,51 @@ fn the_camera_is_seen_all_the_time_and_recorded_only_in_the_take() {
 }
 
 #[test]
+fn a_camera_turned_on_in_the_middle_begins_with_a_picture_of_then() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = RecordConfig {
+        camera: None,
+        ..config(dir.path())
+    };
+    let (s, sink) = session(cfg);
+    play(&sink, Track::Screen, 60, 15);
+    // The encoder opens with this one, which is old when it is ready.
+    play(&sink, Track::Camera, 200, 1);
+    let from = s.status().elapsed;
+    play(&sink, Track::Camera, 120, 15);
+    let take = Box::new(s).stop().unwrap();
+    let camera = take.camera.unwrap();
+    assert!((camera.offset - from).abs() < 200_000, "{} {from}", camera.offset);
+    let file = dir.path().join(&camera.path);
+    let length = probe(&file).unwrap().duration;
+    assert!(
+        (camera.offset + length - take.duration).abs() < 100_000,
+        "{length}"
+    );
+    let mut d = open_video(&file, DecodeOptions::default()).unwrap();
+    while let Some(f) = d.next_frame().unwrap() {
+        assert!(f.y[0].abs_diff(120) <= 3, "{} at {}", f.y[0], f.pts);
+    }
+}
+
+#[test]
 fn a_device_that_is_not_there_is_an_error() {
     for kind in [Kind::Camera, Kind::Microphone] {
         let e = Keeper::start(kind, "nada", To::default()).err().unwrap();
         assert!(e.to_string().contains("não está conectado"), "{e}");
     }
+    // Neither is it one in the middle of a recording, which goes on without it.
+    let dir = tempfile::tempdir().unwrap();
+    let (s, sink) = session(config(dir.path()));
+    play(&sink, Track::Screen, 60, 3);
+    for what in [Extra::Camera("nada".into()), Extra::Mic("nada".into())] {
+        let e = s.devices.turn_on(what).err().unwrap();
+        assert!(e.to_string().contains("não está conectado"), "{e}");
+    }
+    assert_eq!(s.status().parts, Parts::default());
+    let take = Box::new(s).stop().unwrap();
+    assert!(take.camera.is_none() && take.mic.is_none());
+    assert!(!dir.path().join("take-1-mic.wav").exists());
 }
 
 /// What a device or ScreenCaptureKit would hand over.
@@ -417,27 +465,33 @@ fn wav(path: &std::path::Path) -> Vec<[i16; 2]> {
 fn both_layouts_of_sound_reach_their_files() {
     let dir = tempfile::tempdir().unwrap();
     let (s, sink) = session(config(dir.path()));
+    let (mic, system) = (Ear::mic(&s.shared), Ear::system(&s.shared));
+    for ear in [&mic, &system] {
+        ear.feed.works("device").unwrap();
+    }
     let t0 = host_now_ns();
     sink.video(Track::Screen, &flat(W, H, 50), t0);
     let f32s =
         |f: &dyn Fn(usize) -> f32, n: usize| -> Vec<u8> { (0..n).flat_map(|i| f(i).to_ne_bytes()).collect() };
-    let mut last = t0;
+    let (mut last, mut loudest) = (t0, (0f32, 0f32));
     for c in 0..50usize {
         let at = t0 + c as i64 * NS / 50;
         // The system: one buffer per channel, 48 kHz.
         let tone = |i: usize| ((c * 960 + i) as f32 / 48_000.0 * 440.0 * TAU).sin() * 0.5;
         let planes = [f32s(&tone, 960), f32s(&|_| 0.25, 960)];
-        sink.sound(Voice::System, &sample(48_000.0, 2, true, &planes, 960, at), at);
+        system.hear(&sample(48_000.0, 2, true, &planes, 960, at), at);
         // A microphone that insists on 16-bit mono at 44.1 kHz.
         let mono: Vec<u8> = (0..882).flat_map(|_| 8192i16.to_ne_bytes()).collect();
-        sink.sound(Voice::Mic, &sample(44_100.0, 1, false, &[mono], 882, at), at);
+        mic.hear(&sample(44_100.0, 1, false, &[mono], 882, at), at);
         last = at;
+        let now = s.status();
+        loudest = (loudest.0.max(now.mic_level), loudest.1.max(now.system_level));
     }
     while host_now_ns() < last + NS / 10 {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(s.status().warnings, Vec::<String>::new());
-    assert!(s.status().mic_level > 0.2 && s.status().system_level > 0.4);
+    assert!(loudest.0 > 0.2 && loudest.1 > 0.4, "{loudest:?}");
     let take = Box::new(s).stop().unwrap();
     let system = wav(&dir.path().join(take.system.unwrap().path));
     assert_eq!(system.len(), 48_000);

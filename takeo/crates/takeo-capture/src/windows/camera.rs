@@ -329,7 +329,7 @@ pub fn preview(open: Open, view: CameraView) -> Result<(Reader, Viewer)> {
     Ok((reader, viewer))
 }
 
-/// Records from the moment the clock is anchored.
+/// Records from the moment the clock is anchored. A camera that goes away comes back to the same file by itself.
 pub struct Capture {
     reader: Reader,
     _viewer: Option<Viewer>,
@@ -340,18 +340,18 @@ pub struct Capture {
 }
 impl Capture {
     /// Waits for the first picture, or the recording would begin without the face. `view` gets all of them, also
-    /// before the start and during a pause.
+    /// before the start and during a pause. Only what it returns begins the file: by then it may not be wanted.
     pub fn start(
         open: Open,
         path: PathBuf,
         clock: Arc<SessionClock>,
         health: Arc<Health>,
-        view: Option<CameraView>,
-    ) -> Result<Self> {
+        view: CameraView,
+    ) -> Result<impl FnOnce() -> Result<Self>> {
         // Uncompressed pictures are large: a few, and then they are lost instead of filling the memory.
         let (tx, rx) = mpsc::sync_channel::<(Arc<Vec<u8>>, i64)>(8);
         // To be seen is a comfort: without it the recording goes on.
-        let (viewer, pictures) = view.and_then(|v| Viewer::start(v, small).ok()).unzip();
+        let (viewer, pictures) = Viewer::start(view, small).ok().unzip();
         let mut size = None;
         let take = move |p: Picture| {
             if let Some(v) = &pictures {
@@ -370,64 +370,73 @@ impl Capture {
             move |e| {
                 tracing::warn!("camera: {e}");
                 health.warn("a câmera parou durante a gravação");
-                false
+                true
             }
         };
         let (reader, (width, height), fps) = Reader::start(open, take, lost)?;
-        let mut me = Self {
-            reader,
-            _viewer: viewer,
-            writer: None,
-            path,
-            first: Arc::new(AtomicI64::new(-1)),
-        };
-        let fps = fps.round().clamp(5.0, 60.0) as u32;
-        let cfg = WriterConfig {
-            path: me.path.clone(),
-            width,
-            height,
-            fps,
-            bitrate: suggested_bitrate(width, height, fps),
-            codec: VideoCodec::H264,
-            audio: false,
-            fragmented: true,
-            live: true,
-        };
-        let mut enc = Mp4Writer::create(&cfg, None).map_err(|e| CaptureError::Backend(e.to_string()))?;
-        let (first, stop) = (me.first.clone(), me.reader.stop.clone());
-        let writer = std::thread::Builder::new()
-            .name("takeo-camera-file".into())
-            .spawn(move || {
-                let _com = ThreadCtx::enter(w!("Capture"));
-                loop {
-                    let (nv12, t) = match rx.recv_timeout(Duration::from_millis(100)) {
-                        Ok(m) => m,
-                        // A driver that hangs never lets go of the other end.
-                        Err(mpsc::RecvTimeoutError::Timeout) if !stop.load(Acquire) => continue,
-                        Err(_) => break,
-                    };
-                    // The other files matter more than a camera that cannot be encoded in time.
-                    if enc.backlog() > 30 {
-                        continue;
-                    }
-                    let t0 = match first.load(Relaxed) {
-                        -1 => {
-                            first.store(t, Relaxed);
-                            *health.camera_at.lock() = Some(t / 10);
-                            t
-                        }
-                        t0 => t0,
-                    };
-                    if let Err(e) = enc.write_nv12(&nv12, t - t0) {
-                        tracing::error!("camera file: {e}");
-                        health.warn("a gravação da câmera foi interrompida");
-                        break;
-                    }
-                }
-                Some(enc)
+        Ok(move || {
+            let mut me = Self {
+                reader,
+                _viewer: viewer,
+                writer: None,
+                path,
+                first: Arc::new(AtomicI64::new(-1)),
+            };
+            let fps = fps.round().clamp(5.0, 60.0) as u32;
+            let cfg = WriterConfig {
+                path: me.path.clone(),
+                width,
+                height,
+                fps,
+                bitrate: suggested_bitrate(width, height, fps),
+                codec: VideoCodec::H264,
+                audio: false,
+                fragmented: true,
+                live: true,
+            };
+            let mut enc = Mp4Writer::create(&cfg, None).map_err(|e| {
+                // It is there before the encoder answers.
+                let _ = std::fs::remove_file(&cfg.path);
+                CaptureError::Backend(e.to_string())
             })?;
-        me.writer = Some(writer);
-        Ok(me)
+            let (first, stop) = (me.first.clone(), me.reader.stop.clone());
+            let writer = std::thread::Builder::new()
+                .name("takeo-camera-file".into())
+                .spawn(move || {
+                    let _com = ThreadCtx::enter(w!("Capture"));
+                    // What waited for the encoder of a camera turned on in the middle is old: the file would begin
+                    // with a face that does not move.
+                    while rx.try_recv().is_ok() {}
+                    loop {
+                        let (nv12, t) = match rx.recv_timeout(Duration::from_millis(100)) {
+                            Ok(m) => m,
+                            // A driver that hangs never lets go of the other end.
+                            Err(mpsc::RecvTimeoutError::Timeout) if !stop.load(Acquire) => continue,
+                            Err(_) => break,
+                        };
+                        // The other files matter more than a camera that cannot be encoded in time.
+                        if enc.backlog() > 30 {
+                            continue;
+                        }
+                        let t0 = match first.load(Relaxed) {
+                            -1 => {
+                                first.store(t, Relaxed);
+                                *health.camera_at.lock() = Some(t / 10);
+                                t
+                            }
+                            t0 => t0,
+                        };
+                        if let Err(e) = enc.write_nv12(&nv12, t - t0) {
+                            tracing::error!("camera file: {e}");
+                            health.warn("a gravação da câmera foi interrompida");
+                            break;
+                        }
+                    }
+                    Some(enc)
+                })?;
+            me.writer = Some(writer);
+            Ok(me)
+        })
     }
 
     /// Closes the file. The last picture lasts until `end` (take time, 100 ns units). `None` when nothing came.
@@ -532,8 +541,9 @@ mod tests {
         assert_eq!(view.latest().unwrap().number, last);
     }
 
+    /// Turned on in the middle of a recording, and gone each time the film ends.
     #[test]
-    fn a_camera_is_recorded_and_seen_at_the_same_time() {
+    fn a_camera_is_recorded_and_seen_at_the_same_time_and_goes_on_when_it_comes_back() {
         let _rt = Runtime::new().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let (clock, health) = (Arc::new(SessionClock::default()), Arc::<Health>::default());
@@ -543,20 +553,25 @@ mod tests {
         let looking = view.clone();
         let seen = std::thread::spawn(move || until(10, || looking.latest().is_some_and(|p| is_red(&p))));
         clock.anchor(qpc_hns() * 100);
-        let camera = Capture::start(
+        let record = Capture::start(
             film(&dir.path().join("film.mp4")),
             file.clone(),
             clock.clone(),
             health.clone(),
-            Some(view),
+            view.clone(),
         )
         .unwrap();
-        let reader = camera.reader.thread.as_ref().unwrap();
-        assert!(until(10, || reader.is_finished()), "the film has no end");
+        assert!(!file.exists(), "nobody has said that it is still wanted");
+        let camera = record().unwrap();
+        assert!(until(10, || health.camera_at.lock().is_some()));
+        assert!(seen.join().unwrap(), "nobody saw it");
+        std::thread::sleep(Duration::from_secs(1));
+        let last = || view.latest().map_or(0, |p| p.number);
+        let before = last();
+        assert!(until(10, || last() > before), "it did not come back");
         let end = clock.position(qpc_hns() * 100) / 100;
         let (path, first) = camera.finish(end, &health).unwrap();
         assert_eq!((path, Some(first)), (file.clone(), *health.camera_at.lock()));
-        assert!(seen.join().unwrap(), "nobody saw it");
         let info = takeo_media::os::probe(&file).unwrap();
         assert_eq!((info.width, info.height), (640, 360));
         assert!((info.duration - (end / 10 - first)).abs() < 100_000, "{info:?}");

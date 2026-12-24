@@ -1,7 +1,7 @@
 //! Camera and microphone through `AVCaptureSession`, one session each: a camera that fails or is unplugged does
 //! not disturb the voice.
 
-use super::sink::{Sink, Track, Voice};
+use super::sink::{Ear, Sink, Track};
 use crate::*;
 use crossbeam_channel::Sender;
 use dispatch2::{DispatchQueue, DispatchRetained};
@@ -84,12 +84,21 @@ fn dims(f: &AVCaptureDeviceFormat) -> (u32, u32) {
 /// Where a device delivers.
 #[derive(Clone, Default)]
 pub struct To {
-    /// The recording.
+    /// The recording, of a camera.
     pub sink: Option<Arc<Sink>>,
+    /// The recording, of a microphone.
+    pub ear: Option<Arc<Ear>>,
     /// Whoever looks at the camera.
     pub view: Option<Sender<HeldBuffer>>,
 }
 impl To {
+    /// The device was unplugged.
+    pub fn lost(&self, kind: Kind) {
+        let camera = self.sink.as_ref().map(|s| &s.health);
+        if let Some(h) = camera.or(self.ear.as_ref().map(|e| &e.health)) {
+            h.warn(kind.gone_message());
+        }
+    }
     pub fn picture(&self, buf: &CVPixelBuffer, at: i64) {
         // Before the recording has its say: people also look at themselves before the start and during a pause.
         if let Some(v) = &self.view {
@@ -133,9 +142,9 @@ define_class!(
                 let Some(at) = to_host_ns(time, clock.as_deref()) else {
                     return;
                 };
-                match (v.kind, image, &v.to.sink) {
+                match (v.kind, image, &v.to.ear) {
                     (Kind::Camera, Some(i), _) => v.to.picture(&i, at),
-                    (Kind::Microphone, _, Some(s)) => s.sound(Voice::Mic, sample, at),
+                    (Kind::Microphone, _, Some(e)) => e.hear(sample, at),
                     _ => {}
                 }
             })
