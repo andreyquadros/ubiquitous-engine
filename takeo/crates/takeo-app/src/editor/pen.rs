@@ -230,7 +230,7 @@ impl Pen {
             ..Default::default()
         };
         let sel = Sel::Overlay(overlay.id.clone());
-        if d.doc.op(EditOp::PutOverlay {
+        if d.put(EditOp::PutOverlay {
             overlay: Box::new(overlay),
         }) {
             d.select(sel);

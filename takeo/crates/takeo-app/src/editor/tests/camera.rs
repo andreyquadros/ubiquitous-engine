@@ -450,6 +450,37 @@ fn what_is_done_while_the_face_is_looked_for_stays() {
     r.undone(&mine);
 }
 
+/// Nobody asks for the search that begins with the panel: whoever had undone something only to compare gets it back.
+#[test]
+fn what_was_undone_can_be_redone_after_the_face_was_looked_for() {
+    for found in [vec![], face()] {
+        let mut r = rig_with(Lang::PtBr, TALL, 1.0, demo(), Fake::default(), false);
+        *r.fake.faces.lock() = found.clone();
+        let faces = |r: &Rig| r.p().take(RECORDED).unwrap().faces.clone();
+        let name = |r: &Rig| r.p().name.clone();
+        let first = name(&r);
+        r.d().doc.op(EditOp::Rename { name: "Meu".into() });
+        r.d().doc.op(EditOp::Rename { name: "Nosso".into() });
+        r.key(Modifiers::COMMAND, Key::Z);
+        r.key(Modifiers::COMMAND, Key::Z);
+        r.d().tab = Tab::Camera;
+        r.settle();
+        r.finished();
+        assert_eq!((name(&r), faces(&r)), (first.clone(), Some(found.clone())));
+        for back in ["Meu", "Nosso"] {
+            r.key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+            assert_eq!((name(&r).as_str(), faces(&r)), (back, Some(found.clone())));
+        }
+        assert!(!r.d().doc.can_redo());
+        // A face that nobody found changes nothing in the picture, and the key would seem to do nothing.
+        r.key(Modifiers::COMMAND, Key::Z);
+        r.key(Modifiers::COMMAND, Key::Z);
+        assert_eq!(name(&r), first);
+        assert_eq!(r.d().doc.can_undo(), !found.is_empty());
+        assert_eq!(r.looked().len(), 1);
+    }
+}
+
 #[test]
 fn a_cancelled_search_changes_nothing_and_waits_to_be_asked() {
     let mut r = rig_with(Lang::PtBr, TALL, 1.0, demo(), Fake::default(), false);
@@ -775,4 +806,180 @@ fn without_a_camera_there_is_nothing_to_dress_nor_to_cut_to() {
     r.d().ask = Some(Ask::AutoEdit);
     r.settle();
     assert!(r.h.query_by_label(t(K::OptTalk)).is_none());
+}
+
+/// One recording, whole, in which the camera takes the picture for half a minute: what the automatic edit leaves of a
+/// long explanation.
+fn talking() -> Project {
+    let mut p = demo();
+    p.takes.iter_mut().for_each(|t| t.faces = Some(vec![]));
+    p.clips = vec![Clip::take(RECORDED, 0, 40 * SEC)];
+    p.zooms.clear();
+    p.overlays.clear();
+    p.full_spans.clear();
+    p.camera_spans = vec![moment("talk", 5, 35, CameraLayout::Full, Origin::Auto)];
+    p
+}
+fn moment(id: &str, from: Us, to: Us, layout: CameraLayout, origin: Origin) -> CameraSpan {
+    CameraSpan {
+        id: id.into(),
+        span: Span::take(RECORDED, from * SEC, to * SEC),
+        layout,
+        origin,
+    }
+}
+impl Rig {
+    fn places(&mut self) -> geometry::Places {
+        let now = self.h.state_mut().e.preview.poll().frame.unwrap();
+        geometry::Places::of(&now, self.p().takes.first())
+    }
+}
+
+/// Whoever decides not to appear must not find their face over the whole picture in the finished video.
+#[test]
+fn no_camera_in_the_whole_video_is_no_camera_in_the_automatic_moments_either() {
+    let mut p = talking();
+    let corner = CameraLayout::Corner {
+        corner: Corner::TopLeft,
+    };
+    p.camera_spans.extend([
+        moment("aside", 36, 38, corner, Origin::Auto),
+        moment("asked", 38, 40, CameraLayout::Full, Origin::Ai),
+        moment("mine", 1, 3, CameraLayout::Full, Origin::Manual),
+    ]);
+    let mut r = rig_with(Lang::PtBr, TALL, 1.0, p, Fake::default(), false);
+    r.d().tab = Tab::Camera;
+    // Where the camera is small.
+    r.at(4 * SEC);
+    let before = r.p().clone();
+    r.click(t(K::LayoutHidden));
+    assert_eq!(r.camera().layout, CameraLayout::Hidden);
+    let left: Vec<&str> = r.p().camera_spans.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(left, ["mine"], "what was asked for by hand stays");
+    r.h.get_by_label("A câmera também saiu dos momentos automáticos");
+    r.shot("camera-hidden");
+    r.at(20 * SEC);
+    assert_eq!(r.places().camera, None);
+    r.undone(&before);
+
+    // Beside the screen it hides nothing, and has nowhere to step aside to.
+    r.at(4 * SEC);
+    r.click(t(K::SplitRight));
+    let left: Vec<&str> = r.p().camera_spans.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(left, ["talk", "asked", "mine"]);
+    r.undone(&before);
+
+    // Another corner leaves them all, and so does what is chosen for one moment.
+    r.at(4 * SEC);
+    r.click(t(K::CornerBL));
+    assert_eq!(r.p().camera_spans, before.camera_spans);
+    r.undone(&before);
+    r.at(20 * SEC);
+    r.click(t(K::LayoutHidden));
+    assert_eq!(r.p().camera_spans.len(), before.camera_spans.len());
+    r.undone(&before);
+}
+
+/// Under the camera nobody would see it, and nothing would say why.
+#[test]
+fn what_is_put_on_the_screen_is_seen_where_the_camera_had_taken_it() {
+    type Put = fn(&mut Rig);
+    let puts: [(&str, Put); 5] = [
+        ("a zoom", |r| r.key(Modifiers::NONE, Key::Z)),
+        ("the whole screen", |r| r.key(Modifiers::NONE, Key::F)),
+        ("a whiteboard", |r| r.key(Modifiers::NONE, Key::B)),
+        ("an arrow", |r| add::Thing::Arrow.add(r.d())),
+        ("a light", |r| add::Thing::Spotlight.add(r.d())),
+    ];
+    for (what, put) in puts {
+        let mut r = rig_with(
+            Lang::PtBr,
+            (1440.0, 900.0),
+            1.0,
+            talking(),
+            Fake::default(),
+            false,
+        );
+        r.at(20 * SEC);
+        assert_eq!(r.places().screen, None, "the camera covers it");
+        let before = r.p().clone();
+        put(&mut r);
+        r.settle();
+        r.shot(&format!("camera-gives-way-{}", what.replace(' ', "-")));
+        assert!(r.places().screen.is_some(), "{what}");
+        r.h.get_by_label("A câmera deu lugar ao que você pôs na tela");
+        // Until then and from then on the person is there as before, for the next automatic edit to plan again.
+        let map = r.h.state().e.desk.doc.map().clone();
+        let left: Vec<_> = r
+            .p()
+            .camera_spans
+            .iter()
+            .map(|s| (map.resolve(&s.span)[0], s.origin))
+            .collect();
+        assert_eq!(left.len(), 2, "{what}: {left:?}");
+        assert!(left.iter().all(|s| s.1 == Origin::Auto));
+        assert_eq!((left[0].0.start, left[1].0.end), (5 * SEC, 35 * SEC));
+        assert!(
+            left[0].0.end < 20 * SEC && left[1].0.start > 23 * SEC,
+            "{what}: {left:?}"
+        );
+        // The pen that comes with the whiteboard draws on it, and not on the picture that was there before.
+        let pen = r.h.state().e.stage.pen.as_ref().map(|p| p.space);
+        assert_eq!(pen, (what == "a whiteboard").then_some(Space::Screen));
+        r.key(Modifiers::NONE, Key::Escape);
+        r.undone(&before);
+    }
+
+    // What is hidden stays hidden without the camera going anywhere, and over the whole video it is seen anyway.
+    let mut r = rig_with(
+        Lang::PtBr,
+        (1440.0, 900.0),
+        1.0,
+        talking(),
+        Fake::default(),
+        false,
+    );
+    r.at(20 * SEC);
+    let moments = r.p().camera_spans.clone();
+    add::Thing::Redact.add(r.d());
+    add::Thing::Text.add(r.d());
+    assert_eq!(r.p().overlays.len(), 2);
+    assert_eq!(r.p().camera_spans, moments);
+}
+
+/// A moment of the camera may last for minutes: there the whole picture is the person, and not something to drag.
+#[test]
+fn a_camera_that_fills_the_picture_is_no_handle() {
+    let mut r = rig_with(
+        Lang::PtBr,
+        (1440.0, 900.0),
+        1.0,
+        talking(),
+        Fake::default(),
+        false,
+    );
+    r.at(20 * SEC);
+    r.d().tab = Tab::Look;
+    r.settle();
+    let before = r.p().clone();
+    let q = r.picture();
+    // A click that slips, and a hand that wanted something else.
+    for by in [vec2(7.0, 3.0), vec2(30.0, 10.0), vec2(200.0, 90.0)] {
+        r.drag(q.center(), q.center() + by);
+        assert_eq!(*r.p(), before, "{by:?}");
+    }
+    // With the panel open its corners would give another size to the small camera, which is not in sight.
+    r.d().tab = Tab::Camera;
+    r.settle();
+    let corner = at(q, 1.0, 1.0) - vec2(3.0, 3.0);
+    r.drag(corner, corner - vec2(90.0, 90.0));
+    assert_eq!(*r.p(), before);
+    // A click plays, as anywhere else in the picture.
+    r.d().tab = Tab::Look;
+    r.settle();
+    r.h.drag_at(q.center());
+    r.h.run_steps(2);
+    r.h.drop_at(q.center());
+    r.settle();
+    assert_eq!((r.d().playing, r.d().tab), (true, Tab::Look));
 }

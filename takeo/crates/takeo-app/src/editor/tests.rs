@@ -913,8 +913,7 @@ fn dragging_the_camera_near_a_corner_leaves_it_in_that_corner() {
         "{:?}",
         r.p().camera.layout
     );
-    // The panel that it opened found the face before the button came up: a step of its own, after the whole gesture.
-    r.key(Modifiers::COMMAND, Key::Z);
+    // The panel that it opened looked for a face before the button came up: the gesture is one step all the same.
     r.undone(&before);
 }
 

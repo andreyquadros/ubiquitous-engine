@@ -709,6 +709,85 @@ fn a_zoom_brings_its_subject_to_the_middle_over_the_padding() {
 }
 
 #[test]
+fn a_zoom_goes_on_across_a_divided_clip() {
+    let (at, follow) = (9 * SEC, ZoomFocus::FollowCursor);
+    let still = ZoomFocus::Fixed {
+        at: Vec2::new(0.4, 0.55),
+    };
+    let divided = |fit: ScreenFit, focus: ZoomFocus, next: Us| {
+        plain(|p| {
+            p.canvas.fit = fit;
+            if fit == ScreenFit::SmartCrop {
+                p.canvas.aspect = Aspect::Vertical;
+            }
+            p.clips = vec![Clip::take(RECORDED, 0, at), Clip::take(RECORDED, next, 40 * SEC)];
+            p.zooms = vec![Zoom {
+                span: Span::take(RECORDED, 5 * SEC, 15 * SEC),
+                focus,
+                ..Zoom::default()
+            }];
+        })
+    };
+    for fit in [ScreenFit::Contain, ScreenFit::SmartCrop] {
+        for focus in [follow, still] {
+            // Only divided, nothing taken out: nothing may move that was not moving.
+            let ctx = divided(fit, focus, at);
+            let (w, h) = ctx.project.output_size(1080);
+            let seen = |t: Us| video(&ctx.frame(t, w, h, true), SCREEN).unwrap();
+            let mut before = seen(at - 200 * MS);
+            for t in (at - 200 * MS..at + 1500 * MS).step_by((SEC / 240) as usize) {
+                let now = seen(t);
+                for q in [Vec2::new(0.3, 0.4), Vec2::new(0.6, 0.7)] {
+                    let d = self::at(&before, q).dist(self::at(&now, q));
+                    assert!(d < 1080.0 * 0.02, "jumps {d} px at {t} ({fit:?}, {focus:?})");
+                }
+                before = now;
+            }
+            // With a second taken out the picture is another one, as close as it was.
+            let ctx = divided(fit, focus, at + SEC);
+            let close = |t: Us| {
+                let v = video(&ctx.frame(t, w, h, true), SCREEN).unwrap();
+                v.rect.w / v.uv.w
+            };
+            for ms in [0, 100, 300, 600, 1000] {
+                let k = close(at + ms * MS) / close(at - MS);
+                assert!((k - 1.0).abs() < 1e-3, "{k} after {ms} ms ({fit:?}, {focus:?})");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_divided_clip_goes_on_after_who_changes_place() {
+    let at = 9 * SEC;
+    let shown = |clips: &[(Us, Us)], t: Us| {
+        let ctx = plain(|p| {
+            changes_place(p, at);
+            p.clips = clips.iter().map(|(a, b)| Clip::take(RECORDED, *a, *b)).collect();
+        });
+        video(&ctx.frame(t, 1920, 1080, true), CAMERA).unwrap().uv
+    };
+    let whole = |t: Us| shown(&[(0, 40 * SEC)], t);
+    let (left, right) = (whole(at - 2 * SEC), whole(at + 3 * SEC));
+    let halfway = whole(at);
+    assert!(
+        left.x < halfway.x && halfway.x < right.x,
+        "the camera is on its way"
+    );
+    for ms in (-1000..2000).step_by(50) {
+        let t = at + ms * MS;
+        let (only, twice) = (
+            whole(t),
+            shown(&[(0, at), (at, at + 200 * MS), (at + 200 * MS, 40 * SEC)], t),
+        );
+        assert_eq!(only, twice, "at {ms} ms");
+    }
+    // Where something was taken out the cut makes the move.
+    let cut = [(0, at), (at + SEC, 40 * SEC)];
+    assert_eq!((shown(&cut, at - 1), shown(&cut, at)), (left, right));
+}
+
+#[test]
 fn motion_blur_is_the_real_displacement() {
     let ctx = plain(|p| {
         p.zooms = vec![Zoom {
@@ -1473,6 +1552,52 @@ fn captions_are_readable_still_and_clear_of_camera_and_lower_thirds() {
                             );
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_caption_read_while_the_camera_grows_is_not_left_over_the_mouth() {
+    let square = |f: &dyn Fn(&mut Project)| {
+        plain(|p| {
+            p.canvas.aspect = Aspect::Square;
+            f(p)
+        })
+    };
+    let rect = |ctx: &SceneContext, t: Us| caption(ctx, t, 1080, 1080).unwrap().rect;
+    let alone = square(&|p| p.camera.enabled = false);
+    // The small camera leaves no room at its side, and the caption goes above it; with the camera over or under the
+    // screen it goes between them.
+    for layout in [
+        CameraStyle::default().layout,
+        CameraLayout::Split { camera_first: false },
+        CameraLayout::Split { camera_first: true },
+    ] {
+        let small = square(&|p| p.camera.layout = layout);
+        let above = |c: &&Cue| {
+            let up = rect(&alone, c.start).y - rect(&small, c.start).y;
+            c.end - c.start > SEC && c.start > SEC && up > 50.0
+        };
+        let cues: Vec<&Cue> = small.cues.iter().filter(above).collect();
+        assert!(cues.len() > 3, "{layout:?}: {}", cues.len());
+        for cue in cues {
+            let part = |k: Us| cue.start + (cue.end - cue.start) * k / 10;
+            // Wherever it is the longest there is nothing under it: the mouth, or the small camera.
+            for (from, to, full) in [
+                (part(2), 40 * SEC, true),
+                (part(8), 40 * SEC, false),
+                (0, part(2), false),
+                (0, part(8), true),
+            ] {
+                let ctx = square(&|p| {
+                    p.camera.layout = layout;
+                    p.camera_spans = vec![shows(from, to, CameraLayout::Full)];
+                });
+                let usual = rect(if full { &alone } else { &small }, cue.start);
+                for t in [cue.start, part(5), cue.end - 1] {
+                    assert_eq!(rect(&ctx, t), usual, "{layout:?}, {full} at {t}");
                 }
             }
         }

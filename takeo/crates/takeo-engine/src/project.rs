@@ -486,7 +486,11 @@ fn read_document(path: &Path) -> Result<Project> {
     if schema.is_none() {
         bail!("o documento não diz a versão");
     }
-    Ok(serde_json::from_value(v)?)
+    // An older one is complete: what was not in it yet has a default, and there is nothing to tell the person.
+    Ok(Project {
+        schema: SCHEMA_VERSION,
+        ..serde_json::from_value(v)?
+    })
 }
 /// Writes beside the file and renames over it.
 pub(crate) fn replace(to: &Path, data: &[u8]) -> std::io::Result<()> {
@@ -798,6 +802,31 @@ mod tests {
         let e = ProjectDir::open(&d.dir).unwrap_err();
         assert!(e.to_string().contains("versão mais nova"), "{e}");
         assert_eq!(std::fs::read_to_string(d.dir.join(DOCUMENT)).unwrap(), text);
+    }
+
+    /// The version before saves only what it knows: with the number that it had, the colours of the camera would be gone
+    /// without a word.
+    #[test]
+    fn what_the_version_before_would_lose_is_saved_with_a_number_that_it_refuses() {
+        let (_t, d) = folder();
+        let document = d.dir.join(DOCUMENT);
+        let number = || {
+            let v: Value = serde_json::from_slice(&std::fs::read(&document).unwrap()).unwrap();
+            v["schema"].as_u64().unwrap()
+        };
+        let mut v = serde_json::to_value(Project::default()).unwrap();
+        v["schema"] = 1.into();
+        std::fs::write(&document, v.to_string()).unwrap();
+        // Looking at an old project neither changes it nor complains about it.
+        let o = ProjectDir::open_with_notes(&d.dir).unwrap();
+        assert_eq!((o.notes, number()), (vec![], 1));
+        let p = Project {
+            id: o.project.id.clone(),
+            ..Project::default()
+        };
+        assert_eq!(o.project, p);
+        d.save(&o.project).unwrap();
+        assert!(number() > 1);
     }
 
     #[test]

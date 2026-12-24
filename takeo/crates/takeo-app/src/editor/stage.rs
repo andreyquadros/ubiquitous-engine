@@ -204,13 +204,14 @@ impl Stage {
 
     fn draw(&mut self, ui: &mut Ui, d: &mut Desk, resp: &egui::Response, places: &Places, view: View) {
         let Some(pen) = &mut self.pen else { return };
-        if places.space(pen.space).is_none() {
-            pen.space = Space::Canvas;
-        }
-        let area = view.rect(places.space(pen.space).unwrap_or(places.canvas));
+        let area = places.space(pen.space);
         let mut child = ui.new_child(UiBuilder::new().max_rect(view.rect));
         child.set_clip_rect(view.rect.intersect(ui.clip_rect()));
-        pen.draw(&child, resp, area);
+        pen.draw(&child, resp, view.rect(area.unwrap_or(places.canvas)));
+        // Not before the first stroke: a whiteboard that has just come is not in this picture yet.
+        if area.is_none() && !pen.strokes.is_empty() {
+            pen.space = Space::Canvas;
+        }
         if resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
         }
@@ -256,7 +257,10 @@ impl Stage {
             .filter(|o| map.resolve(&o.span).iter().any(|r| r.contains(d.playhead)))
             .cloned()
             .collect();
+        // Where the person takes the whole picture there is nothing to move, and a click is a click on the picture.
+        let whole = view.rect.size() * 0.95;
         let camera = places.camera.map(|r| view.rect(r));
+        let camera = camera.filter(|c| c.width() < whole.x || c.height() < whole.y);
         // A quick hand is already elsewhere when a drag is noticed: what counts is where it went down.
         let pointer = ui
             .input(|i| i.pointer.press_origin().or(i.pointer.hover_pos()))
@@ -713,11 +717,29 @@ pub fn set_layout(d: &mut Desk, layout: CameraLayout, key: Option<&str>) {
             span.layout = layout;
             d.doc.edit(&[EditOp::PutCameraSpan { span }], key);
         }
-        None if d.p().camera.layout == layout => {}
         None => {
-            let mut camera = d.p().camera.clone();
-            camera.layout = layout;
-            d.doc.edit(&[EditOp::SetCamera { camera }], key);
+            let p = d.p();
+            // What the automatic edit had planned for another arrangement goes with it: in a video without the camera
+            // nobody appears, and one that hides nothing has no reason to step aside.
+            let outdated = |s: &&CameraSpan| match layout {
+                CameraLayout::Hidden => true,
+                CameraLayout::Full | CameraLayout::Split { .. } => s.layout != CameraLayout::Full,
+                CameraLayout::Corner { .. } | CameraLayout::Free { .. } => false,
+            };
+            let planned = p.camera_spans.iter().filter(|s| s.origin != Origin::Manual);
+            let mut ops: Vec<EditOp> = planned
+                .filter(outdated)
+                .map(|s| EditOp::Remove { id: s.id.clone() })
+                .collect();
+            let left = layout == CameraLayout::Hidden && !ops.is_empty();
+            if p.camera.layout != layout {
+                let mut camera = p.camera.clone();
+                camera.layout = layout;
+                ops.push(EditOp::SetCamera { camera });
+            }
+            if d.doc.edit(&ops, key) && left {
+                d.say(t(K::CameraLeft), true);
+            }
         }
     }
 }

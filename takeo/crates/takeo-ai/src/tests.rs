@@ -1625,6 +1625,48 @@ fn chat_fills_the_picture_for_a_presentation() {
 }
 
 #[test]
+fn chat_shows_what_it_puts_on_the_screen() {
+    let area = |style: &str| json!({"start_s": 30, "end_s": 34, "style": style, "x": 0.2, "y": 0.2, "width": 0.3, "height": 0.2});
+    let screen = |what: &str| json!({"start_s": 30, "end_s": 34, "what": what});
+    // The camera has the whole picture there.
+    let mut p = project();
+    p.camera_spans = vec![full_camera("f", 10, 60, Origin::Auto)];
+    let moments = |call: &str, input: Value| {
+        let s = Server::new(vec![
+            stream("tool_use", &[tool("a", call, input)]),
+            say(json!("Pronto.")),
+        ]);
+        let r = ask_by(&s.ai(Provider::Anthropic), &p, &[(true, "aqui")], ops::apply).unwrap();
+        let q = after_by(&p, &r.ops, ops::apply);
+        let told = s.seen()[1].json()["messages"].to_string().contains("gave way");
+        let left: Vec<TimeRange> = q.camera_spans.iter().map(|s| s.span.range()).collect();
+        assert!(q.camera_spans.iter().all(|s| s.origin == Origin::Auto), "{call}");
+        (left, told)
+    };
+    for (call, input) in [
+        ("add_zoom", json!({"start_s": 30, "end_s": 34})),
+        ("full_screen", screen("screen")),
+        ("full_screen", screen("screen_without_camera")),
+        ("mark_area", area("outline")),
+        ("mark_area", area("spotlight")),
+    ] {
+        let (left, told) = moments(call, input);
+        assert_eq!(left.len(), 2, "{call}: {left:?}");
+        assert!(
+            left[0].end < 30 * SEC && left[1].start > 34 * SEC,
+            "{call}: {left:?}"
+        );
+        assert!(told, "{call}: the model knows what happened to the moment");
+    }
+    // What is hidden stays hidden, and a title is over everything.
+    let title = json!({"start_s": 30, "text": "Olá", "style": "center"});
+    for (call, input) in [("mark_area", area("blur")), ("add_text", title)] {
+        let whole = (vec![TimeRange::new(10 * SEC, 60 * SEC)], false);
+        assert_eq!(moments(call, input), whole, "{call}");
+    }
+}
+
+#[test]
 fn chat_puts_a_landscape_behind_the_recording() {
     let calls = [
         tool("a", "set_style", json!({"background": "aurora"})),

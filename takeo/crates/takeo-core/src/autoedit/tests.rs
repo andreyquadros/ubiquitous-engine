@@ -2,6 +2,7 @@ use super::*;
 use crate::captions;
 use crate::geom::{Rect, Vec2};
 use crate::ink::{BoardSpan, BoardStyle, InkPoint, InkStroke};
+use crate::ops::EditOp;
 use crate::telemetry::{Button, Click, CursorSample, KeyPress, Scroll};
 use crate::time::{secs, subtract_ranges};
 
@@ -2148,6 +2149,105 @@ fn a_nudge_of_the_pointer_does_not_end_a_moment() {
         .collect();
     assert_eq!(edit(&always), [(0.0, 8.4), (42.0, 60.0)]);
 }
+#[test]
+fn a_moment_of_the_person_wins_over_an_automatic_one() {
+    // Placed before the automatic edit, and stretched over one of its moments afterwards.
+    let (mut p, t) = lesson();
+    let mut mine = CameraSpan {
+        id: "mine".into(),
+        span: Span::take("t", secs(10.0), secs(12.0)),
+        layout: CameraLayout::Hidden,
+        origin: Origin::Manual,
+    };
+    p.camera_spans = vec![mine.clone()];
+    auto_edit(&mut p, &with(Some(t), None), &talking());
+    assert!(full(&p).contains(&(15.0, 35.75)), "{:?}", full(&p));
+    mine.span.end = secs(20.0);
+    crate::ops::apply(&mut p, &EditOp::PutCameraSpan { span: mine }).unwrap();
+    let ctx = crate::scene::SceneContext::new(Arc::new(p), &HashMap::new());
+    assert_eq!(ctx.camera_at(secs(18.0)), CameraLayout::Hidden);
+    assert_eq!(ctx.camera_at(secs(25.0)), CameraLayout::Full);
+}
+
+#[test]
+fn the_camera_gives_way_to_what_is_put_on_the_screen_later() {
+    let zoom = |from: f64, to: f64| EditOp::PutZoom {
+        zoom: Zoom {
+            span: Span::take("t", secs(from), secs(to)),
+            ..Default::default()
+        },
+    };
+    let edit = |p: &mut Project, from: f64, to: f64| {
+        let ops = uncover(p, &TimelineMap::new(p), &zoom(from, to));
+        ops.iter().for_each(|o| crate::ops::apply(p, o).unwrap());
+        full(p)
+    };
+    let (mut whole, t) = lesson();
+    let a = with(Some(t), None);
+    auto_edit(&mut whole, &a, &talking());
+    assert_eq!(full(&whole), [(0.0, 8.4), (15.0, 35.75), (42.0, 60.0)]);
+    // The screen is all back half a second before, and stays for a while after.
+    let mut p = whole.clone();
+    let mut now = edit(&mut p, 21.0, 25.0);
+    now.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(now, [(0.0, 8.4), (15.0, 19.8), (25.7, 35.75), (42.0, 60.0)]);
+    // Still automatic: the next automatic edit plans them again, around what was put or as before.
+    auto_edit(&mut p, &a, &talking());
+    assert_eq!(full(&p), full(&whole));
+    // A moment too short to be worth it goes away, and where the camera is small nothing changes.
+    assert_eq!(edit(&mut whole.clone(), 17.0, 34.0), [(0.0, 8.4), (42.0, 60.0)]);
+    let mut p = whole.clone();
+    edit(&mut p, 10.0, 14.0);
+    assert_eq!(p, whole);
+    // What hides a part of the screen, or goes over everything, needs nothing.
+    let gives = |space, kind| {
+        let overlay = Box::new(Overlay {
+            span: Span::take("t", secs(21.0), secs(25.0)),
+            space,
+            kind,
+            ..Default::default()
+        });
+        !uncover(&whole, &TimelineMap::new(&whole), &EditOp::PutOverlay { overlay }).is_empty()
+    };
+    let (text, blur) = (
+        Overlay::default().kind,
+        OverlayKind::Redact {
+            rect: Rect::UNIT,
+            mode: RedactMode::Blur,
+        },
+    );
+    assert!(gives(Space::Screen, text.clone()) && !gives(Space::Canvas, text));
+    assert!(!gives(Space::Screen, blur));
+
+    // One made by hand gives way too, still by hand. What was put over it goes on winning.
+    let hand = |id: &str, from: f64, to: f64, layout| CameraSpan {
+        id: id.into(),
+        span: Span::take("t", secs(from), secs(to)),
+        layout,
+        origin: Origin::Manual,
+    };
+    let corner = CameraLayout::Corner {
+        corner: Corner::TopLeft,
+    };
+    let mut p = project("pt", lecture(0.0, 60.0), 60.0);
+    p.camera_spans = vec![
+        hand("a", 5.0, 50.0, CameraLayout::Full),
+        hand("b", 30.0, 40.0, corner),
+    ];
+    edit(&mut p, 10.0, 12.0);
+    let map = TimelineMap::new(&p);
+    let shown = |t: f64| {
+        let on = |s: &&CameraSpan| map.resolve(&s.span)[0].contains(secs(t));
+        p.camera_spans.iter().rfind(on).map(|s| (s.layout, s.origin))
+    };
+    let of = |layout| Some((layout, Origin::Manual));
+    assert_eq!(
+        [shown(6.0), shown(20.0), shown(45.0)],
+        [of(CameraLayout::Full); 3]
+    );
+    assert_eq!((shown(11.0), shown(35.0)), (None, of(corner)));
+}
+
 #[test]
 fn what_has_to_be_seen_is_not_hidden() {
     use crate::telemetry::FullscreenChange;

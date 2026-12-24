@@ -4,6 +4,7 @@ use super::doc::Doc;
 use super::text::*;
 use crate::said::sentence;
 use std::time::{Duration, Instant};
+use takeo_core::autoedit::uncover;
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
 use takeo_core::time::{TimeRange, Us, MS, SEC};
@@ -201,6 +202,17 @@ impl Desk {
         let start = self.playhead.min(end - len).max(0);
         TimeRange::new(start, start + len)
     }
+    /// Something new. On the screen it is there to be seen: where the camera has the whole picture, it gives it back.
+    pub fn put(&mut self, op: EditOp) -> bool {
+        let mut ops = uncover(self.p(), self.doc.map(), &op);
+        let covered = !ops.is_empty();
+        ops.push(op);
+        let done = self.doc.edit(&ops, None);
+        if done && covered {
+            self.say(t(K::CameraGaveWay), true);
+        }
+        done
+    }
     pub fn add_zoom(&mut self) {
         let r = free(
             &self.doc.map().clone(),
@@ -217,7 +229,7 @@ impl Desk {
             ..Default::default()
         };
         let sel = Sel::Zoom(zoom.id.clone());
-        if self.doc.op(EditOp::PutZoom { zoom }) {
+        if self.put(EditOp::PutZoom { zoom }) {
             self.select(sel);
         }
     }
@@ -238,7 +250,7 @@ impl Desk {
             origin: Origin::Manual,
         };
         let sel = Sel::Full(span.id.clone());
-        if self.doc.op(EditOp::PutFullSpan { span }) {
+        if self.put(EditOp::PutFullSpan { span }) {
             self.select(sel);
         }
     }
@@ -301,7 +313,7 @@ impl Desk {
             ..Default::default()
         };
         let sel = Sel::Overlay(overlay.id.clone());
-        if self.doc.op(EditOp::PutOverlay {
+        if self.put(EditOp::PutOverlay {
             overlay: Box::new(overlay),
         }) {
             self.select(sel);

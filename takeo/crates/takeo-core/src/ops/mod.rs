@@ -516,13 +516,35 @@ impl History {
         let joined = coalesce.is_some() && self.last_key.as_deref() == coalesce && !self.past.is_empty();
         let old = std::mem::replace(&mut self.now, Arc::new(p));
         if !joined {
-            self.past.push(old);
-            if self.past.len() > Self::LIMIT {
-                self.past.remove(0);
-            }
+            self.remember(old);
         }
         self.future.clear();
         self.last_key = coalesce.map(str::to_string);
+    }
+    /// Takes in what was found out about the recordings. Nobody did it, so what was undone can still be redone, with it.
+    /// A `step` is undone like an edit; without one there is nothing to see of it, and nothing to undo.
+    pub fn learn(&mut self, found: impl Fn(&mut Project), step: bool) {
+        let with = |p: &Project| {
+            let mut p = p.clone();
+            found(&mut p);
+            Arc::new(p)
+        };
+        self.future.iter_mut().for_each(|p| *p = with(p));
+        let now = with(&self.now);
+        if now == self.now {
+            return;
+        }
+        let old = std::mem::replace(&mut self.now, now);
+        if step {
+            self.remember(old);
+            self.last_key = None;
+        }
+    }
+    fn remember(&mut self, old: Arc<Project>) {
+        self.past.push(old);
+        if self.past.len() > Self::LIMIT {
+            self.past.remove(0);
+        }
     }
     /// Ends a drag: the next edit with the same key starts a new undo step.
     pub fn seal(&mut self) {
