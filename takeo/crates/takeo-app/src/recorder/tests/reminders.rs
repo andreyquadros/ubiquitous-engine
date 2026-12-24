@@ -369,6 +369,34 @@ fn the_countdown_leaves_time_to_see_what_stays_out() {
         }
     }
 }
+/// Nothing is measured while it counts, and a microphone that was muted on the card still is.
+#[test]
+fn the_countdown_does_not_forget_what_is_wrong() {
+    const WRONG: &str = "Com problema: microfone.";
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake {
+        voice: loud(0.0),
+        ..small_display()
+    };
+    let mut h = desk(fake, Lang::PtBr, SMALL, 1.0, |ui, sh| {
+        let counting = matches!(sh.state().phase, Phase::Countdown { .. });
+        if counting {
+            overlay::contents(ui, sh);
+        } else {
+            FRONT(ui, sh);
+        }
+    });
+    let sh = shared(&h);
+    wait(&mut h, WRONG, true);
+    sh.state().prefs.countdown = 1;
+    sh.record();
+    h.run_steps(2);
+    look(&mut h, "countdown-wrong");
+    assert!(sees(&h, WRONG));
+    // The recording finds out by itself, and until then has nothing to say.
+    until(&mut h, "recording", |_| sh.state().phase == Phase::Recording);
+    stays_quiet(&mut h);
+}
 
 // --------------------------------------------------------------------------------- the controls
 

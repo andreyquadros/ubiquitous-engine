@@ -617,7 +617,10 @@ impl State {
     }
     /// Starts it, and says when it ends.
     fn count_down(&mut self) -> Instant {
+        // Nothing is measured while it counts, and what was wrong still is.
+        let missing = std::mem::take(&mut self.status.missing);
         self.clean();
+        self.status.missing = missing;
         (self.page, self.trial, self.chime, self.aside) = (None, None, None, Aside::No);
         self.parts = Parts {
             camera: self.devices.camera.is_some(),
