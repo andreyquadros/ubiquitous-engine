@@ -68,7 +68,8 @@ fn wait(
         timeout: Some(PATIENCE),
     };
     lost.wait(gpu, until)?;
-    match done.try_recv() {
+    // Another thread that asked the same device may have been told first, and passes it on a moment later.
+    match done.recv_timeout(PATIENCE) {
         Ok(Ok(())) => Ok(()),
         _ => Err(RenderError::DeviceLost),
     }

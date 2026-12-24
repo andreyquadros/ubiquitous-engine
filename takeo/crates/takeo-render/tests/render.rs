@@ -1621,6 +1621,28 @@ fn a_lost_device_is_an_error_for_every_renderer_on_it() {
     c.render_rgba(&f, &mut Source::default()).expect("works");
 }
 
+/// Whoever asks a device first is told about the work of everyone, and passes it on a moment later.
+#[test]
+fn two_renderers_wait_for_one_device_at_the_same_time() {
+    let gpu = Gpu::headless().expect("adapter");
+    let f = Frame {
+        width: 16,
+        height: 16,
+        layers: vec![],
+    };
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                let opts = RendererOptions { base: PathBuf::new() };
+                let mut r = Renderer::new(gpu.clone(), opts).expect("renderer");
+                for _ in 0..300 {
+                    r.render_rgba(&f, &mut Source::default()).expect("not lost");
+                }
+            });
+        }
+    });
+}
+
 /// Quads are cut near the attachment, which must not be seen.
 #[test]
 fn enormous_shapes_cover_exactly_what_they_should() {
