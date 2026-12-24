@@ -159,7 +159,8 @@ impl Camera {
             // SAFETY: the out parameters outlive the call; `s` receives an owned reference.
             unsafe {
                 r.ReadSample(VIDEO, 0, None, Some(&mut flags), Some(&mut t), Some(&mut s))
-                    .ctx("ReadSample(câmera)")?;
+                    // Only here does Windows say that another program has it: opening it works all the same.
+                    .ctx("a câmera não abriu; talvez outro programa a esteja usando")?;
             }
             let now = qpc_hns();
             let has = |f: MF_SOURCE_READER_FLAG| flags & f.0 as u32 != 0;
@@ -519,8 +520,8 @@ mod tests {
         let camera = preview(open, view.clone()).unwrap();
         let first = view.latest().unwrap();
         assert!(is_red(&first), "{:?}", &first.rgba[..4]);
-        assert!(until(10, || opened.load(Relaxed) > 2));
-        assert!(view.latest().unwrap().number > first.number);
+        let again = || view.latest().is_some_and(|p| p.number > first.number);
+        assert!(until(10, || opened.load(Relaxed) > 2 && again()));
         let from = Instant::now();
         drop(camera);
         assert!(from.elapsed() < Duration::from_secs(1), "{:?}", from.elapsed());
@@ -538,13 +539,16 @@ mod tests {
         let (clock, health) = (Arc::new(SessionClock::default()), Arc::<Health>::default());
         let view = CameraView::default();
         let file = dir.path().join("camera.mp4");
+        // From the beginning: the film is over in a moment, and its last picture goes soon after.
+        let looking = view.clone();
+        let seen = std::thread::spawn(move || until(10, || looking.latest().is_some_and(|p| is_red(&p))));
         clock.anchor(qpc_hns() * 100);
         let camera = Capture::start(
             film(&dir.path().join("film.mp4")),
             file.clone(),
             clock.clone(),
             health.clone(),
-            Some(view.clone()),
+            Some(view),
         )
         .unwrap();
         let reader = camera.reader.thread.as_ref().unwrap();
@@ -552,10 +556,26 @@ mod tests {
         let end = clock.position(qpc_hns() * 100) / 100;
         let (path, first) = camera.finish(end, &health).unwrap();
         assert_eq!((path, Some(first)), (file.clone(), *health.camera_at.lock()));
-        assert!(is_red(&view.latest().unwrap()));
+        assert!(seen.join().unwrap(), "nobody saw it");
         let info = takeo_media::os::probe(&file).unwrap();
         assert_eq!((info.width, info.height), (640, 360));
         assert!((info.duration - (end / 10 - first)).abs() < 100_000, "{info:?}");
+    }
+
+    /// As Windows does it: the camera opens, and only its first picture is refused.
+    #[test]
+    fn a_camera_in_use_says_so() {
+        let _rt = Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let open = film(&dir.path().join("film.mp4"));
+        let refused = Box::new(move || {
+            let camera = open()?;
+            // SAFETY: plain values.
+            unsafe { out(camera.reader.as_ref(), "reader")?.SetStreamSelection(VIDEO, false) }?;
+            Ok(camera)
+        });
+        let e = preview(refused, CameraView::default()).err().unwrap();
+        assert!(e.to_string().contains("outro programa"), "{e}");
     }
 
     #[test]

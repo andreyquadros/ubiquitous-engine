@@ -1,7 +1,7 @@
 //! Records a real X11 screen. Needs `Xvfb` and `ffmpeg`; run by CI, skipped where they are missing.
 #![cfg(target_os = "linux")]
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use takeo_capture::*;
 
 #[test]
@@ -57,7 +57,15 @@ fn records_pauses_and_returns_a_take() {
         rec.pause().unwrap();
         let paused = number();
         std::thread::sleep(Duration::from_millis(800));
-        assert!(number() > paused + 5, "people see themselves also in a pause");
+        // Longer on a computer that is busy with other things.
+        let from = Instant::now();
+        while number() <= paused + 5 {
+            assert!(
+                from.elapsed().as_secs() < 5,
+                "people see themselves also in a pause"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
         rec.resume().unwrap();
         rec.mark();
         std::thread::sleep(Duration::from_millis(500));
