@@ -11,6 +11,8 @@ const DARK: &str = "A câmera está sem imagem. Ela pode estar tampada.";
 const VOICELESS: &str = "Gravando sem a sua voz.";
 const IMAGELESS: &str = "Gravando sem a sua imagem.";
 const FINE: &str = "Tudo bem assim";
+/// Names get as long as this.
+const LONG: &str = "Matriz de microfones (Tecnologia Inteligente de Som para microfones digitais)";
 /// The smallest display that has to hold everything.
 const SMALL: Vec2 = vec2(1280.0, 720.0);
 
@@ -885,9 +887,15 @@ fn the_notice_is_near_the_controls_and_over_nothing_of_ours() {
     let h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
     let sh = shared(&h);
     let mut s = sh.state();
-    (s.phase, s.parts.camera) = (Phase::Recording, true);
-    // The largest there is: a list of microphones.
-    let size = vec2(484.0, 256.0);
+    let mics = (0..6).map(|n| device(&n.to_string(), LONG, n == 0));
+    (s.phase, s.mics) = (Phase::Recording, mics.collect());
+    (s.parts.camera, s.parts.mic, s.devices.mic) = (true, true, Some("0".into()));
+    s.status.missing = vec![Missing::Muted];
+    let size = |s: &State| notice::Notice::now(s).unwrap().size(&h.ctx);
+    s.reminders.choosing = true;
+    let list = size(&s);
+    s.reminders.choosing = false;
+    let sizes = [vec2(300.0, 40.0), size(&s), list];
     for (w, tall, k) in [
         (1280.0, 720.0, 1.0),
         (1470.0, 956.0, 1.0),
@@ -897,28 +905,39 @@ fn the_notice_is_near_the_controls_and_over_nothing_of_ours() {
         let screen = Rect::new(-w, 100.0, w, tall);
         (s.on_display, s.scale) = (screen, k);
         s.displays = vec![display(1, "", screen, k)];
-        let (bw, bh) = (bar::SIZE.x * k, bar::SIZE.y * k);
-        for size_of_face in [FaceSize::Small, FaceSize::Large] {
-            let side = size_of_face.points() * k;
-            for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.5, 0.5)] {
-                let at = |w: f32, tall: f32| {
-                    let x = screen.x + (screen.w - w) * x;
-                    Rect::new(x, screen.y + (screen.h - tall) * y, w, tall)
+        let at = |(x, y): (usize, usize), w: f32, tall: f32| {
+            let of = |n: usize, room: f32| room * n as f32 / 4.0;
+            Rect::new(
+                screen.x + of(x, screen.w - w),
+                screen.y + of(y, screen.h - tall),
+                w,
+                tall,
+            )
+        };
+        let places = || (0..25).map(|n| (n % 5, n / 5));
+        for (bar, face) in places().flat_map(|a| places().map(move |b| (a, b))) {
+            for side in [FaceSize::Small, FaceSize::Large].map(|f| f.points() * k) {
+                s.bar.at = at(bar, bar::SIZE.x * k, bar::SIZE.y * k);
+                s.face.at = s.beside_bar(at(face, side, side));
+                let map = place::Map {
+                    origin: takeo_core::geom::Vec2::new(screen.x, screen.y),
+                    k,
                 };
-                s.bar.at = at(bw, bh);
-                s.face.at = at(side, side);
-                s.face.at = s.beside_bar(s.face.at);
-                for size in [size, vec2(300.0, 90.0)] {
-                    let r = notice::position(&s, size, k, None);
+                let tools = overlay::tools_at(Some(map.local_rect(s.bar.at)), map.local_rect(screen));
+                for (size, tools) in sizes
+                    .iter()
+                    .flat_map(|z| [None, Some(map.global_rect(tools))].map(|t| (*z, t)))
+                {
+                    let r = notice::position(&s, size, k, tools);
                     assert!((r.w, r.h) == (size.x * k, size.y * k));
-                    let inside = r.x >= screen.x && r.y >= screen.y;
+                    let inside = r.x >= screen.x && r.y >= screen.y + notice::MENU * k;
                     assert!(inside && r.right() <= screen.right() && r.bottom() <= screen.bottom());
-                    let over = [s.bar.at, s.face.at].iter().any(|o| place::overlaps(r, *o));
-                    assert!(
-                        !over,
-                        "{r:?} with {:?} and {:?} on {screen:?}",
-                        s.bar.at, s.face.at
-                    );
+                    let ours = [Some(s.bar.at), tools, Some(s.face.at)];
+                    let over = ours.map(|o| o.is_some_and(|o| place::overlaps(r, o)));
+                    // With the tools there is no room for the whole list everywhere.
+                    let full = tools.is_some() && size == list && tall / k <= 720.0;
+                    let fine = over == [false; 3] || (full && over == [false, false, true]);
+                    assert!(fine, "{r:?} over {ours:?} on {screen:?}: {over:?}");
                 }
             }
         }
@@ -1135,11 +1154,9 @@ fn every_notice_and_every_sign() {
     for (l, lang) in LANGS {
         let _turn = speak(lang);
         for ppp in [1.0, 2.0] {
-            // Names as long as they get.
-            let long = "Matriz de microfones (Tecnologia Inteligente de Som para microfones digitais)";
             let fake = Fake {
                 mics: Mutex::new(vec![
-                    device("array", long, true),
+                    device("array", LONG, true),
                     device(
                         "headset",
                         "Headset sem fio da sala dos professores (USB 3.0)",

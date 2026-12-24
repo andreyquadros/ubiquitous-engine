@@ -270,7 +270,15 @@ fn tools(ui: &mut Ui, sh: &Shared, full: Rect, map: place::Map) {
             State::keep_face,
         );
     }
-    // Above the controls when they are here; otherwise at the bottom.
+    let tools = tools_at(bar, full);
+    palette(ui, sh, tools);
+    if bar.is_some() {
+        guest(ui, sh, map, "bar", bar::contents, |s| &mut s.bar, State::keep_bar);
+        notice::inside(ui, sh, map, tools);
+    }
+}
+/// Above the controls when they are here; otherwise at the bottom.
+pub fn tools_at(bar: Option<Rect>, full: Rect) -> Rect {
     let at = match bar {
         Some(bar) => {
             let y = bar.top() - PALETTE.y - 10.0;
@@ -284,12 +292,7 @@ fn tools(ui: &mut Ui, sh: &Shared, full: Rect, map: place::Map) {
     };
     let edge = ((full.width() - PALETTE.x) / 2.0).clamp(0.0, 16.0);
     let x = at.x.min(full.right() - PALETTE.x - edge).max(full.left() + edge);
-    let tools = Rect::from_min_size(pos2(x, at.y), PALETTE);
-    palette(ui, sh, tools);
-    if bar.is_some() {
-        guest(ui, sh, map, "bar", bar::contents, |s| &mut s.bar, State::keep_bar);
-        notice::inside(ui, sh, map, tools);
-    }
+    Rect::from_min_size(pos2(x, at.y), PALETTE)
 }
 /// One of the small windows, which is a drawing here: moving it moves where the real one comes back.
 fn guest(

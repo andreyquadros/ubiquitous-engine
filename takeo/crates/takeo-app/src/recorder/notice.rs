@@ -167,6 +167,8 @@ impl Notice {
         size + vec2(WORDS + EDGE.x, 2.0 * EDGE.y)
     }
 }
+/// The menu bar of macOS, with a notch, stays in front of our windows.
+pub const MENU: f32 = if cfg!(target_os = "macos") { 38.0 } else { 0.0 };
 const WIDEST: f32 = 484.0;
 /// Where the words begin, after the sign.
 const WORDS: f32 = 44.0;
@@ -186,13 +188,20 @@ pub fn position(s: &State, size: Vec2, k: f32, tools: Option<geom::Rect>) -> geo
     // The overlay has only the display that is being recorded.
     let near = place::display_at(&s.displays, bar).filter(|_| tools.is_none());
     let screen = near.map_or(s.on_display, |d| d.bounds);
+    let screen = geom::Rect::new(screen.x, screen.y + MENU * k, screen.w, screen.h - MENU * k);
     let face = camera::shown(s).then_some(s.face.at);
     let ours: Vec<_> = [Some(bar), tools, face].into_iter().flatten().collect();
-    let at = |y| place::inside(screen, geom::Rect::new(bar.center().x - w / 2.0, y, w, h));
-    ours.iter()
-        .flat_map(|o| [at(o.y - h - gap), at(o.bottom() + gap)])
-        .find(|r| !ours.iter().any(|o| place::overlaps(*r, *o)))
-        .unwrap_or(at(bar.y - h - gap))
+    let beside = ours.iter().flat_map(|o| [o.x - w - gap, o.right() + gap]);
+    let column = |x: f32| {
+        let rows = ours.iter().flat_map(|o| [o.y - h - gap, o.bottom() + gap]);
+        rows.map(move |y| place::inside(screen, geom::Rect::new(x, y, w, h)))
+    };
+    std::iter::once(bar.center().x - w / 2.0)
+        .chain(beside)
+        .flat_map(column)
+        // What a small display has no room for goes over the image, and over the controls last.
+        .min_by_key(|r| ours.iter().map(|o| place::overlaps(*r, *o)).collect::<Vec<_>>())
+        .unwrap_or(bar)
 }
 
 /// There is something to say, and a window of its own to say it: while drawing, the overlay does.
