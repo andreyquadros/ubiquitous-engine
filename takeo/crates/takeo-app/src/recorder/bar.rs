@@ -50,6 +50,10 @@ pub const SIZE: Vec2 = vec2(526.0, 118.0);
 /// Under what is born at the bottom of a display: the dock and the taskbar stay in front of our windows.
 pub const BELOW: f32 = if cfg!(target_os = "macos") { 88.0 } else { 64.0 };
 
+/// What moves a window, or is drawn upon. Without the focus that `click_and_drag` adds: Tab would stop where there is
+/// nothing to see, nor to do.
+pub const SURFACE: Sense = Sense::CLICK.union(Sense::DRAG);
+
 /// The left corner at the bottom: in sight, and out of the middle, where the lesson is. The other corner is for the
 /// camera.
 pub fn home(b: geom::Rect, k: f32) -> geom::Rect {
@@ -153,7 +157,7 @@ impl State {
 pub fn contents(ui: &mut Ui, sh: &Shared) -> Response {
     let full = ui.max_rect();
     // Registered first, so that everything else is on top of it.
-    let bg = ui.interact(full, ui.unique_id().with("move"), Sense::click_and_drag());
+    let bg = ui.interact(full, ui.unique_id().with("move"), SURFACE);
     if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(full) {
         sh.job(super::Job::Press);
     }

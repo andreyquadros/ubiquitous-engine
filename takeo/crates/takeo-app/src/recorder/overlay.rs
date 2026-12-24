@@ -3,7 +3,7 @@
 //! Without a tool the clicks go through to the programs below. With one, the whole display belongs to the drawing,
 //! including the places where the controls and the image of the person are, so they are drawn here too.
 
-use super::bar::{self, protect, tile, window};
+use super::bar::{self, protect, tile, window, SURFACE};
 use super::ink::{self, color32, COLORS, WIDTHS};
 use super::{camera, chooser_id, overlay_id, place, Phase, Shared, State};
 use crate::icons::regular as ic;
@@ -132,7 +132,7 @@ pub fn contents(ui: &mut Ui, sh: &Shared) {
         return;
     }
     if drawing {
-        let r = ui.interact(full, ui.unique_id().with("canvas"), Sense::click_and_drag());
+        let r = ui.interact(full, ui.unique_id().with("canvas"), SURFACE);
         let r = r.on_hover_cursor(CursorIcon::Crosshair);
         let held = r.is_pointer_button_down_on();
         let (h, shift) = (hand(ui), ui.input(|i| i.modifiers.shift));
@@ -313,7 +313,7 @@ fn guest(
 fn palette(ui: &mut Ui, sh: &Shared, rect: Rect) {
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("palette"));
     // Nothing is drawn under the tools.
-    let bg = ui.interact(rect, ui.unique_id().with("bg"), Sense::click_and_drag());
+    let bg = ui.interact(rect, ui.unique_id().with("bg"), SURFACE);
     bg.on_hover_cursor(CursorIcon::Default);
     if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(rect) {
         sh.job(super::Job::Press);
@@ -459,7 +459,7 @@ pub fn chooser(ui: &mut Ui, sh: &Shared, d: &DisplayInfo) {
         sh.set_phase(Phase::Setup);
     }
     let mut now = sh.state().prefs.region.filter(|r| r.0 == d.id).map(|r| real(r.1));
-    let bg = ui.interact(full, ui.unique_id().with("area"), Sense::click_and_drag());
+    let bg = ui.interact(full, ui.unique_id().with("area"), SURFACE);
     let bg = bg.on_hover_cursor(CursorIcon::Crosshair);
     bg.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, t(K::AreaName)));
     let dragging = bg.dragged();
@@ -541,7 +541,7 @@ pub fn chooser(ui: &mut Ui, sh: &Shared, d: &DisplayInfo) {
 /// Corners, sides and the middle, to correct an area without starting over.
 fn handles(ui: &Ui, full: Rect, r: &mut Rect) {
     let id = ui.unique_id();
-    let inside = ui.interact(r.shrink(10.0), id.with("move"), Sense::drag());
+    let inside = ui.interact(r.shrink(10.0), id.with("move"), Sense::DRAG);
     let inside = inside.on_hover_cursor(CursorIcon::Move);
     if inside.dragged() {
         let d = inside.drag_delta();
@@ -566,7 +566,7 @@ fn handles(ui: &Ui, full: Rect, r: &mut Rect) {
         let g = ui.interact(
             Rect::from_center_size(at, vec2(20.0, 20.0)),
             id.with(("corner", i)),
-            Sense::drag(),
+            Sense::DRAG,
         );
         let g = g.on_hover_cursor(match (h, v) {
             (0, _) => CursorIcon::ResizeVertical,

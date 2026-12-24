@@ -5,7 +5,7 @@ use super::*;
 use crate::fake::{device, display, look, speak, until, Fake, Said};
 use crate::i18n::Lang;
 use egui::{vec2, Key, Modifiers, Pos2, Role, Vec2};
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::{By, NodeT, Queryable};
 use egui_kittest::Harness;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
@@ -135,6 +135,24 @@ fn whole(h: &Harness<Desk>, name: &str, hidden: &[egui::Rect]) {
             assert!(seen, "{name}: {:?} {:?} is at {r:?}", n.label(), n.value());
         }
     }
+}
+/// Where Tab stops, by what is read aloud there, until it comes round.
+fn stops(h: &mut Harness<Desk>) -> Vec<String> {
+    let (mut ids, mut names) = (vec![], vec![]);
+    for _ in 0..60 {
+        h.key_press(Key::Tab);
+        h.run_steps(2);
+        let Some(id) = h.ctx.memory(|m| m.focused()) else {
+            continue;
+        };
+        if ids.contains(&id) {
+            break;
+        }
+        ids.push(id);
+        let here = h.query(By::new().predicate(|n| n.is_focused()));
+        names.push(here.and_then(|n| n.accesskit_node().label()).unwrap_or_default());
+    }
+    names
 }
 /// What is in the folder of the projects.
 fn projects(h: &Harness<Desk>) -> Vec<PathBuf> {
@@ -432,6 +450,70 @@ fn choosing_an_area() {
         assert_eq!(sh.state().phase, Phase::Setup);
         assert!(source(&sh.state()).is_ok_and(|s| matches!(s, Source::Region { display: 1, .. })));
     }
+}
+
+/// The parts that move a window, or that are drawn upon, are for the pointer.
+#[test]
+fn the_keyboard_goes_from_control_to_control() {
+    let _turn = speak(Lang::PtBr);
+    let named = |h: &mut Harness<Desk>, what: &str| {
+        let all = stops(h);
+        assert!(
+            !all.is_empty() && all.iter().all(|n| !n.is_empty()),
+            "{what}: {all:?}"
+        );
+        all
+    };
+    {
+        let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+        let sh = shared(&h);
+        until(&mut h, "alive", |_| sh.state().look == Look::Live);
+        // As it is read, and the button that begins at the end.
+        assert_eq!(
+            named(&mut h, "card"),
+            [
+                "Fechar o gravador",
+                "Tela",
+                "Janela",
+                "Área",
+                "Trocar de tela",
+                "Gravar com a câmera",
+                "Câmera: Câmera FaceTime HD",
+                "Gravar o microfone",
+                "Microfone: Yeti Stereo Microphone",
+                "Testar",
+                "Gravar o som do computador",
+                "Tocar um som",
+                "Contagem: Sem",
+                "Contagem: 3 s",
+                "Contagem: 5 s",
+                "Opções e atalhos",
+                "Gravar",
+            ]
+        );
+        for page in [Page::Displays, Page::Windows, Page::Options] {
+            sh.open(Some(page));
+            h.run_steps(3);
+            named(&mut h, &format!("{page:?}"));
+        }
+        sh.open(None);
+        start(&mut h);
+        named(&mut h, "controls and image");
+        sh.ask(Ask::Restart);
+        named(&mut h, "question");
+    }
+    {
+        let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, |ui, sh| {
+            overlay::contents(ui, sh)
+        });
+        start(&mut h).toggle_pen();
+        named(&mut h, "pen");
+    }
+    let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, |ui, sh| {
+        overlay::chooser(ui, sh, &display(1, "", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0))
+    });
+    shared(&h).state().prefs.region = Some((1, Rect::new(0.2, 0.2, 0.4, 0.4)));
+    assert_eq!(named(&mut h, "area"), ["Usar esta área", "Cancelar"]);
 }
 
 #[test]

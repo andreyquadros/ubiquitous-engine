@@ -5,7 +5,7 @@
 //! [`CameraView`](takeo_capture::CameraView), from here before the recording and from the recording during it, and go to
 //! one texture.
 
-use super::bar::{self, protect, window};
+use super::bar::{self, protect, window, SURFACE};
 use super::{card_id, chosen, face_id, overlay_id, place, Phase, Shared, Spot, State};
 use crate::icons::regular as ic;
 use crate::theme::Tokens;
@@ -340,7 +340,7 @@ impl Shared {
 pub fn contents(ui: &mut Ui, sh: &Shared) -> Response {
     let full = ui.max_rect();
     let (at, radius) = (full.center(), full.width().min(full.height()) / 2.0 - EDGE);
-    let bg = ui.interact(full, ui.unique_id().with("face"), Sense::click_and_drag());
+    let bg = ui.interact(full, ui.unique_id().with("face"), SURFACE);
     if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(full) {
         sh.job(super::Job::Press);
     }
