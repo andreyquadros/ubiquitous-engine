@@ -63,8 +63,9 @@ pub fn slider(
 // ------------------------------------------------------------------------------------------- shell
 
 use crate::theme::{mono, RADIUS};
+use egui::ecolor::HsvaGamma;
 use egui::{
-    pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Layout, Rect, Sense, Stroke,
+    pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Key, Layout, Rect, Sense, Stroke,
     StrokeKind,
 };
 
@@ -430,4 +431,111 @@ pub fn select<R>(
     out.response
         .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, &full));
     out.inner
+}
+
+crate::messages! {
+    Hue: "Cor", "Color";
+    Tone: "Força e luz", "Strength and light";
+}
+
+/// A sample that opens every other colour. The one of egui speaks English and in numbers.
+pub fn color_button(ui: &mut Ui, c: &mut Color32) -> Response {
+    let (r, mut resp) = ui.allocate_exact_size(ui.spacing().interact_size, Sense::click());
+    let line = Stroke::new(1.0, Color32::from_white_alpha(50));
+    ui.painter().rect(r.shrink(1.0), 6, *c, line, StrokeKind::Inside);
+    focus_ring(ui, &resp, r, 6);
+    if mixer(&resp, c) {
+        resp.mark_changed();
+    }
+    resp
+}
+/// Every colour, opened by a click on `from`: how strong and how light in the square, which one in the bar below.
+pub fn mixer(from: &Response, c: &mut Color32) -> bool {
+    let (before, key) = (*c, from.id.with("mixer"));
+    let room = egui::Frame::popup(&from.ctx.global_style()).inner_margin(12);
+    egui::Popup::menu(from)
+        .frame(room)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            // Grey has no hue and black has no strength: what they had is kept for when they change.
+            let kept = ui.data(|d| d.get_temp::<HsvaGamma>(key));
+            let was = kept
+                .filter(|h| Color32::from(*h) == *c)
+                .unwrap_or_else(|| (*c).into());
+            let mut new = was;
+            let all = HsvaGamma::from(Color32::RED);
+            surface(ui, t(K::Tone), 130.0, &mut new.s, Some(&mut new.v), |s, v| {
+                HsvaGamma {
+                    h: was.h,
+                    s,
+                    v,
+                    a: 1.0,
+                }
+            });
+            surface(ui, t(K::Hue), 16.0, &mut new.h, None, |h, _| HsvaGamma {
+                h,
+                ..all
+            });
+            if new != was {
+                *c = new.into();
+                ui.data_mut(|d| d.insert_temp(key, new));
+            }
+        });
+    *c != before
+}
+/// Where a point chooses one or two things from 0 to 1, by hand or with the arrows.
+fn surface(
+    ui: &mut Ui,
+    name: &str,
+    height: f32,
+    x: &mut f32,
+    y: Option<&mut f32>,
+    color: impl Fn(f32, f32) -> HsvaGamma,
+) {
+    let (r, resp) = ui.allocate_exact_size(vec2(220.0, height), Sense::click_and_drag());
+    let now = *x as f64;
+    resp.widget_info(|| WidgetInfo::slider(true, now, name));
+    let arrows = |less: Key, more: Key| {
+        let presses = |k| ui.input(|i| i.num_presses(k)) as f32;
+        if resp.has_focus() {
+            (presses(more) - presses(less)) * 0.02
+        } else {
+            0.0
+        }
+    };
+    let hand = resp.interact_pointer_pos();
+    let across = hand.map_or(*x, |p| (p.x - r.left()) / r.width());
+    *x = (across + arrows(Key::ArrowLeft, Key::ArrowRight)).clamp(0.0, 1.0);
+    let up = y.map_or(0.5, |y| {
+        let up = hand.map_or(*y, |p| (r.bottom() - p.y) / r.height());
+        *y = (up + arrows(Key::ArrowDown, Key::ArrowUp)).clamp(0.0, 1.0);
+        *y
+    });
+    if resp.has_focus() {
+        let keep = egui::EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            ..Default::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, keep));
+    }
+    let at = |u: f32, v: f32| pos2(r.left() + u * r.width(), r.bottom() - v * r.height());
+    const N: u32 = 24;
+    let mut m = egui::Mesh::default();
+    for i in 0..=N {
+        for j in 0..=N {
+            let (u, v) = (i as f32 / N as f32, j as f32 / N as f32);
+            m.colored_vertex(at(u, v), color(u, v).into());
+            if i < N && j < N {
+                let k = i * (N + 1) + j;
+                m.add_triangle(k, k + 1, k + N + 1);
+                m.add_triangle(k + 1, k + N + 1, k + N + 2);
+            }
+        }
+    }
+    let p = ui.painter();
+    p.add(m);
+    focus_ring(ui, &resp, r, 4);
+    p.circle(at(*x, up), 7.0, color(*x, up), Stroke::new(2.0, Color32::WHITE));
 }

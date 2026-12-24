@@ -10,8 +10,8 @@ use crate::settings::SpeechMode;
 use crate::theme::{display, semibold, Tokens};
 use crate::voice::{Model, Voice};
 use crate::widgets::{
-    button, focus_ring, hairline, keycaps, link, message, progress, row, segmented, select, switch,
-    text_field, Kind, Tone,
+    button, color_button, focus_ring, hairline, keycaps, link, message, progress, row, segmented, select,
+    switch, text_field, Kind, Tone,
 };
 use egui::{
     pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Margin, Panel, Rect, RichText, Role, ScrollArea,
@@ -878,7 +878,7 @@ pub fn contrast(a: Color, b: Color) -> f32 {
 }
 fn color(ui: &mut Ui, name: &str, c: &mut Color) {
     let mut v = crate::recorder::ink::color32(*c);
-    let r = ui.color_edit_button_srgba(&mut v);
+    let r = color_button(ui, &mut v);
     if r.changed() {
         *c = Color::hex(u32::from_be_bytes([0, v.r(), v.g(), v.b()]));
     }

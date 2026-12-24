@@ -1,6 +1,7 @@
 //! Widgets of the editor. All of them have a name for screen readers, show the focus and work with the keyboard.
 
 use crate::theme::{mono, semibold, Tokens};
+use crate::widgets::color_button;
 use egui::{
     pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers,
     Painter, Rect, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2,
@@ -457,7 +458,7 @@ pub fn color_row(ui: &mut Ui, label: &str, v: &mut Color, presets: &[Color]) -> 
         let mut c = col(*v);
         let r = ui.scope(|ui| {
             ui.spacing_mut().interact_size = vec2(24.0, 24.0);
-            ui.color_edit_button_srgba(&mut c)
+            color_button(ui, &mut c)
         });
         let name = label.to_owned();
         r.inner
