@@ -256,7 +256,10 @@ impl Stage {
             .filter(|o| map.resolve(&o.span).iter().any(|r| r.contains(d.playhead)))
             .cloned()
             .collect();
+        // Where the person takes the whole picture there is nothing to move, and a click is a click on the picture.
+        let whole = view.rect.size() * 0.95;
         let camera = places.camera.map(|r| view.rect(r));
+        let camera = camera.filter(|c| c.width() < whole.x || c.height() < whole.y);
         // A quick hand is already elsewhere when a drag is noticed: what counts is where it went down.
         let pointer = ui
             .input(|i| i.pointer.press_origin().or(i.pointer.hover_pos()))

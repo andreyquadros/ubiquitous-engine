@@ -946,3 +946,40 @@ fn what_is_put_on_the_screen_is_seen_where_the_camera_had_taken_it() {
     assert_eq!(r.p().overlays.len(), 2);
     assert_eq!(r.p().camera_spans, moments);
 }
+
+/// A moment of the camera may last for minutes: there the whole picture is the person, and not something to drag.
+#[test]
+fn a_camera_that_fills_the_picture_is_no_handle() {
+    let mut r = rig_with(
+        Lang::PtBr,
+        (1440.0, 900.0),
+        1.0,
+        talking(),
+        Fake::default(),
+        false,
+    );
+    r.at(20 * SEC);
+    r.d().tab = Tab::Look;
+    r.settle();
+    let before = r.p().clone();
+    let q = r.picture();
+    // A click that slips, and a hand that wanted something else.
+    for by in [vec2(7.0, 3.0), vec2(30.0, 10.0), vec2(200.0, 90.0)] {
+        r.drag(q.center(), q.center() + by);
+        assert_eq!(*r.p(), before, "{by:?}");
+    }
+    // With the panel open its corners would give another size to the small camera, which is not in sight.
+    r.d().tab = Tab::Camera;
+    r.settle();
+    let corner = at(q, 1.0, 1.0) - vec2(3.0, 3.0);
+    r.drag(corner, corner - vec2(90.0, 90.0));
+    assert_eq!(*r.p(), before);
+    // A click plays, as anywhere else in the picture.
+    r.d().tab = Tab::Look;
+    r.settle();
+    r.h.drag_at(q.center());
+    r.h.run_steps(2);
+    r.h.drop_at(q.center());
+    r.settle();
+    assert_eq!((r.d().playing, r.d().tab), (true, Tab::Look));
+}
