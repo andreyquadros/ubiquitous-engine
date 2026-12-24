@@ -803,6 +803,7 @@ fn recording(ui: &mut Ui, shell: &mut Shell) {
             &[(0, t(K::None)), (3, &n[0]), (5, &n[1])],
         );
     });
+    crate::recorder::remind_me(ui, &mut s.record.remind);
     row(ui, t(K::Resolution), t(K::ResolutionHelp), |ui| {
         segmented(
             ui,

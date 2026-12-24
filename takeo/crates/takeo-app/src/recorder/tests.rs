@@ -1,8 +1,10 @@
 //! The recorder without a system around it: each window drawn alone, and whole recordings on a computer that does
 //! not exist.
 
+mod reminders;
+
 use super::*;
-use crate::fake::{device, display, look, speak, until, Fake, Said};
+use crate::fake::{device, display, look, loud, speak, until, Fake, Said};
 use crate::i18n::Lang;
 use egui::{vec2, Key, Modifiers, Pos2, Role, Vec2};
 use egui_kittest::kittest::{By, NodeT, Queryable};
@@ -108,6 +110,14 @@ const FRONT: Paint = |ui, sh| {
     piece(at, bar::SIZE, bar::contents);
     if face {
         piece(at + vec2(0.0, 160.0), Vec2::splat(side), camera::contents);
+    }
+    let told = {
+        let s = sh.state();
+        notice::Notice::now(&s).filter(|_| notice::wanted(&s))
+    };
+    if let Some(n) = told {
+        let r = egui::Rect::from_min_size(at + vec2(320.0, 160.0), n.size(ui.ctx()));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| notice::contents(ui, sh));
     }
 };
 /// Something on the screen has these words.
@@ -265,8 +275,10 @@ fn the_controls_in_every_state() {
             sh.ask(Ask::Restart);
             shoot(&mut h, "restart");
             sh.state().asking = None;
-            sh.state().parts = Parts::default();
-            h.state().fake.status.lock().elapsed = 3_725_000_000;
+            {
+                let mut s = h.state().fake.status.lock();
+                (s.parts, s.elapsed) = (Parts::default(), 3_725_000_000);
+            }
             std::thread::sleep(Duration::from_millis(120));
             shoot(&mut h, "alone");
             sh.pause();
@@ -970,7 +982,7 @@ fn every_notice_is_protected_before_anything_of_it_is_seen() {
     // The system makes a new window for each one.
     for n in 1..=2 {
         sh.notice(Tone::Warn, format!("Aviso {n}"));
-        assert_eq!(screen.declare(|ctx| panel::show_notice(ctx, &sh)), ["notice"]);
+        assert_eq!(screen.declare(|ctx| notice::show(ctx, &sh)), ["notice"]);
         let draw = screen.out.viewport_output[&notice_id()]
             .viewport_ui_cb
             .clone()
@@ -980,7 +992,7 @@ fn every_notice_is_protected_before_anything_of_it_is_seen() {
         assert!(!drawn && asked.contains(&protected), "{n}");
         assert!(screen.pass(notice_id(), &draw).0, "{n}");
         sh.state().notice = None;
-        assert!(screen.declare(|ctx| panel::show_notice(ctx, &sh)).is_empty());
+        assert!(screen.declare(|ctx| notice::show(ctx, &sh)).is_empty());
     }
 }
 
@@ -1404,7 +1416,7 @@ fn a_silent_microphone_is_found_out() {
     for (fake, end, words) in [
         (
             Fake {
-                voice: 0.001,
+                voice: loud(0.001),
                 ..Default::default()
             },
             Trial::Silence,
@@ -1442,7 +1454,7 @@ fn a_silent_microphone_is_found_out() {
 fn the_sound_of_the_computer_is_tested_with_a_chime() {
     let _turn = speak(Lang::PtBr);
     let quiet = Fake {
-        system: 0.0,
+        system: loud(0.0),
         ..Default::default()
     };
     let dumb = Fake {
@@ -1478,7 +1490,9 @@ fn the_sound_of_the_computer_is_tested_with_a_chime() {
     click(&mut h, "Gravar o som do computador");
     until(&mut h, "stopped", |_| Arc::strong_count(&sh) == threads);
     assert_eq!(sh.state().chime, None);
-    // Before the computer is being heard, a chime would seem not to arrive.
+    // Before the computer is being heard, a chime would seem not to arrive. The reminders listen to it all the time.
+    sh.state().prefs.remind = false;
+    sh.load(Load::Sound);
     until(&mut h, "closed", |_| sh.system.lock().is_none());
     h.state().fake.slow.store(true, Relaxed);
     click(&mut h, "Gravar o som do computador");
@@ -1595,7 +1609,7 @@ fn the_image_of_the_person_is_hidden_resized_and_remembered() {
     sh.state().prefs.camera_on = false;
     start(&mut h);
     h.run_steps(2);
-    assert!(!sees(&h, "Minha imagem na câmera") && sees(&h, "Câmera: não está nesta gravação"));
+    assert!(!sees(&h, "Minha imagem na câmera") && sees(&h, "Ligar a câmera"));
 }
 
 #[test]

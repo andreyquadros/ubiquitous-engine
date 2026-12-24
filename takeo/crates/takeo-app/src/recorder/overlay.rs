@@ -5,7 +5,7 @@
 
 use super::bar::{self, protect, tile, window, SURFACE};
 use super::ink::{self, color32, COLORS, WIDTHS};
-use super::{camera, chooser_id, overlay_id, place, Phase, Shared, State};
+use super::{camera, chooser_id, notice, overlay_id, place, signs, Phase, Shared, State};
 use crate::icons::regular as ic;
 use crate::theme::{display, mono, Tokens};
 use crate::widgets::{focus_ring, sized_button, Kind};
@@ -128,7 +128,7 @@ pub fn contents(ui: &mut Ui, sh: &Shared) {
     let map = place::Map::of(ui.ctx(), on);
     let canvas = map.local_rect(area);
     if let Phase::Countdown { until } = phase {
-        countdown(ui, canvas, until);
+        countdown(ui, sh, canvas, until);
         return;
     }
     if drawing {
@@ -168,7 +168,7 @@ fn outline(ui: &Ui, canvas: Rect, strong: bool) {
         .rect_stroke(canvas.expand(2.0), 3, Stroke::new(2.0, c), StrokeKind::Outside);
 }
 
-fn countdown(ui: &mut Ui, canvas: Rect, until: Instant) {
+fn countdown(ui: &mut Ui, sh: &Shared, canvas: Rect, until: Instant) {
     let left = until.saturating_duration_since(Instant::now()).as_secs_f32();
     let n = left.ceil().max(1.0);
     let c = canvas.center();
@@ -185,19 +185,22 @@ fn countdown(ui: &mut Ui, canvas: Rect, until: Instant) {
     p.circle_stroke(c, 90.0, Stroke::new(4.0, Tokens::BG3));
     p.add(egui::Shape::line(arc, Stroke::new(4.0, Tokens::ACCENT)));
     p.text(
-        c - vec2(0.0, 6.0),
+        c - vec2(0.0, 18.0),
         Align2::CENTER_CENTER,
         format!("{n}"),
         display(84.0),
         Tokens::TEXT,
     );
     p.text(
-        c + vec2(0.0, 56.0),
+        c + vec2(0.0, 70.0),
         Align2::CENTER_CENTER,
         t(K::Escape),
         FontId::proportional(12.0),
         Tokens::TEXT2,
     );
+    // There is still time to notice what was left out.
+    let at = Rect::from_center_size(c + vec2(0.0, 44.0), vec2(108.0, 24.0));
+    signs::glance(ui, sh, at);
     ui.ctx().request_repaint_after(Duration::from_millis(16));
 }
 
@@ -267,7 +270,15 @@ fn tools(ui: &mut Ui, sh: &Shared, full: Rect, map: place::Map) {
             State::keep_face,
         );
     }
-    // Above the controls when they are here; otherwise at the bottom.
+    let tools = tools_at(bar, full);
+    palette(ui, sh, tools);
+    if bar.is_some() {
+        guest(ui, sh, map, "bar", bar::contents, |s| &mut s.bar, State::keep_bar);
+        notice::inside(ui, sh, map, tools);
+    }
+}
+/// Above the controls when they are here; otherwise at the bottom.
+pub fn tools_at(bar: Option<Rect>, full: Rect) -> Rect {
     let at = match bar {
         Some(bar) => {
             let y = bar.top() - PALETTE.y - 10.0;
@@ -281,10 +292,7 @@ fn tools(ui: &mut Ui, sh: &Shared, full: Rect, map: place::Map) {
     };
     let edge = ((full.width() - PALETTE.x) / 2.0).clamp(0.0, 16.0);
     let x = at.x.min(full.right() - PALETTE.x - edge).max(full.left() + edge);
-    palette(ui, sh, Rect::from_min_size(pos2(x, at.y), PALETTE));
-    if bar.is_some() {
-        guest(ui, sh, map, "bar", bar::contents, |s| &mut s.bar, State::keep_bar);
-    }
+    Rect::from_min_size(pos2(x, at.y), PALETTE)
 }
 /// One of the small windows, which is a drawing here: moving it moves where the real one comes back.
 fn guest(

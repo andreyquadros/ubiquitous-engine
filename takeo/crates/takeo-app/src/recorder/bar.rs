@@ -1,11 +1,12 @@
 //! What floats on the screen while recording: the time, and in words how to stop, pause and start over, with the tools
 //! below. It never appears in the recording.
 
-use super::{bar_id, place, Ask, Parts, Phase, Shared, Spot, State};
+use super::signs::{self, Part};
+use super::{bar_id, notice, place, Ask, Phase, Shared, Spot, State};
 use crate::icons::{fill, regular as ic};
 use crate::recorder::hotkeys::Action;
 use crate::theme::{mono, semibold, Tokens};
-use crate::widgets::{elided, focus_ring, meter, sized_button, Kind, Tone};
+use crate::widgets::{focus_ring, sized_button, Kind, Tone};
 use egui::{
     pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role, Sense,
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, WidgetInfo, WindowLevel,
@@ -27,8 +28,11 @@ crate::messages! {
     Mouse: "Mouse", "Mouse";
     Board: "Quadro", "Board";
     Camera: "Câmera", "Camera";
+    Show: "Mostrar", "Show";
     ShowMe: "Câmera: mostrar minha imagem", "Camera: show my image";
+    Hide: "Esconder", "Hide";
     HideMe: "Câmera: esconder minha imagem", "Camera: hide my image";
+    TurnOn: "Ligar", "Turn on";
     NoCamera: "Câmera: não está nesta gravação", "Camera: not in this recording";
     Discard: "Descartar", "Discard";
     DiscardAsk: "Descartar esta gravação?", "Discard this recording?";
@@ -47,7 +51,7 @@ crate::messages! {
     Title: "{time} · {name}", "{time} · {name}";
 }
 
-pub const SIZE: Vec2 = vec2(526.0, 118.0);
+pub const SIZE: Vec2 = vec2(546.0, 118.0);
 /// Under what is born at the bottom of a display: the dock and the taskbar stay in front of our windows.
 pub const BELOW: f32 = if cfg!(target_os = "macos") { 88.0 } else { 64.0 };
 
@@ -131,10 +135,17 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
         }
         moves(&contents(ui, &sh));
         title(&ctx, &sh.state());
-        let mut s = sh.state();
-        if s.notice.is_some() && s.current_notice().is_none() {
-            s.notice = None;
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        let over = {
+            let mut s = sh.state();
+            let over = s.notice.is_some() && s.current_notice().is_none();
+            if over {
+                s.notice = None;
+            }
+            over
+        };
+        if over {
+            // Its window closes, or says what was waiting.
+            sh.wake();
         }
     });
     bar_id()
@@ -228,16 +239,24 @@ pub fn grip(ui: &Ui, at: egui::Pos2) {
 
 /// Icon over its name: nothing here depends on a tooltip, which would not fit in such a small window.
 pub fn tile(ui: &mut Ui, icon: &str, text: &str, on: bool, tint: Color32) -> Response {
-    named_tile(ui, icon, text, text, on, tint)
+    named_tile(ui, icon, text, text, on, tint, 54.0)
 }
 /// `name` is what screen readers say, when the word on the tile is not enough.
-fn named_tile(ui: &mut Ui, icon: &str, text: &str, name: &str, on: bool, tint: Color32) -> Response {
+fn named_tile(
+    ui: &mut Ui,
+    icon: &str,
+    text: &str,
+    name: &str,
+    on: bool,
+    tint: Color32,
+    width: f32,
+) -> Response {
     let label = ui.painter().layout_no_wrap(
         text.into(),
         FontId::proportional(11.0),
         if on { Tokens::TEXT } else { Tokens::TEXT2 },
     );
-    let w = (label.size().x + 14.0).max(54.0);
+    let w = (label.size().x + 14.0).max(width);
     let (r, resp) = ui.allocate_exact_size(vec2(w, 50.0), Sense::click());
     resp.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), on, name));
     let fill = match (on, resp.is_pointer_button_down_on() || resp.hovered()) {
@@ -291,12 +310,17 @@ pub fn clock(us: i64) -> String {
 }
 
 fn live(ui: &mut Ui, sh: &Shared, r: Rect) {
-    const STATUS: f32 = 130.0;
-    let (status, parts, asking) = {
+    const STATUS: f32 = 144.0;
+    let (status, asking) = {
         let s = sh.state();
-        (s.status.clone(), s.parts, s.asking)
+        (s.status.clone(), s.asking)
     };
-    time(ui, sh, r.with_max_x(r.left() + STATUS), &status, parts);
+    let line = |y: f32, h: f32| Rect::from_min_size(r.min + vec2(0.0, y), vec2(STATUS, h));
+    time(ui, sh, line(4.0, 34.0), &status);
+    // Nothing is heard in a pause.
+    let level = |v: f32| if status.paused { 0.0 } else { v };
+    signs::source(ui, sh, line(44.0, 24.0), Part::Mic, level(status.mic_level));
+    signs::source(ui, sh, line(72.0, 24.0), Part::System, level(status.system_level));
     ui.painter().vline(
         r.left() + STATUS + 8.0,
         r.shrink2(vec2(0.0, 6.0)).y_range(),
@@ -327,77 +351,40 @@ fn live(ui: &mut Ui, sh: &Shared, r: Rect) {
         }
     });
     let mut down = ui.new_child(UiBuilder::new().max_rect(r.with_min_y(r.bottom() - 50.0)));
-    down.horizontal_centered(|ui| tools(ui, sh, parts.camera));
+    down.horizontal_centered(|ui| tools(ui, sh));
 }
 
-/// The dot, the time and what is being heard.
-fn time(ui: &mut Ui, sh: &Shared, r: Rect, status: &RecordStatus, parts: Parts) {
+/// The dot and the time, with a sign of what went wrong.
+fn time(ui: &mut Ui, sh: &Shared, r: Rect, status: &RecordStatus) {
     let time = clock(status.elapsed);
     let said = format!(
         "{}: {time}",
         t(if status.paused { K::Paused } else { K::Elapsed })
     );
-    let line = Rect::from_min_size(r.min + vec2(0.0, 8.0), vec2(r.width(), 34.0));
-    let resp = ui.interact(line, ui.unique_id().with("time"), Sense::hover());
+    let resp = ui.interact(r, ui.unique_id().with("time"), Sense::hover());
     resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, &said));
     let p = ui.painter();
-    let dot = pos2(line.left() + 11.0, line.center().y);
+    let dot = pos2(r.left() + 11.0, r.center().y);
+    let write = |y: f32, text: &str, font: FontId, ink: Color32| {
+        p.text(dot + vec2(17.0, y), Align2::LEFT_CENTER, text, font, ink);
+    };
     if status.paused {
         for x in [-5.0, 1.5] {
             let bar = Rect::from_min_size(dot + vec2(x, -7.0), vec2(3.5, 14.0));
             p.rect_filled(bar, 1, Tokens::WARN);
         }
+        write(-8.0, &time, mono(19.0), Tokens::WARN);
+        write(10.0, t(K::Paused), semibold(12.5), Tokens::WARN);
     } else {
         let t = ui.input(|i| i.time);
         let k = (0.5 + 0.5 * (t * std::f64::consts::TAU / 1.6).sin()) as f32;
         p.circle_filled(dot, 7.0 + 4.0 * k, Tokens::REC.gamma_multiply(0.32));
         p.circle_filled(dot, 6.5, Tokens::REC);
+        let size = if time.len() > 5 { 21.5 } else { 27.0 };
+        write(0.0, &time, mono(size), Tokens::TEXT);
     }
-    p.text(
-        pos2(line.left() + 28.0, line.center().y),
-        Align2::LEFT_CENTER,
-        &time,
-        mono(if time.len() > 5 { 23.0 } else { 27.0 }),
-        if status.paused { Tokens::WARN } else { Tokens::TEXT },
-    );
-    let under = Rect::from_min_size(
-        pos2(r.left() + 3.0, r.bottom() - 32.0),
-        vec2(r.width() - 3.0, 16.0),
-    );
-    let warned = status.warnings.last();
-    if status.paused {
-        let r = under.with_min_x(r.left() + 28.0);
-        let font = semibold(13.0);
-        elided(p, r, Align2::LEFT_CENTER, t(K::Paused), font, Tokens::WARN);
-    } else {
-        for (i, (on, icon, off, level)) in [
-            (parts.mic, ic::MICROPHONE, ic::MICROPHONE_SLASH, status.mic_level),
-            (
-                parts.system,
-                ic::SPEAKER_HIGH,
-                ic::SPEAKER_SLASH,
-                status.system_level,
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let x = under.left() + i as f32 * 51.0;
-            p.text(
-                pos2(x + 7.0, under.center().y),
-                Align2::CENTER_CENTER,
-                if on { icon } else { off },
-                FontId::proportional(14.0),
-                if on { Tokens::TEXT2 } else { Tokens::TEXT3 },
-            );
-            if on {
-                let at = pos2(x + 17.0, under.top() + 2.0);
-                meter(p, Rect::from_min_size(at, vec2(27.0, 12.0)), level);
-            }
-        }
-    }
-    if let Some(w) = warned {
-        let at = pos2(under.right() - 9.0, under.center().y);
+    if let Some(w) = status.warnings.last() {
+        let at = pos2(r.right() - 11.0, r.center().y);
         if warning(ui, at, &crate::said::said(w)).clicked() {
             sh.notice(Tone::Warn, crate::said::said(w));
         }
@@ -423,18 +410,13 @@ fn warning(ui: &mut Ui, at: egui::Pos2, text: &str) -> Response {
 }
 
 /// What the person does on the screen while recording.
-fn tools(ui: &mut Ui, sh: &Shared, filming: bool) {
-    let (drawing, marks, board, hidden) = {
+fn tools(ui: &mut Ui, sh: &Shared) {
+    let (drawing, marks, board) = {
         let s = sh.state();
-        (
-            s.pen.drawing,
-            s.pen.visible(),
-            s.pen.board.is_some(),
-            s.face_hidden,
-        )
+        (s.pen.drawing, s.pen.visible(), s.pen.board.is_some())
     };
     let tint = Tokens::TEXT2;
-    ui.spacing_mut().item_spacing.x = 9.0;
+    ui.spacing_mut().item_spacing.x = 8.0;
     if tile(ui, ic::CROSSHAIR_SIMPLE, t(K::Zoom), false, tint).clicked() {
         sh.mark();
     }
@@ -447,18 +429,7 @@ fn tools(ui: &mut Ui, sh: &Shared, filming: bool) {
     if tile(ui, ic::CHALKBOARD_SIMPLE, t(K::Board), board, ink).clicked() {
         sh.toggle_board();
     }
-    let seen = filming && !hidden;
-    let (icon, name) = match (filming, seen) {
-        (false, _) => (ic::WEBCAM_SLASH, K::NoCamera),
-        (_, true) => (ic::EYE, K::HideMe),
-        _ => (ic::EYE_SLASH, K::ShowMe),
-    };
-    ui.add_enabled_ui(filming, |ui| {
-        let ink = if filming { tint } else { Tokens::TEXT3 };
-        if named_tile(ui, icon, t(K::Camera), t(name), false, ink).clicked() {
-            sh.show_face(!seen);
-        }
-    });
+    camera(ui, sh);
     if marks && !drawing {
         if tile(ui, ic::ERASER, super::overlay::clear_name(), false, tint).clicked() {
             sh.pen(|p, s| p.clear(s));
@@ -466,6 +437,49 @@ fn tools(ui: &mut Ui, sh: &Shared, filming: bool) {
     } else if tile(ui, ic::TRASH, t(K::Discard), false, tint).clicked() {
         sh.ask(Ask::Discard);
     }
+}
+
+/// Its sign is crossed while the camera is not in the video. Its word is what pressing it does.
+fn camera(ui: &mut Ui, sh: &Shared) {
+    // As wide in every state: the next button must not move under the hand.
+    const WIDTH: f32 = 66.0;
+    let (filming, hidden, coming, none, wrong) = {
+        let s = sh.state();
+        let coming = s.reminders.turning(Part::Camera);
+        let (none, wrong) = (s.cameras.is_empty(), s.lost(Part::Camera));
+        (s.parts.camera, s.face_hidden, coming, none, wrong)
+    };
+    let (word, name) = match (filming, hidden) {
+        _ if coming => (signs::starting(), signs::starting()),
+        (false, _) if none => (t(K::Camera), t(K::NoCamera)),
+        (false, _) => (t(K::TurnOn), Part::Camera.turn_on()),
+        (_, false) => (t(K::Hide), t(K::HideMe)),
+        _ => (t(K::Show), t(K::ShowMe)),
+    };
+    let ink = match wrong {
+        Some(_) => Tokens::WARN,
+        None if filming || !none => Tokens::TEXT2,
+        None => Tokens::TEXT3,
+    };
+    let icon = if coming { "" } else { Part::Camera.icon(filming) };
+    let name: &str = match wrong {
+        Some(m) => &format!("{name}. {}", notice::lost(m)),
+        None => name,
+    };
+    ui.add_enabled_ui(filming || !none, |ui| {
+        let tile = named_tile(ui, icon, word, name, false, ink, WIDTH);
+        if coming {
+            signs::turning(ui, tile.rect.center_top() + vec2(0.0, 18.0), 7.5);
+        }
+        if !tile.clicked() {
+            return;
+        }
+        if filming {
+            sh.show_face(hidden);
+        } else {
+            sh.turn_on(Part::Camera);
+        }
+    });
 }
 
 fn question(ui: &mut Ui, sh: &Shared, r: Rect, ask: Ask) {

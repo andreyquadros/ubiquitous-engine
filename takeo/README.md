@@ -21,6 +21,8 @@ ou para [Windows](https://github.com/andreyquadros/ubiquitous-engine/releases/do
   computador, com um teste que ouve a sua voz por alguns segundos e a toca de volta, sem guardar nada em arquivo.
 - **Fica à vista enquanto grava**: o tempo, os botões de parar, pausar e reiniciar e a sua imagem, em janelas pequenas
   que não aparecem no vídeo.
+- **Avisa o que está ficando de fora**: a sua voz, a sua imagem, o som do computador que toca, o microfone mudo, a câmera
+  tampada. Quando dá para resolver na hora, o aviso traz o botão. Ele também não aparece no vídeo.
 - **Marca a tela enquanto grava**: caneta, marca-texto, setas, formas e quadro branco. Os traços ficam como elementos do
   projeto: dá para apagar, mudar a cor ou mover depois.
 - **Edita sozinho**, sem internet e sem chave: cortes de pausas, hesitações e recomeços, zoom nos cliques, zoom que
@@ -41,10 +43,17 @@ ou para [Windows](https://github.com/andreyquadros/ubiquitous-engine/releases/do
 ## Privacidade
 
 - O que você digita nunca é gravado, só atalhos e teclas com nome (como Enter).
+- Quando o som do computador fica de fora, o Takeo só mede o volume dele, neste computador, para avisar que algo está
+  tocando. Nada desse som é gravado.
 - A chave da IA fica no cofre de senhas do sistema, nunca em arquivo.
 - Para pôr o rosto no centro da câmera, o Takeo procura no próprio computador onde ele está. Ninguém é reconhecido, e a
   posição do rosto não é enviada a lugar nenhum: fica só no projeto.
 - Vídeo e imagem não são enviados à IA, só texto. O áudio só sai do computador se você escolher a transcrição na nuvem.
+- *In English:* what you type is never recorded, only shortcuts and keys with a name (such as Enter). When the sound of
+  the computer is left out, Takeo only measures how loud it is, on this computer, to warn you that something is playing;
+  nothing of that sound is recorded. The key of the AI is kept in the password vault of the system, never in a file.
+  Video and pictures are not sent to the AI, only text; audio leaves the computer only if you choose to transcribe in the
+  cloud.
 
 ## Atualizações
 

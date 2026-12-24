@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use takeo_ai::{AiConfig, AiError, Provider};
 use takeo_capture::{
-    CameraView, CaptureError, DeviceInfo, DisplayInfo, Extra, InkEvent, Level, Permission, PermissionState,
-    RecordConfig, RecordStatus, Recording, Source, WindowInfo,
+    CameraView, CaptureError, DeviceInfo, DisplayInfo, Extra, InkEvent, Level, Missing, Parts, Permission,
+    PermissionState, RecordConfig, RecordStatus, Recording, Source, WindowInfo,
 };
 use takeo_core::geom::Rect;
 use takeo_core::model::{Clip, MediaRef, Project, Take};
@@ -39,13 +39,18 @@ pub struct Fake {
     pub said: Arc<Mutex<Vec<Said>>>,
     pub asks: bool,
     pub denied: Mutex<Vec<Permission>>,
+    /// Those that were asked for. The answer does not come while the other is true.
+    pub requested: Mutex<Vec<Permission>>,
+    pub answer_waits: AtomicBool,
     pub status: Arc<Mutex<RecordStatus>>,
     pub displays: Mutex<Vec<DisplayInfo>>,
     pub cameras: Mutex<Vec<DeviceInfo>>,
     pub mics: Mutex<Vec<DeviceInfo>>,
     /// How loud people and the computer are.
-    pub voice: f32,
-    pub system: f32,
+    pub voice: Arc<Mutex<f32>>,
+    pub system: Arc<Mutex<f32>>,
+    /// The camera is covered.
+    pub dark: AtomicBool,
     pub deaf: AtomicBool,
     /// While this is true, the lists of devices and the sound of the computer do not come.
     pub slow: AtomicBool,
@@ -61,6 +66,9 @@ pub struct Fake {
     pub camera_tries: AtomicU32,
     pub blind: bool,
     pub stop_fails: Arc<AtomicBool>,
+    /// What is turned on in the middle of a recording does not come while this is true, or fails.
+    pub add_waits: Arc<AtomicBool>,
+    pub add_fails: Arc<AtomicBool>,
     pub keys: Mutex<Vec<(Provider, String)>>,
     pub keychain_fails: bool,
     pub test: Mutex<Result<String, AiError>>,
@@ -105,6 +113,8 @@ impl Default for Fake {
             said: Default::default(),
             asks: false,
             denied: Default::default(),
+            requested: Default::default(),
+            answer_waits: Default::default(),
             status: Arc::new(Mutex::new(RecordStatus {
                 elapsed: 83_400_000,
                 mic_level: 0.4,
@@ -119,8 +129,9 @@ impl Default for Fake {
                 device("yeti", "Yeti Stereo Microphone", true),
                 device("mac", "Microfone do MacBook", false),
             ]),
-            voice: 0.35,
-            system: 0.5,
+            voice: loud(0.35),
+            system: loud(0.5),
+            dark: Default::default(),
             deaf: Default::default(),
             slow: Default::default(),
             played: Default::default(),
@@ -131,6 +142,8 @@ impl Default for Fake {
             camera_fails: AtomicBool::new(false),
             camera_tries: Default::default(),
             stop_fails: Default::default(),
+            add_waits: Default::default(),
+            add_fails: Default::default(),
             keys: Default::default(),
             keychain_fails: false,
             test: Mutex::new(Ok("claude-sonnet-5".into())),
@@ -148,6 +161,9 @@ impl Default for Fake {
             versions: Default::default(),
         }
     }
+}
+pub fn loud(level: f32) -> Arc<Mutex<f32>> {
+    Arc::new(Mutex::new(level))
 }
 pub fn display(id: u64, name: &str, bounds: Rect, scale: f32) -> DisplayInfo {
     DisplayInfo {
@@ -188,20 +204,20 @@ fn drawing(w: u32, h: u32, seed: u32) -> Picture {
     (w, h, px)
 }
 
-struct SystemLevel(f32);
+struct SystemLevel(Arc<Mutex<f32>>);
 impl Level for SystemLevel {
     fn level(&self) -> f32 {
-        self.0
+        *self.0.lock()
     }
 }
 struct Mic {
-    voice: f32,
+    voice: Arc<Mutex<f32>>,
     waits: Arc<AtomicBool>,
     keeps: AtomicBool,
 }
 impl Meter for Mic {
     fn level(&self) -> f32 {
-        self.voice
+        *self.voice.lock()
     }
     fn keep(&self) {
         self.keeps.store(true, Relaxed);
@@ -212,7 +228,7 @@ impl Meter for Mic {
         }
         self.keeps.swap(false, Relaxed).then(|| Sound {
             rate: 8_000,
-            samples: [self.voice, -self.voice].repeat(16_000),
+            samples: [self.level(), -self.level()].repeat(16_000),
         })
     }
 }
@@ -222,6 +238,40 @@ struct Rec {
     said: Arc<Mutex<Vec<Said>>>,
     status: Arc<Mutex<RecordStatus>>,
     fails: Arc<AtomicBool>,
+    /// Asked for, and not on yet.
+    coming: Mutex<Vec<Extra>>,
+    add_waits: Arc<AtomicBool>,
+    add_fails: Arc<AtomicBool>,
+}
+impl Rec {
+    /// Like the real one: what was asked for comes later, or a warning says why it does not.
+    fn arrive(&self) {
+        let mut s = self.status.lock();
+        for what in self.coming.lock().drain(..) {
+            let name = match what {
+                Extra::Camera(_) => "a câmera",
+                Extra::Mic(_) => "o microfone",
+                Extra::System => "o som do sistema",
+            };
+            if self.add_fails.load(Relaxed) {
+                let why = "o dispositivo não está conectado";
+                s.warnings.push(format!("{name} não ligou: {why}"));
+                continue;
+            }
+            match what {
+                Extra::Camera(_) => s.parts.camera = true,
+                Extra::Mic(_) => {
+                    s.parts.mic = true;
+                    s.missing
+                        .retain(|m| !matches!(m, Missing::Muted | Missing::NoVoice));
+                }
+                Extra::System => {
+                    s.parts.system = true;
+                    s.missing.retain(|m| *m != Missing::Playing);
+                }
+            }
+        }
+    }
 }
 impl Recording for Rec {
     fn pause(&mut self) -> Result<(), CaptureError> {
@@ -241,17 +291,19 @@ impl Recording for Rec {
         self.said.lock().push(Said::Ink(e));
     }
     fn add(&mut self, what: Extra) -> Result<(), CaptureError> {
-        let has = &mut self.status.lock().parts;
-        match what {
-            Extra::Camera(_) => has.camera = true,
-            Extra::Mic(_) => has.mic = true,
-            Extra::System => has.system = true,
-        }
+        self.coming.lock().push(what.clone());
         self.said.lock().push(Said::Added(what));
         Ok(())
     }
     fn status(&self) -> RecordStatus {
-        self.status.lock().clone()
+        if !self.add_waits.load(Relaxed) {
+            self.arrive();
+        }
+        let mut s = self.status.lock().clone();
+        if s.paused {
+            s.missing.clear();
+        }
+        s
     }
     fn stop(self: Box<Self>) -> Result<Take, CaptureError> {
         self.said.lock().push(Said::Stopped);
@@ -279,6 +331,15 @@ impl Fake {
             PermissionState::Granted => Ok(()),
             _ => Err(CaptureError::Permission(p)),
         }
+    }
+    fn film(&self, n: u32) -> Picture {
+        let (w, h, mut px) = person(n);
+        if self.dark.load(Relaxed) {
+            for c in px.chunks_mut(4) {
+                c[..3].fill(3);
+            }
+        }
+        (w, h, px)
     }
     fn takes_its_time(&self) {
         while self.slow.load(Relaxed) {
@@ -332,7 +393,7 @@ impl Platform for Fake {
         if self.camera_fails.load(Relaxed) {
             return Err(CaptureError::Device("câmera: em uso por outro programa".into()));
         }
-        let (w, h, px) = person(0);
+        let (w, h, px) = self.film(0);
         view.show(w, h, px);
         self.said.lock().push(Said::CameraOn(id.into()));
         struct Open(Arc<Mutex<Vec<Said>>>);
@@ -349,18 +410,27 @@ impl Platform for Fake {
         if self.deaf.load(Relaxed) {
             return Err(CaptureError::Backend("O som do computador não respondeu.".into()));
         }
-        Ok(Box::new(SystemLevel(self.system)))
+        Ok(Box::new(SystemLevel(self.system.clone())))
     }
     fn start(&self, c: RecordConfig) -> Result<Box<dyn Recording>, CaptureError> {
         self.sees()?;
         if self.start_fails.load(Relaxed) {
             return Err(CaptureError::Device("Yeti".into()));
         }
-        if let (Some(v), Some(_)) = (&c.view, &c.camera) {
-            let (w, h, px) = person(7);
+        // Also when the camera is off: it may be turned on.
+        if let Some(v) = &c.view {
+            let (w, h, px) = self.film(7);
             v.show(w, h, px);
         }
-        self.status.lock().paused = false;
+        {
+            let mut s = self.status.lock();
+            (s.paused, s.missing) = (false, vec![]);
+            s.parts = Parts {
+                camera: c.camera.is_some(),
+                mic: c.mic.is_some(),
+                system: c.system_audio,
+            };
+        }
         let source = format!("{:?}", c.source);
         self.said
             .lock()
@@ -371,6 +441,9 @@ impl Platform for Fake {
             said: self.said.clone(),
             status: self.status.clone(),
             fails: self.stop_fails.clone(),
+            coming: Default::default(),
+            add_waits: self.add_waits.clone(),
+            add_fails: self.add_fails.clone(),
         }))
     }
     fn asks_permission(&self) -> bool {
@@ -384,11 +457,14 @@ impl Platform for Fake {
         }
     }
     fn request_permission(&self, p: Permission) {
-        self.denied.lock().retain(|d| *d != p);
+        self.requested.lock().push(p);
+        if !self.answer_waits.load(Relaxed) {
+            self.denied.lock().retain(|d| *d != p);
+        }
     }
     fn listen(&self, _: &DeviceInfo) -> Option<Box<dyn Meter>> {
         Some(Box::new(Mic {
-            voice: self.voice,
+            voice: self.voice.clone(),
             waits: self.mic_waits.clone(),
             keeps: AtomicBool::new(false),
         }))
