@@ -345,7 +345,8 @@ impl World {
         let tmp = tempfile::tempdir().unwrap();
         let key = KeyPair::generate_unencrypted_keypair().unwrap();
         let app = tmp.path().join(match cfg!(windows) {
-            true => "Meus programas/Takeo",
+            // The installer drops the other kind of slash.
+            true => r"Meus programas\Takeo",
             false => "Meus aplicativos/Takeo.app",
         });
         let dir = tmp.path().join("Dados do José/updates");
