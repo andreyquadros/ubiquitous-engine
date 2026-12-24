@@ -28,7 +28,7 @@ struct Step {
     then: fn(&Recorder),
 }
 const SOON: Duration = Duration::from_millis(1200);
-const STEPS: [Step; 7] = [
+const STEPS: [Step; 8] = [
     Step {
         name: "1-card",
         ready: |a, ctx| a.recorder.as_ref().is_some_and(|r| r.on_screen(ctx)),
@@ -70,11 +70,20 @@ const STEPS: [Step; 7] = [
         still: SOON,
         then: |r| {
             r.shared.state().asking = None;
+            r.action(Action::Pen);
+        },
+    },
+    Step {
+        name: "6-pen",
+        ready: |a, _| a.recorder.as_ref().is_some_and(|r| r.shared.state().pen.drawing),
+        still: SOON,
+        then: |r| {
+            r.action(Action::Pen);
             r.action(Action::Board);
         },
     },
     Step {
-        name: "6-whiteboard",
+        name: "7-whiteboard",
         ready: |a, _| {
             a.recorder
                 .as_ref()
@@ -87,7 +96,7 @@ const STEPS: [Step; 7] = [
         },
     },
     Step {
-        name: "7-editor",
+        name: "8-editor",
         ready: |a, _| a.recorder.is_none() && a.editor.is_some(),
         still: SOON,
         then: |_| {},
@@ -123,7 +132,7 @@ impl Run {
         let before = takeo_capture::thumbnail(&Source::Display(main.id), 1024)?;
         if let Some(f) = &folder {
             std::fs::create_dir_all(f)?;
-            crate::recorder::let_others_see();
+            takeo_capture::let_others_see();
         }
         Ok(Self {
             app,
@@ -166,6 +175,13 @@ impl Run {
             .take()
             .map(|p| p.join().expect("a photograph"))
             .transpose()?;
+        if let ("2-countdown" | "6-pen", Some(p)) = (step.name, &photo) {
+            // On Linux it takes a compositor, which a bare display has not.
+            let (before, now) = (light(&self.before), light(p));
+            println!("rehearsal: {}, light {now:.0} of {before:.0}", step.name);
+            let seen = cfg!(target_os = "linux") || now > before * 0.5;
+            ensure!(seen, "{}: the screen is not seen behind it", step.name);
+        }
         if step.name == "3-recording" {
             self.look(photo.as_ref())?;
         }
@@ -235,12 +251,17 @@ impl eframe::App for Run {
             Ok(last)
         });
         match end {
-            Ok(false) => return,
-            Ok(true) => {}
-            Err(e) => eprintln!("rehearsal: {e:#}"),
+            Ok(false) => {}
+            Ok(true) => {
+                self.over = true;
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+            }
+            // In the middle of a recording the window would not close.
+            Err(e) => {
+                eprintln!("rehearsal: {e:#}");
+                std::process::exit(2);
+            }
         }
-        self.over = true;
-        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
     }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.app.ui(ui, frame);
@@ -284,18 +305,23 @@ fn photograph(to: &Path) -> anyhow::Result<Picture> {
     let all = all.to_rgba8();
     Ok((all.width(), all.height(), all.into_raw()))
 }
+/// How bright a picture is, 0..255 on average.
+fn light(p: &Picture) -> f32 {
+    let black = (p.0, p.1, vec![0; p.2.len()]);
+    difference(p, &black, Rect::UNIT)
+}
 /// How much a part of the display changed from one picture to the other, 0..255 on average.
 fn difference(a: &Picture, b: &Picture, part: Rect) -> f32 {
-    let light = |(w, h, px): &Picture, x: f32, y: f32| {
-        let at = |v: f32, n: u32| ((v * n as f32) as usize).min(n as usize - 1);
-        let i = (at(y, *h) * *w as usize + at(x, *w)) * 4;
+    let at = |(w, h, px): &Picture, x: f32, y: f32| {
+        let nth = |v: f32, n: u32| ((v * n as f32) as usize).min(n as usize - 1);
+        let i = (nth(y, *h) * *w as usize + nth(x, *w)) * 4;
         px[i] as f32 * 0.3 + px[i + 1] as f32 * 0.59 + px[i + 2] as f32 * 0.11
     };
     const N: usize = 48;
     let k = |i: usize| (i as f32 + 0.5) / N as f32;
     let all = (0..N * N).map(|i| {
         let (x, y) = (part.x + part.w * k(i % N), part.y + part.h * k(i / N));
-        (light(a, x, y) - light(b, x, y)).abs()
+        (at(a, x, y) - at(b, x, y)).abs()
     });
     all.sum::<f32>() / (N * N) as f32
 }

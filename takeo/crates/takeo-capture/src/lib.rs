@@ -6,6 +6,7 @@
 
 use parking_lot::Mutex;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::ink::{BoardStyle, InkTool};
@@ -254,6 +255,15 @@ pub fn start(cfg: RecordConfig) -> Result<Box<dyn Recording>> {
 /// Take time of the first picture of the camera, for a recording in `dir` that was interrupted.
 pub fn camera_offset(dir: &std::path::Path, prefix: &str) -> Option<Us> {
     common::camera_offset(dir, prefix)
+}
+/// The windows of this program stay out of every capture while it records. Not in a rehearsal that takes pictures of the
+/// display to see whether they are there.
+static SEEN: AtomicBool = AtomicBool::new(false);
+pub fn let_others_see() {
+    SEEN.store(true, Relaxed);
+}
+pub fn others_see() -> bool {
+    SEEN.load(Relaxed)
 }
 /// Small RGBA picture of a source, for the picker: `(width, height, pixels)`.
 pub fn thumbnail(source: &Source, max_side: u32) -> Result<(u32, u32, Vec<u8>)> {
