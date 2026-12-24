@@ -62,6 +62,10 @@ const ENGLISH: &[(&str, &str)] = &[
     // ---------------------------------------------------------------------------------- automatic edit
     ("Mais de 75% de um trecho seria removido por falta de fala: nenhum corte automático foi feito nele.", "More than 75% of a stretch would be removed for lack of speech: no automatic cut was made in it."),
     ("O som do microfone não permite distinguir voz de ruído: nenhuma pausa foi cortada.", "In the sound of the microphone, voice cannot be told from noise: no pause was cut."),
+    ("O microfone não captou nenhum som: ele podia estar mudo.", "The microphone picked up no sound: it may have been muted."),
+    ("O microfone não captou nenhum som em “{}”: ele podia estar mudo.", "The microphone picked up no sound in “{}”: it may have been muted."),
+    ("O microfone só captou ruído, nenhuma voz: talvez não fosse o microfone certo.", "The microphone only picked up noise, no voice: it may have been the wrong one."),
+    ("O microfone só captou ruído em “{}”, nenhuma voz: talvez não fosse o microfone certo.", "The microphone only picked up noise in “{}”, no voice: it may have been the wrong one."),
     ("O som de “{}” não pôde ser analisado: {}.", "The sound of “{}” could not be analysed: {}."),
     ("O som de “{}” não pôde ser lido: {}.", "The sound of “{}” could not be read: {}."),
     ("{} sugestões da IA não couberam na edição e ficaram de fora.", "{} suggestions of the AI did not fit the edit and were left out."),

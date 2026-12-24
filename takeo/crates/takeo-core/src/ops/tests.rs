@@ -1126,6 +1126,16 @@ fn a_healthy_project_is_left_alone() {
     let mut p = project();
     ok(&mut p, cut_words(&[1]));
     ok(&mut p, put_overlay(text_overlay("Olá")));
+    // Turned on in the middle of the recording, or when it was already over.
+    let late = |path: &str, offset: Us| {
+        Some(MediaRef {
+            offset,
+            ..MediaRef::new(path)
+        })
+    };
+    p.takes[0].camera = late("camera.mp4", 12 * SEC);
+    p.takes[0].mic = late("mic.wav", 7 * 60 * SEC);
+    p.takes[0].system = late("system.wav", 3 * 3600 * SEC);
     let old = p.clone();
     repair(&mut p);
     assert_eq!(p, old);

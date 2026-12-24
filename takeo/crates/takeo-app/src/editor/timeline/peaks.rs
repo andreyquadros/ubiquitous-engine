@@ -44,10 +44,10 @@ impl Peaks {
             levels,
         }
     }
-    /// Loudest value between two instants of the file, in seconds, 0..1.
-    pub fn max(&self, a: f64, b: f64) -> f32 {
-        if b <= 0.0 {
-            return 0.0;
+    /// Loudest value between two instants of the file, in seconds, 0..1. `None` before it begins and after it ends.
+    pub fn max(&self, a: f64, b: f64) -> Option<f32> {
+        if b <= 0.0 || a * self.rate >= self.levels[0].len() as f64 {
+            return None;
         }
         let want = ((b - a) * self.rate).max(1.0);
         let n = (want.log2().floor() as usize).min(self.levels.len() - 1);
@@ -55,7 +55,7 @@ impl Peaks {
         let l = &self.levels[n];
         let i = ((a.max(0.0) * r) as usize).min(l.len());
         let j = ((b * r).ceil() as usize).clamp(i, l.len());
-        l[i..j].iter().copied().max().unwrap_or(0) as f32 / 255.0
+        Some(l[i..j].iter().copied().max().unwrap_or(0) as f32 / 255.0)
     }
 }
 
@@ -127,18 +127,25 @@ mod tests {
         let mut v = vec![0.0; 60_000];
         v[30_000] = 1.0;
         let p = Peaks::new(100, &v);
-        assert_eq!(p.max(0.0, 600.0), 1.0, "whole file");
-        assert_eq!(p.max(299.0, 301.0), 1.0);
-        assert_eq!(p.max(300.0, 300.01), 1.0);
-        assert_eq!(p.max(10.0, 20.0), 0.0);
+        assert_eq!(p.max(0.0, 600.0), Some(1.0), "whole file");
+        assert_eq!(p.max(299.0, 301.0), Some(1.0));
+        assert_eq!(p.max(300.0, 300.01), Some(1.0));
+        assert_eq!(p.max(10.0, 20.0), Some(0.0));
     }
     #[test]
     fn impossible_samples_do_not_hide_the_rest() {
         let p = Peaks::new(10, &[f32::NAN, 0.5, f32::INFINITY, -1.0]);
-        assert_eq!(p.max(0.1, 0.2), 1.0);
-        assert_eq!(p.max(0.0, 0.1), 0.0);
-        assert_eq!(p.max(100.0, 200.0), 0.0);
-        assert_eq!(p.max(-5.0, -1.0), 0.0);
-        assert_eq!(Peaks::new(10, &[]).max(0.0, 1.0), 0.0);
+        assert_eq!(p.max(0.1, 0.2), Some(1.0));
+        assert_eq!(p.max(0.0, 0.1), Some(0.0));
+    }
+    #[test]
+    fn silence_is_not_the_same_as_nothing() {
+        let p = Peaks::new(10, &[0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(p.max(0.0, 0.1), Some(0.0));
+        assert_eq!(p.max(-5.0, 0.1), Some(0.0));
+        assert_eq!(p.max(0.3, 200.0), Some(1.0));
+        assert_eq!(p.max(-5.0, -1.0), None);
+        assert_eq!(p.max(100.0, 200.0), None);
+        assert_eq!(Peaks::new(10, &[]).max(0.0, 1.0), None);
     }
 }

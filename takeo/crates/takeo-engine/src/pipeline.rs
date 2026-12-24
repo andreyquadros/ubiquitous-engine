@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn words_move_from_the_microphone_to_the_take() {
-        let t = Transcript {
+        let heard = Transcript {
             lang: "pt".into(),
             words: vec![
                 Word::new("antes", 0, 100 * MS),
@@ -292,13 +292,27 @@ mod tests {
                 Word::new("fim", 9 * SEC, 11 * SEC),
             ],
         };
-        let t = on_take(t, -200 * MS, 10 * SEC);
-        let got: Vec<_> = t
-            .words
-            .iter()
-            .map(|w| (w.text.as_str(), w.start, w.end))
-            .collect();
-        assert_eq!(got, [("oi", 100 * MS, 500 * MS), ("fim", 8800 * MS, 10 * SEC)]);
+        let on = |offset: Us, duration: Us| -> Vec<(String, Us, Us)> {
+            let t = on_take(heard.clone(), offset, duration);
+            t.words.into_iter().map(|w| (w.text, w.start, w.end)).collect()
+        };
+        assert_eq!(
+            on(-200 * MS, 10 * SEC),
+            [
+                ("oi".into(), 100 * MS, 500 * MS),
+                ("fim".into(), 8800 * MS, 10 * SEC)
+            ]
+        );
+        // Turned on after five minutes, and stopped with the recording in the middle of the last word.
+        let late = 300 * SEC;
+        assert_eq!(
+            on(late, late + 10 * SEC),
+            [
+                ("antes".into(), late, late + 100 * MS),
+                ("oi".into(), late + 300 * MS, late + 700 * MS),
+                ("fim".into(), late + 9 * SEC, late + 10 * SEC)
+            ]
+        );
     }
     #[test]
     fn the_voice_is_not_what_the_computer_plays() {

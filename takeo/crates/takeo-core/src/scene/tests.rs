@@ -461,6 +461,199 @@ fn files_are_asked_for_in_their_own_time() {
     assert_eq!(ctx.frame(-5, 1280, 720, true), ctx.frame(0, 1280, 720, true));
 }
 
+const CAMERA_LAYOUTS: [CameraLayout; 3] = [
+    CameraLayout::Corner {
+        corner: Corner::BottomRight,
+    },
+    CameraLayout::Split { camera_first: false },
+    CameraLayout::Full,
+];
+
+/// `plain`, with a camera that was only turned on ten seconds after the beginning.
+fn late(f: impl FnOnce(&mut Project)) -> SceneContext {
+    plain(|p| {
+        p.takes[0].camera.as_mut().unwrap().offset = 10 * SEC;
+        f(p)
+    })
+}
+fn shows(from: Us, to: Us, layout: CameraLayout) -> CameraSpan {
+    CameraSpan {
+        id: "x".into(),
+        span: Span::take(RECORDED, from, to),
+        layout,
+        origin: Origin::Manual,
+    }
+}
+/// How much of the camera is seen, and where the recording is, along a stretch of the video.
+fn camera_and_screen(ctx: &SceneContext, from: Us, to: Us) -> Vec<(f32, Rect)> {
+    let frames = (from..to).step_by((SEC / 240) as usize);
+    frames
+        .map(|t| {
+            let f = ctx.frame(t, 1920, 1080, false);
+            let camera = video(&f, CAMERA).map_or(0.0, |v| v.opacity);
+            // A full screen camera covers the recording, which is then not drawn.
+            (camera, video(&f, SCREEN).map_or(Rect::UNIT, |v| v.rect))
+        })
+        .collect()
+}
+fn is_smooth(v: &[(f32, Rect)]) -> bool {
+    let near = |a: Rect, b: Rect| (a.x - b.x).abs() + (a.y - b.y).abs() + (a.w - b.w).abs() < 60.0;
+    v.windows(2)
+        .all(|w| (w[0].0 - w[1].0).abs() < 0.1 && (near(w[0].1, w[1].1) || w[0].1.w.min(w[1].1.w) == 1.0))
+}
+
+#[test]
+fn before_its_camera_began_a_recording_is_drawn_as_one_without() {
+    const SPLIT: CameraLayout = CAMERA_LAYOUTS[1];
+    type Edit = fn(&mut Project);
+    let edits: [(&str, Edit); 7] = [
+        ("in the corner", |_| {}),
+        ("side by side", |p| p.camera.layout = SPLIT),
+        ("only the camera", |p| p.camera.layout = CameraLayout::Full),
+        ("a moment of the camera", |p| {
+            p.camera_spans = vec![
+                shows(2 * SEC, 6 * SEC, CameraLayout::Full),
+                shows(7 * SEC, 9 * SEC, SPLIT),
+            ]
+        }),
+        ("slides", |p| {
+            p.full_spans = vec![FullSpan {
+                id: "f".into(),
+                span: Span::take(RECORDED, 3 * SEC, 8 * SEC),
+                camera: true,
+                origin: Origin::Manual,
+            }]
+        }),
+        ("a zoom", |p| {
+            p.zooms = vec![Zoom {
+                span: Span::take(RECORDED, 3 * SEC, 8 * SEC),
+                ..Zoom::default()
+            }]
+        }),
+        ("cut and hurried", |p| {
+            p.clips[0].cuts = vec![Cut::new(2 * SEC, 5 * SEC, CutReason::Manual)];
+            p.clips[0].speeds = vec![SpeedSpan {
+                range: TimeRange::new(6 * SEC, 9 * SEC),
+                speed: 1.5,
+                origin: Origin::Manual,
+            }];
+        }),
+    ];
+    for (aspect, w, h) in SIZES {
+        for (name, edit) in edits {
+            let of = |camera: bool| {
+                late(|p| {
+                    p.canvas.aspect = aspect;
+                    edit(p);
+                    if !camera {
+                        p.takes[0].camera = None;
+                    }
+                })
+            };
+            let (with, without) = (of(true), of(false));
+            let begins = with.map.source_to_timeline(RECORDED, 10 * SEC)[0];
+            for t in (0..begins).step_by(150 * MS as usize) {
+                // A caption that is still there when the camera comes in is already out of its way.
+                let captions = with
+                    .cues
+                    .iter()
+                    .all(|c| c.start > t || c.end <= t || c.end < begins);
+                assert!(
+                    with.frame(t, w, h, captions) == without.frame(t, w, h, captions),
+                    "{name}, {aspect:?}, at {t}"
+                );
+            }
+            let after = with.frame(begins + 2 * SEC, w, h, true);
+            let seen = video(&after, CAMERA).unwrap();
+            assert_eq!(
+                (seen.opacity, seen.source.t),
+                (1.0, 2 * SEC),
+                "{name}, {aspect:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_camera_turned_on_late_comes_in_as_the_layouts_change() {
+    for layout in CAMERA_LAYOUTS {
+        let ctx = late(|p| p.camera.layout = layout);
+        let v = camera_and_screen(&ctx, 9 * SEC, 12 * SEC);
+        assert!(v[..240].iter().all(|f| f.0 == 0.0), "{layout:?}");
+        assert!(is_smooth(&v), "{layout:?}: {v:?}");
+        let half = v.partition_point(|f| f.0 < 0.5);
+        assert!((240 + 12..240 + 120).contains(&half), "{layout:?}: {half}");
+        assert_eq!(v.last().unwrap().0, 1.0);
+        // In time with the recording from the start.
+        let first = video(&ctx.frame(10 * SEC + 200 * MS, 1920, 1080, false), CAMERA).unwrap();
+        assert_eq!(first.source.t, 200 * MS);
+    }
+    // The same when the moment at which it began was cut out, or falls where the clip was split.
+    let cut: fn(&mut Project) = |p| p.clips[0].cuts = vec![Cut::new(8 * SEC, 13 * SEC, CutReason::Manual)];
+    let split: fn(&mut Project) = |p| {
+        p.clips = vec![
+            Clip::take(RECORDED, 2 * SEC, 10 * SEC),
+            Clip::take(RECORDED, 10 * SEC, 40 * SEC),
+        ]
+    };
+    let apart: fn(&mut Project) = |p| {
+        p.clips = vec![
+            Clip::take(RECORDED, SEC, 9 * SEC),
+            Clip::take(RECORDED, 13 * SEC, 40 * SEC),
+        ]
+    };
+    for (edit, behind) in [(cut, 3 * SEC), (split, 0), (apart, 3 * SEC)] {
+        let ctx = late(edit);
+        let v = camera_and_screen(&ctx, 7 * SEC, 10 * SEC);
+        assert!(v[..240].iter().all(|f| f.0 == 0.0) && is_smooth(&v), "{v:?}");
+        assert_eq!(v.last().unwrap().0, 1.0);
+        let seen = video(&ctx.frame(9 * SEC, 1920, 1080, false), CAMERA).unwrap();
+        assert_eq!(seen.source.t, behind + SEC);
+    }
+}
+
+#[test]
+fn the_camera_leaves_before_a_cut_to_where_it_had_not_begun() {
+    for layout in CAMERA_LAYOUTS {
+        let ctx = late(|p| {
+            p.camera.layout = layout;
+            p.clips = vec![
+                Clip::take(RECORDED, 20 * SEC, 26 * SEC),
+                Clip::take(RECORDED, 2 * SEC, 15 * SEC),
+            ];
+        });
+        let v = camera_and_screen(&ctx, 4 * SEC, 8 * SEC);
+        assert!(v[..240].iter().all(|f| f.0 == 1.0), "{layout:?}");
+        assert!(v[481..].iter().all(|f| f.0 == 0.0), "{layout:?}");
+        assert!(is_smooth(&v), "{layout:?}: {v:?}");
+        assert_eq!(camera_and_screen(&ctx, 16 * SEC, 16 * SEC + 1)[0].0, 1.0);
+    }
+}
+
+#[test]
+fn a_camera_that_began_after_the_end_is_never_seen() {
+    let of = |f: fn(&mut Take)| {
+        late(|p| {
+            p.camera.layout = CameraLayout::Split { camera_first: true };
+            p.clips = vec![
+                Clip::take(RECORDED, 0, SEC),
+                Clip::take(IMPORTED, 0, SEC),
+                Clip::take(RECORDED, 5 * SEC, 40 * SEC),
+            ];
+            f(&mut p.takes[0])
+        })
+    };
+    let ctx = of(|t| t.camera.as_mut().unwrap().offset = 7 * 60 * SEC);
+    assert_eq!(ctx.project.takes[0].camera.as_ref().unwrap().offset, 7 * 60 * SEC);
+    let without = of(|t| t.camera = None);
+    for t in (0..ctx.duration()).step_by(30_000) {
+        assert!(
+            ctx.frame(t, 1280, 720, true) == without.frame(t, 1280, 720, true),
+            "at {t}"
+        );
+    }
+}
+
 #[test]
 fn a_zoom_brings_its_subject_to_the_middle_over_the_padding() {
     let ctx = plain(|p| {
