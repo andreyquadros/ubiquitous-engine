@@ -225,7 +225,8 @@ struct Keeper {
     thread: Option<JoinHandle<()>>,
 }
 impl Keeper {
-    /// Returns when the device works. One that hangs is left to its thread, which turns it off if it ever answers.
+    /// Returns when the device works, which takes long with an iPhone that has to wake up. One that hangs is left to its
+    /// thread, which turns it off if it ever answers.
     fn start(kind: Kind, id: &str, to: To) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, started) = mpsc::channel();
@@ -270,7 +271,7 @@ impl Keeper {
             stop,
             thread: Some(thread),
         };
-        wait(&started, 10, kind.name())??;
+        wait(&started, 20, kind.name())??;
         Ok(me)
     }
 }

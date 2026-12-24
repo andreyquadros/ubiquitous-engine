@@ -315,6 +315,14 @@ fn the_camera_is_seen_all_the_time_and_recorded_only_in_the_take() {
     );
 }
 
+#[test]
+fn a_device_that_is_not_there_is_an_error() {
+    for kind in [Kind::Camera, Kind::Microphone] {
+        let e = Keeper::start(kind, "nada", To::default()).err().unwrap();
+        assert!(e.to_string().contains("não está conectado"), "{e}");
+    }
+}
+
 /// What a device or ScreenCaptureKit would hand over.
 fn sample(
     rate: f64,
