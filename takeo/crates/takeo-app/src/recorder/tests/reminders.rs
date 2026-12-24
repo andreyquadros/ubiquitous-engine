@@ -899,9 +899,9 @@ fn whatever_is_pressed_the_keyboard_goes_back() {
     ] {
         h.run_steps(2);
         assert!(!sh.state().give_back, "{name}");
-        let all: Vec<_> = h.query_all_by_label(name).collect();
-        assert!(!all.is_empty(), "{name}");
-        all[0].click();
+        // For a moment the recording may still say that it was paused.
+        wait(&mut h, name, true);
+        h.query_all_by_label(name).next().unwrap().click();
         h.step();
         assert!(sh.state().give_back, "{name}");
     }
