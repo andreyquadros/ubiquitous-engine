@@ -71,10 +71,10 @@ struct Mic {
     /// How long there was something in all, and how much of it was a voice.
     something: Us,
     voice: Us,
-    /// The quietest it was, without the moments of nothing.
+    /// The quietest it was lately, without the moments of nothing.
     floor: f32,
-    /// What the last look was compared with, and the time since then.
-    before: f32,
+    /// The last two looks that were compared, and the time since then.
+    before: [f32; 2],
     since: Us,
 }
 impl Default for Mic {
@@ -85,7 +85,7 @@ impl Default for Mic {
             something: 0,
             voice: 0,
             floor: 1.0,
-            before: 0.0,
+            before: [0.0; 2],
             since: 0,
         }
     }
@@ -107,11 +107,16 @@ impl Mic {
     const LOUD: f32 = 0.003;
     /// And 8 dB above the quietest moment: a fan can be as loud as that, but it never pauses.
     const STANDS_OUT: f32 = 2.5;
+    /// The first moments do not count: a device may begin from nothing.
+    const SETTLES: Us = SEC;
+    /// 2 dB in a second. A microphone that corrects itself takes up to ten seconds to find its level, and the noise
+    /// rises with it.
+    const RISES: f32 = 0.25;
     /// The meters fall to 0.53 in this time after a key or a bump, which are only one instant.
     const APART: Us = 50 * MS;
     const HOLDS: f32 = 0.8;
-    /// Three bumps in a row stay below it, and a real voice takes a second or two to reach it. Typing without a pause
-    /// gets there too, and well: that microphone is near the person.
+    /// Three bumps in a row stay below it, and a real voice takes two or three seconds to reach it. Typing without a
+    /// pause gets there too, and well: that microphone is near the person.
     const SPOKEN: Us = 300 * MS;
 
     fn hear(&mut self, level: f32, step: Us) -> Option<Missing> {
@@ -119,17 +124,23 @@ impl Mic {
             self.heard = true;
             self.nothing = 0;
             self.something += step;
-            self.floor = self.floor.min(level);
         } else {
             self.nothing += step;
         }
         self.since += step;
         if self.since >= Self::APART {
+            let [last, older] = self.before;
+            // The meter also falls for a moment when a busy computer delivers late.
+            let lately = level.max(last).max(older);
+            if level > Self::NOTHING && self.something >= Self::SETTLES {
+                let risen = self.floor * (1.0 + Self::RISES * self.since as f32 / SEC as f32);
+                self.floor = lately.min(risen);
+            }
             let loud = Self::LOUD.max(self.floor * Self::STANDS_OUT);
-            if level.min(self.before) >= loud && level >= self.before * Self::HOLDS {
+            if level.min(last) >= loud && level >= last * Self::HOLDS {
                 self.voice += self.since;
             }
-            (self.before, self.since) = (level, 0);
+            (self.before, self.since) = ([level, last], 0);
         }
         let patience = if self.heard {
             Self::WENT_QUIET
@@ -380,6 +391,32 @@ mod tests {
             once(&r.mic(60.0, fan), 15.0, &[NoVoice]);
             let voice = r.mic(11.0, |t| fan(t).max(speech(t, (peak * 6.0).max(0.1), 0.0)));
             assert!(matches!(&voice[..], [(_, s)] if s.is_empty()), "{peak} {voice:?}");
+        }
+    }
+
+    #[test]
+    fn noise_is_not_a_voice_because_it_was_quieter_a_moment_ago() {
+        // Of a cheap microphone, and of a fan beside it.
+        for peak in [0.006, 0.1] {
+            let noise = |t: f32| peak * (0.7 + 0.3 * random(t));
+            let begins = |t: f32| noise(t) * (t / 0.8).min(1.0);
+            // It corrects itself for ten seconds, as if somebody spoke too low.
+            let corrects = |t: f32| noise(t) * 10f32.powf((t - 10.0).min(0.0) * 0.06);
+            // A tenth of a second that comes late, because the computer is busy.
+            let late = |t: f32| match t % 5.0 {
+                t if t < 0.1 => falling(t, 0.0, peak * 0.8),
+                t => noise(t),
+            };
+            let all: [&dyn Fn(f32) -> f32; 3] = [&begins, &corrects, &late];
+            for (i, level) in all.into_iter().enumerate() {
+                for ms in [16, 50, 80, 100, 130] {
+                    let said = Run::default().every(ms, 40.0, |t| mic(level(t)));
+                    assert!(
+                        matches!(&said[..], [(_, s)] if s[..] == [NoVoice]),
+                        "{peak} {i} {ms}: {said:?}"
+                    );
+                }
+            }
         }
     }
 

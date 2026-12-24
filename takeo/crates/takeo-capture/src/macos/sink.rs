@@ -206,8 +206,19 @@ impl Sink {
             self.repeat(Track::Screen, &mut self.screen.lock(), t);
         }
     }
-    pub fn has_camera(&self) -> bool {
-        self.camera.lock().latest.is_some()
+    /// Whether there is a camera that can be recorded. `None` until its first picture.
+    pub fn camera(&self) -> Option<bool> {
+        let o = self.camera.lock();
+        o.latest.as_ref().map(|_| !o.broken)
+    }
+    /// Nothing stays of a camera that did not turn on, and is off by now: its last picture would be repeated until the
+    /// end of the video, and the next try would find its place taken.
+    pub fn forget_camera(&self) {
+        let old = std::mem::take(&mut *self.camera.lock());
+        if let Some(w) = old.writer {
+            w.cancel();
+        }
+        *self.health.camera_at.lock() = None;
     }
 
     pub fn content_rect(&self, r: CGRect) {

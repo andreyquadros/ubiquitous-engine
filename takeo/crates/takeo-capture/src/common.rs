@@ -1830,13 +1830,13 @@ mod tests {
         for (what, e, said) in [
             (
                 Extra::Camera("c".into()),
-                CaptureError::Device("câmera: não está conectado".into()),
-                "a câmera não ligou: não está conectado",
+                CaptureError::Device("câmera: o dispositivo não está conectado".into()),
+                "a câmera não ligou: o dispositivo não está conectado",
             ),
             (
                 Extra::Camera("c".into()),
-                CaptureError::Device("câmera: não está conectado".into()),
-                "a câmera não ligou: não está conectado",
+                CaptureError::Device("câmera: o dispositivo não está conectado".into()),
+                "a câmera não ligou: o dispositivo não está conectado",
             ),
             (
                 MIC("a"),
@@ -1878,7 +1878,9 @@ mod tests {
             }
             let answer = answer.send(match works {
                 true => Ok(()),
-                false => Err(CaptureError::Device("microfone: não está conectado".into())),
+                false => Err(CaptureError::Device(
+                    "microfone: o dispositivo não está conectado".into(),
+                )),
             });
             answer.unwrap();
             soon("the answer", || *s.starting.lock() == Parts::default());
