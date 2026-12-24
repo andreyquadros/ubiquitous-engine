@@ -102,7 +102,12 @@ fn options() -> eframe::NativeOptions {
             .with_icon(icon())
             .with_inner_size([1360.0, 840.0])
             .with_min_inner_size([960.0, 600.0])
-            .with_drag_and_drop(true),
+            .with_drag_and_drop(true)
+            // Of the first window, eframe takes the kind of surface of all of them: with an opaque one the countdown
+            // and the pen would hide the screen behind black.
+            .with_transparent(true),
+        // The first window itself paints all that it covers.
+        window_builder: Some(Box::new(|b| b.with_transparent(false))),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: egui_wgpu::WgpuConfiguration {
             wgpu_setup: setup.into(),
