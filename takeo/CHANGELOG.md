@@ -10,6 +10,7 @@ primeiro em português e depois em inglês.
 
 - Antes de gravar, você vê a sua câmera e o volume do microfone e do som do computador, escolhe o que usar e faz um teste.
 - Durante a gravação, janelas pequenas mostram a sua webcam e o tempo, com botões para parar, pausar e reiniciar. Essas janelas não aparecem no vídeo.
+- Se o microfone, a câmera ou o som do computador ficar de fora da gravação, um aviso aparece na sua tela, nunca no vídeo, com o botão para ligar na hora.
 - Quando você só fala, sem mexer no mouse, a câmera ocupa o vídeo inteiro, com o seu rosto no centro. A tela volta quando você volta a usá-la.
 - No editor, a webcam pode ser redonda, quadrada ou retangular, com sombra e contorno da cor que você quiser.
 - Há 24 paisagens novas para o fundo dos vídeos.
@@ -21,6 +22,7 @@ primeiro em português e depois em inglês.
 
 - Before recording, you see your camera and the level of the microphone and of the computer's sound, choose what to use and test it.
 - While you record, small windows show your webcam and the time, with buttons to stop, pause and restart. These windows do not appear in the video.
+- If the microphone, the camera or the computer's sound is left out of the recording, a notice appears on your screen, never in the video, with the button to turn it on right away.
 - When you only talk, without moving the mouse, the camera takes the whole video, with your face in the center. The screen comes back when you use it again.
 - In the editor, the webcam can be round, square or rectangular, with a shadow and an outline of any color you want.
 - There are 24 new landscapes for the background of your videos.
