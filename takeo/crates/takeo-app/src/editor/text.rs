@@ -279,7 +279,7 @@ crate::messages! {
     TonePurple: "Roxo", "Purple";
     TonePink: "Rosa", "Pink";
     ToneOther: "Outra cor", "Another color";
-    TalkCut: "Cortar para mim quando eu só falo", "Cut to me when I just talk";
+    TalkCut: "Ocupar a tela quando eu só falo", "Fill the screen when I just talk";
     TalkHint: "Onde você só fala, com o mouse parado, a sua câmera ocupa a tela.", "Where you just talk, with the mouse still, your camera fills the screen.";
     MouseStill: "Mouse parado por", "Mouse still for";
     SecondsN: "{n} s", "{n} s";
