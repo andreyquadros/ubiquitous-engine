@@ -1222,12 +1222,14 @@ fn every_notice_and_every_sign() {
             click(&mut h, words("Trocar de microfone", "Change microphone"));
             shoot(&mut h, "microphones");
             let more = (1..=4).map(|n| device(&n.to_string(), &format!("Interface de {n} canais"), false));
-            sh.state().mics.extend(more);
+            h.state().fake.mics.lock().extend(more);
+            until(&mut h, "listed", |_| sh.state().mics.len() == 7);
             shoot(&mut h, "many-microphones");
             sh.toggle_pen();
             shoot(&mut h, "drawing");
             sh.toggle_pen();
-            sh.state().mics.truncate(1);
+            h.state().fake.mics.lock().truncate(1);
+            until(&mut h, "listed", |_| sh.state().mics.len() == 1);
             sh.state().reminders.choosing = false;
             shoot(&mut h, "single");
         }
