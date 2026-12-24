@@ -17,6 +17,7 @@ use egui::{vec2, Painter, Rect, Ui};
 use takeo_core::geom::Color;
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
+use takeo_core::time::{TimeRange, Us, SEC};
 
 const LAYOUTS: [(CameraLayout, K); 8] = [
     (
@@ -167,6 +168,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
     if !d.p().camera.enabled {
         return;
     }
+    let was = d.p().camera.clone();
     kit::title(ui, t(K::LooksTitle));
     change(d, |c| {
         kit::grid(ui, 4, 1.0, &portrait::ready(), |ui, size, (name, look)| {
@@ -181,6 +183,15 @@ pub fn show(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
     outline(ui, d, &tones);
     shadow(ui, d, &tones);
     place(ui, d);
+    let look = CameraStyle {
+        layout: was.layout,
+        ..d.p().camera.clone()
+    };
+    if look != was && !d.playing {
+        if let Some(t) = in_sight(d) {
+            d.go(t);
+        }
+    }
     face(ui, d);
     talk(ui, d, settings);
     ui.add_space(14.0);
@@ -194,6 +205,34 @@ pub fn show(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
         );
     });
     always(ui, d, settings);
+}
+
+/// The nearest moment in which the look is seen, when it is not at the needle. A project opens over a card, and
+/// what is clicked there, or where the camera fills the video, would seem to do nothing.
+fn in_sight(d: &Desk) -> Option<Us> {
+    let (p, map) = (d.p(), d.doc.map());
+    // Placed only once: there may be hours to look through.
+    let moments = p.camera_spans.iter();
+    let moments: Vec<_> = moments.map(|s| (map.resolve(&s.span), s.layout)).collect();
+    let alone = p.full_spans.iter().filter(|s| !s.camera);
+    let alone: Vec<TimeRange> = alone.flat_map(|s| map.resolve(&s.span)).collect();
+    let seen = |t: Us| {
+        let here = |r: &TimeRange| r.contains(t);
+        let moment = moments.iter().rfind(|m| m.0.iter().any(here));
+        let layout = moment.map_or(p.camera.layout, |m| m.1);
+        let take = map.at(t).and_then(|s| p.take(s.take.as_deref()?));
+        take.is_some_and(|t| t.camera.is_some())
+            && !matches!(layout, CameraLayout::Full | CameraLayout::Hidden)
+            && !alone.iter().any(here)
+    };
+    if seen(d.playhead) {
+        return None;
+    }
+    // In its first second the camera may still be on its way.
+    let still = |t: &Us| (0..map.duration).contains(t) && seen(*t) && seen(t - SEC);
+    (1..=map.duration / SEC)
+        .flat_map(|k| [d.playhead + k * SEC, d.playhead - k * SEC])
+        .find(still)
 }
 
 fn shape(ui: &mut Ui, d: &mut Desk) {

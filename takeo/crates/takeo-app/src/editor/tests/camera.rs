@@ -277,6 +277,47 @@ fn the_shape_and_its_corners() {
     r.undone(&before);
 }
 
+/// A project opens over its first card, where a look that is clicked would seem to do nothing.
+#[test]
+fn what_is_dressed_comes_into_sight() {
+    let mut r = panel(Lang::PtBr, TALL);
+    let dressed = |r: &mut Rig| {
+        let now = r.h.state_mut().e.preview.poll().frame.unwrap();
+        let places = geometry::Places::of(&now, r.p().takes.first());
+        places.camera.is_some_and(|c| c.w < places.canvas.w / 2.0)
+    };
+    // Over the card, and where the camera fills the video.
+    for (from, look) in [(0, K::LookNeon), (4 * SEC, K::LookCoral)] {
+        r.at(from);
+        assert!(!dressed(&mut r));
+        r.click(t(look));
+        assert!(dressed(&mut r), "{from}");
+        assert!(r.d().playhead > from);
+    }
+    let there = r.d().playhead;
+    r.click(&of(K::Border, K::ToneGreen));
+    assert_eq!(r.d().playhead, there, "it was already in sight");
+    // How close it is shows in the whole screen too.
+    r.at(4 * SEC);
+    r.slide(t(K::Closeness), 0.5);
+    assert_eq!(r.d().playhead, 4 * SEC);
+    // Another place for the camera shows where it is chosen.
+    r.at(12 * SEC);
+    r.h.get_all_by_label(t(K::LayoutFull)).next().unwrap().click();
+    r.settle();
+    assert_eq!(
+        (r.camera().layout, r.d().playhead),
+        (CameraLayout::Full, 12 * SEC)
+    );
+    // Nowhere to go.
+    let mut p = r.p().clone();
+    p.camera.layout = CameraLayout::Hidden;
+    p.camera_spans.clear();
+    r.d().doc.replace(p);
+    r.click(t(K::LookNeon));
+    assert_eq!(r.d().playhead, 12 * SEC);
+}
+
 #[test]
 fn a_click_on_the_webcam_opens_its_panel() {
     let mut r = rig();
