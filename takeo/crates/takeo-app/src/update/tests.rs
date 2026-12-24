@@ -217,7 +217,7 @@ fn turning_it_off_stops_the_download() {
 fn a_failure_is_explained_and_can_be_tried_again() {
     let _turn = speak(Lang::PtBr);
     let fake = Arc::new(installed());
-    let offline = "endereço não encontrado; confira a conexão com a internet";
+    let offline = "a conexão falhou; confira a internet";
     *fake.versions.look_fails.lock() = Some(takeo_fetch::Error::Failed(offline.into()).into());
     let mut h = open(&fake, settings(Lang::PtBr));
     now(&mut h);

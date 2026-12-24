@@ -53,7 +53,9 @@ pub fn room(app: &Path, dir: &Path) -> Result<PathBuf> {
 }
 
 pub fn prepare(_app: &Path, room: &Path, archive: &Path, version: Version) -> Result<()> {
-    run(Command::new("tar").arg("-xzf").arg(archive).arg("-C").arg(room))?;
+    // The archive is good, its signature says so. What failed is the disk, and tomorrow it may have room.
+    run(Command::new("tar").arg("-xzf").arg(archive).arg("-C").arg(room))
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     let new = room.join(BUNDLE);
     if cfg!(target_os = "macos") {
         // Only what our own signature covers gets here.

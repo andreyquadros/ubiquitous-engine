@@ -159,6 +159,14 @@ fn an_unfit_version_changes_nothing() {
     }
     w.clean(OLD);
     assert_eq!(failed(&w.updates.dir).unwrap().version, v(NEW));
+    if !cfg!(windows) {
+        // Files that do not all fit on the disk are not the fault of the version: it is tried again later.
+        let w = World::new();
+        let file = w.new_version("fine");
+        let r = w.get(&file[..file.len() / 2]);
+        assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
+        assert!(failed(&w.updates.dir).is_none() && w.installed() == OLD);
+    }
 }
 
 fn only_what_is_signed_is_taken() {

@@ -45,16 +45,17 @@ pub fn file(w: &Wanted, dest: &Path, progress: &mut dyn FnMut(u64, u64), cancel:
 
 /// A short text, whole in memory. One attempt: whoever asks comes back later.
 pub fn text(url: &str, limit: u64) -> Result<String> {
-    let mut res = agent(url).get(url).call().map_err(|e| match network(&e) {
+    let failed = |e| match network(&e) {
         Fail::Final(e) => e,
         Fail::Again(text) => Error::Failed(text),
-    })?;
+    };
+    let mut res = agent(url).get(url).call().map_err(failed)?;
     match res.status().as_u16() {
         200 => {}
         s => return Err(Error::Failed(format!("o servidor recusou o pedido ({s})"))),
     }
     let body = res.body_mut().with_config().limit(limit).read_to_string();
-    body.map_err(|e| Error::Failed(e.to_string()))
+    body.map_err(failed)
 }
 
 enum Fail {
@@ -340,13 +341,14 @@ fn stream(agent: &ureq::Agent, url: &str, from: u64, tx: &mpsc::SyncSender<Msg>)
 
 fn network(e: &ureq::Error) -> Fail {
     use ureq::Error as E;
+    // With the details, which only help who reads the log.
+    tracing::warn!("network: {e}");
     Fail::Again(match e {
-        E::HostNotFound => "endereço não encontrado; confira a conexão com a internet".into(),
         E::Timeout(_) | E::BodyStalled => "tempo esgotado".into(),
-        E::ConnectionFailed => "não foi possível conectar".into(),
         E::ConnectProxyFailed(_) => return give_up("o proxy da rede recusou a conexão"),
         E::RequireHttpsOnly(_) | E::BadUri(_) | E::TooManyRedirects => return give_up(e.to_string()),
-        e => e.to_string(),
+        // A name that is not found, a connection that is refused or cut, the login page of a network.
+        _ => "a conexão falhou; confira a internet".into(),
     })
 }
 
@@ -517,8 +519,15 @@ mod tests {
 
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let (r, _) = get(dir.path(), &wanted(format!("http://{port}/x"), &d));
-        assert!(matches!(r, Err(Error::Failed(_))), "{r:?}");
+        let url = format!("http://{port}/x");
+        // In the words of a person, also for the list of versions, which every computer without internet asks for.
+        for r in [
+            get(dir.path(), &wanted(url.clone(), &d)).0.map(|_| ()),
+            text(&url, 10).map(|_| ()),
+        ] {
+            let plain = "a conexão falhou; confira a internet";
+            assert!(matches!(&r, Err(Error::Failed(t)) if t == plain), "{r:?}");
+        }
     }
 
     #[test]

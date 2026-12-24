@@ -509,7 +509,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("a parte já baixada estava corrompida", "the part already downloaded was corrupted"),
     ("o arquivo chegou corrompido", "the file arrived corrupted"),
     ("servidor indisponível ({})", "server unavailable ({})"),
-    ("endereço não encontrado; confira a conexão com a internet", "address not found; check the internet connection"),
+    ("a conexão falhou; confira a internet", "the connection failed; check the internet"),
     ("tempo esgotado", "timed out"),
     ("não foi possível conectar", "could not connect"),
     ("o proxy da rede recusou a conexão", "the proxy of the network refused the connection"),
