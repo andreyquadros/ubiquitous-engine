@@ -169,7 +169,10 @@ pub(crate) fn watch(
     let share: Vec<f32> = looks.iter().map(|l| l.2 as f32).collect();
 
     let mut seen = Seen::default();
-    for (n, found) in at_once(&share, look, progress).into_iter().enumerate() {
+    // One for each film of a take, in the half of the processor that the transcription leaves to the others: its
+    // threads never sleep, and when one of them loses its core all of them wait.
+    let hands = (num_cpus::get_physical() / 2).clamp(1, 3);
+    for (n, found) in at_once(hands, &share, look, progress).into_iter().enumerate() {
         let t = takes[looks[n].0].0;
         match (found, &looks[n].1) {
             (Ok(Found::Moving(m)), _) => seen.moving.entry(t.id.clone()).or_default().extend(m),
@@ -200,15 +203,14 @@ enum Found {
     Moving(Vec<TimeRange>),
     Faces(Vec<FaceAt>),
 }
-/// Does what takes these shares of the time, a few at once, because each one spends most of it reading a file of its
+/// Does what takes these shares of the time, `hands` at once, because each one spends most of it reading a file of its
 /// own. The answers come in order.
 fn at_once<T: Send>(
+    hands: usize,
     share: &[f32],
     work: impl Fn(usize, &mut dyn FnMut(f32)) -> Result<T> + Sync,
     progress: &mut dyn FnMut(f32),
 ) -> Vec<Result<T>> {
-    /// The looks of one take. More of them would only wait for one another.
-    const HANDS: usize = 3;
     let told: Vec<AtomicU32> = share.iter().map(|_| AtomicU32::new(0)).collect();
     let (next, done) = (AtomicUsize::new(0), Mutex::new(vec![]));
     let hand = || loop {
@@ -220,7 +222,7 @@ fn at_once<T: Send>(
     };
     let all = share.iter().sum::<f32>().max(1.0);
     std::thread::scope(|s| {
-        let hands: Vec<_> = (0..HANDS.min(share.len())).map(|_| s.spawn(hand)).collect();
+        let hands: Vec<_> = (0..hands.min(share.len())).map(|_| s.spawn(hand)).collect();
         while !hands.iter().all(|h| h.is_finished()) {
             let done = share.iter().zip(&told);
             let done = done.map(|(s, k)| s * f32::from_bits(k.load(Ordering::Relaxed)));
@@ -449,7 +451,7 @@ mod tests {
             }
         };
         let mut told = vec![];
-        let r = at_once(&[4.0, 1.0, 1.0, 2.0, 2.0], work, &mut |k| told.push(k));
+        let r = at_once(3, &[4.0, 1.0, 1.0, 2.0, 2.0], work, &mut |k| told.push(k));
         let r: Vec<_> = r.into_iter().map(|r| r.map_err(|e| e.to_string())).collect();
         assert_eq!(r, [Ok(0), Ok(1), Err("two".into()), Ok(3), Ok(4)]);
         assert_eq!(most.into_inner(), 3);
@@ -457,7 +459,7 @@ mod tests {
             told.is_sorted() && told.iter().all(|k| (0.0..=1.0).contains(k)),
             "{told:?}"
         );
-        assert!(at_once(&[], |n, _| Ok(n), &mut |_| {}).is_empty());
+        assert!(at_once(3, &[], |n, _| Ok(n), &mut |_| {}).is_empty());
     }
 
     #[test]

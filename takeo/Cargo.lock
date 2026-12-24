@@ -5128,6 +5128,7 @@ dependencies = [
  "cpal",
  "crossbeam-channel",
  "image",
+ "num_cpus",
  "parking_lot",
  "rustface",
  "serde",
