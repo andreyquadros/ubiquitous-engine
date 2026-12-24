@@ -5,7 +5,7 @@
 //! [`CameraView`](takeo_capture::CameraView), from here before the recording and from the recording during it, and go to
 //! one texture.
 
-use super::bar::{self, protect, window};
+use super::bar::{self, protect, window, SURFACE};
 use super::{card_id, chosen, face_id, overlay_id, place, Phase, Shared, Spot, State};
 use crate::icons::regular as ic;
 use crate::theme::Tokens;
@@ -68,7 +68,7 @@ pub fn run(sh: &Arc<Shared>, rx: &Receiver<Order>) {
         // The view does not call anybody when a picture arrives. Often enough to follow a camera, and only while
         // somebody is looking at it.
         let shown = on_show(&sh.state());
-        let wait = Duration::from_millis(if shown.is_empty() { 400 } else { 16 });
+        let wait = Duration::from_millis(if shown.is_none() { 400 } else { 16 });
         let first = match rx.recv_timeout(wait) {
             Ok(o) => Some(o),
             Err(RecvTimeoutError::Timeout) => None,
@@ -86,8 +86,8 @@ pub fn run(sh: &Arc<Shared>, rx: &Receiver<Order>) {
         let number = sh.view.latest().map_or(0, |p| p.number);
         if number != seen {
             seen = number;
-            for id in shown {
-                sh.ctx.request_repaint_of(id);
+            if let Some(id) = shown {
+                sh.repaint(id);
             }
         }
         let (want, counting) = {
@@ -144,13 +144,13 @@ fn look(sh: &Shared, l: Look) {
         sh.wake();
     }
 }
-/// The windows where the image is now.
-fn on_show(s: &State) -> Vec<egui::ViewportId> {
+/// The window where the image is now.
+fn on_show(s: &State) -> Option<egui::ViewportId> {
     match s.phase {
-        Phase::Setup if s.prefs.camera_on && s.page.is_none() => vec![card_id()],
-        _ if !shown(s) => vec![],
-        _ if embedded(s) => vec![overlay_id()],
-        _ => vec![face_id()],
+        Phase::Setup if s.prefs.camera_on && s.page.is_none() => Some(card_id()),
+        _ if !shown(s) => None,
+        _ if embedded(s) => Some(overlay_id()),
+        _ => Some(face_id()),
     }
 }
 /// The round window exists.
@@ -274,7 +274,7 @@ impl FaceSize {
 }
 const EDGE: f32 = 12.0;
 
-pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
+pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
     let builder = {
         let s = sh.state();
         window("camera", s.face.born.size())
@@ -303,6 +303,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
     });
+    face_id()
 }
 impl State {
     /// Where the image is, for the next recordings.
@@ -339,7 +340,7 @@ impl Shared {
 pub fn contents(ui: &mut Ui, sh: &Shared) -> Response {
     let full = ui.max_rect();
     let (at, radius) = (full.center(), full.width().min(full.height()) / 2.0 - EDGE);
-    let bg = ui.interact(full, ui.unique_id().with("face"), Sense::click_and_drag());
+    let bg = ui.interact(full, ui.unique_id().with("face"), SURFACE);
     if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(full) {
         sh.job(super::Job::Press);
     }

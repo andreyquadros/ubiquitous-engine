@@ -35,6 +35,7 @@ crate::messages! {
     Loses: "O que foi gravado até agora será apagado.", "What was recorded so far will be deleted.";
     StartOver: "Recomeçar", "Start over";
     Keep: "Continuar gravando", "Keep recording";
+    Back: "Voltar", "Back";
     Starting: "Preparando a gravação", "Getting ready";
     StartsIn: "Começa em {n}", "Starts in {n}";
     Cancel: "Cancelar", "Cancel";
@@ -48,6 +49,10 @@ crate::messages! {
 pub const SIZE: Vec2 = vec2(526.0, 118.0);
 /// Under what is born at the bottom of a display: the dock and the taskbar stay in front of our windows.
 pub const BELOW: f32 = if cfg!(target_os = "macos") { 88.0 } else { 64.0 };
+
+/// What moves a window, or is drawn upon. Without the focus that `click_and_drag` adds: Tab would stop where there is
+/// nothing to see, nor to do.
+pub const SURFACE: Sense = Sense::CLICK.union(Sense::DRAG);
 
 /// The left corner at the bottom: in sight, and out of the middle, where the lesson is. The other corner is for the
 /// camera.
@@ -84,7 +89,7 @@ pub fn protect(ctx: &egui::Context) -> bool {
     !first
 }
 
-pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
+pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
     let (builder, hidden) = {
         let s = sh.state();
         // While drawing, the overlay owns every click over its display: the controls are drawn there instead.
@@ -122,6 +127,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
     });
+    bar_id()
 }
 /// The time where the system shows the names of the windows. It changes once a second.
 fn title(ctx: &egui::Context, s: &State) {
@@ -151,7 +157,7 @@ impl State {
 pub fn contents(ui: &mut Ui, sh: &Shared) -> Response {
     let full = ui.max_rect();
     // Registered first, so that everything else is on top of it.
-    let bg = ui.interact(full, ui.unique_id().with("move"), Sense::click_and_drag());
+    let bg = ui.interact(full, ui.unique_id().with("move"), SURFACE);
     if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(full) {
         sh.job(super::Job::Press);
     }
@@ -469,7 +475,13 @@ fn question(ui: &mut Ui, sh: &Shared, r: Rect, ask: Ask) {
                 Ask::Restart => sh.restart(),
             }
         }
-        let keep = sized_button(ui, Kind::Secondary, "", t(K::Keep), vec2(0.0, 40.0));
+        // In a pause it goes on paused.
+        let no = if sh.state().status.paused {
+            K::Back
+        } else {
+            K::Keep
+        };
+        let keep = sized_button(ui, Kind::Secondary, "", t(no), vec2(0.0, 40.0));
         if keep.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             sh.state().asking = None;
         }

@@ -80,7 +80,7 @@ impl Shared {
                 Ok(()) => Chime::Silence,
             };
             sh.state().chime = Some(end);
-            sh.ctx.request_repaint_of(card_id());
+            sh.repaint(card_id());
         });
     }
     /// Moves on only if nobody stopped this test, or started another, in the meantime.
@@ -91,7 +91,7 @@ impl Shared {
             s.trial = Some(to);
         }
         drop(s);
-        self.ctx.request_repaint_of(card_id());
+        self.repaint(card_id());
         mine
     }
 }

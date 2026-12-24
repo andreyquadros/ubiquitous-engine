@@ -12,6 +12,10 @@ monta o vídeo. Depois é só ajustar o que quiser e exportar. Para macOS 13 ou 
 
 - **Grava** tela, janela ou área, câmera, microfone e som do computador, cada um em seu arquivo. O cursor é gravado à
   parte e redesenhado, por isso pode ser suavizado, aumentado e destacado depois.
+- **Mostra tudo antes de gravar**: a tela escolhida, a sua imagem na câmera e o volume do microfone e do som do
+  computador, com um teste que ouve a sua voz por alguns segundos e a toca de volta, sem guardar nada em arquivo.
+- **Fica à vista enquanto grava**: o tempo, os botões de parar, pausar e reiniciar e a sua imagem, em janelas pequenas
+  que não aparecem no vídeo.
 - **Marca a tela enquanto grava**: caneta, marca-texto, setas, formas e quadro branco. Os traços ficam como elementos do
   projeto: dá para apagar, mudar a cor ou mover depois.
 - **Edita sozinho**, sem internet e sem chave: cortes de pausas, hesitações e recomeços, zoom nos cliques, zoom que
