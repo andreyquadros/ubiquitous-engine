@@ -646,6 +646,8 @@ pub fn until<S>(h: &mut egui_kittest::Harness<S>, what: &str, mut f: impl FnMut(
     for _ in 0..600 {
         h.run_steps(1);
         if f(h.state_mut()) {
+            // It may have become true after what is on the screen was drawn.
+            h.run_steps(1);
             return;
         }
         std::thread::sleep(Duration::from_millis(5));
