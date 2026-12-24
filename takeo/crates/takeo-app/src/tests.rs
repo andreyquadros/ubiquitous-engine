@@ -16,8 +16,9 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 use std::time::Instant;
 use takeo_capture::Permission;
-use takeo_core::model::{Clip, Project};
+use takeo_core::model::{Clip, MusicTrack, Project, Span};
 use takeo_core::time::SEC;
+use takeo_core::timeline::TimelineMap;
 use takeo_engine::ProjectDir;
 
 const SIZES: [(&str, Vec2, f32); 3] = [
@@ -761,6 +762,10 @@ fn what_the_editor_does_while_more_is_recorded_stays() {
     let rename = |a: &mut App, name: &str| {
         let mut p = a.editor.as_ref().unwrap().project().clone();
         p.name = name.into();
+        p.music = vec![MusicTrack {
+            span: Span::timeline(0, 3 * SEC),
+            ..Default::default()
+        }];
         a.editor.as_mut().unwrap().put(p);
     };
     rename(h.state_mut(), "Saved by the editor");
@@ -775,5 +780,8 @@ fn what_the_editor_does_while_more_is_recorded_stays() {
     for p in [h.state().editor.as_ref().unwrap().project(), &on_disk()] {
         let has = (p.name.as_str(), p.takes.len(), p.clips.len());
         assert_eq!(has, ("Only in memory", 1, 2));
+        // It was of the whole video, which has one more recording now.
+        let (music, video) = (p.music[0].span.end, TimelineMap::new(p).duration);
+        assert!(video > 60 * SEC && music >= video, "{music} of {video}");
     }
 }
