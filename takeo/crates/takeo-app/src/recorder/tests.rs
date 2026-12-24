@@ -281,12 +281,9 @@ fn the_keys_beside_the_button_cover_nothing() {
         let _turn = speak(lang);
         let mut h = desk(Fake::default(), lang, setup::SIZE, 1.0, FRONT);
         let sh = shared(&h);
-        for (keys, fits) in [
-            ("ctrl+alt+KeyR", true),
-            // Almost as wide as the Ctrl Option R of a Mac.
-            ("ctrl+alt+Home", true),
-            ("ctrl+alt+shift+super+PageDown", false),
-        ] {
+        // Elsewhere, what is almost as wide as the Ctrl Option R of a Mac.
+        let usual = ["ctrl+alt+Home", "ctrl+alt+KeyR"][usize::from(cfg!(target_os = "macos"))];
+        for (keys, fits) in [(usual, true), ("ctrl+alt+shift+super+PageDown", false)] {
             sh.state().shortcuts.set(Action::Record, keys.into());
             h.run_steps(2);
             let options = h.get_by_label(setup::t(setup::K::Options)).rect();

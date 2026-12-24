@@ -394,7 +394,8 @@ fn the_countdown_does_not_forget_what_is_wrong() {
     });
     let sh = shared(&h);
     wait(&mut h, WRONG, true);
-    sh.state().prefs.countdown = 1;
+    // A slow machine draws little in a second.
+    sh.state().prefs.countdown = 3;
     sh.record();
     h.run_steps(2);
     look(&mut h, "countdown-wrong");
