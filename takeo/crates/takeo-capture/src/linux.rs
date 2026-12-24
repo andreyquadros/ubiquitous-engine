@@ -86,12 +86,10 @@ pub fn microphones() -> Result<Vec<DeviceInfo>> {
     Ok(vec![])
 }
 pub fn preview_camera(_: &str, _: CameraView) -> Result<Box<dyn Send>> {
-    Err(CaptureError::Device("a câmera não pode ser mostrada".into()))
+    Err(CaptureError::Device("a câmera não envia imagens".into()))
 }
 pub fn listen_system() -> Result<Box<dyn Level>> {
-    Err(CaptureError::Backend(
-        "o som do computador não pode ser ouvido".into(),
-    ))
+    Err(CaptureError::Device("nenhuma saída de som".into()))
 }
 pub fn permission(_: Permission) -> PermissionState {
     PermissionState::Granted
