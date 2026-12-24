@@ -1338,11 +1338,16 @@ impl Recording for Session {
         *part(&mut self.starting.lock()) = true;
         let (devices, starting) = (self.devices.clone(), self.starting.clone());
         let health = self.shared.health.clone();
+        let view = self.cfg.view.clone().filter(|_| matches!(what, Extra::Camera(_)));
         std::thread::Builder::new()
             .name("takeo-turn-on".into())
             .spawn(move || {
                 if let Err(e) = devices.turn_on(what) {
                     tracing::warn!("{name}: {e}");
+                    // A picture that is still there would be of a camera that films no more.
+                    if let Some(v) = view {
+                        v.clear();
+                    }
                     health.did_not_turn_on(name, e);
                 }
                 *part(&mut starting.lock()) = false;
@@ -1820,6 +1825,7 @@ mod tests {
             assert!(matches!(e, CaptureError::Permission(p) if p == needs));
         }
         fake.denied.store(false, Relaxed);
+        let view = s.cfg.view.clone().unwrap();
         let mut warnings = vec![];
         for (what, e, said) in [
             (
@@ -1843,12 +1849,19 @@ mod tests {
                 "o som do sistema não ligou: o sistema não respondeu (início da captura)",
             ),
         ] {
+            let camera = matches!(what, Extra::Camera(_));
             s.add(what).unwrap();
+            view.show(8, 8, vec![200; 256]);
             answer.send(Err(e)).unwrap();
             warnings.push(said.to_string());
             soon(said, || s.status().warnings == warnings);
             soon("over", || *s.starting.lock() == Parts::default());
             assert_eq!(s.status().parts, Parts::default());
+            assert_eq!(
+                view.latest().is_none(),
+                camera,
+                "a face that nobody films any more"
+            );
         }
         // Now it is there.
         s.add(Extra::Camera("c".into())).unwrap();
