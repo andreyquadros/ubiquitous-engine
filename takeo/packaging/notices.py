@@ -52,7 +52,7 @@ def packages():
             if i in seen:
                 continue
             seen.add(i)
-            if by_id[i]["source"]:
+            if by_id[i]["source"] or "vendor" in pathlib.Path(by_id[i]["manifest_path"]).parts:
                 found[(by_id[i]["name"], by_id[i]["version"])] = by_id[i]
             todo += [d["pkg"] for d in nodes[i]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
     return found
