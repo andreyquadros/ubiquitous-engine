@@ -1,8 +1,9 @@
 //! Development backend: X11 screen through the `ffmpeg` command. Linux is not a supported platform; this exists so
 //! that the whole path from recording to export can be run and tested without a Mac or a Windows machine.
 
-use crate::common::{Backend, BackendFiles, InputEvent, Session};
+use crate::common::{small_rgb, Backend, BackendFiles, InputEvent, Plane, Session, Viewer};
 use crate::*;
+use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
@@ -79,14 +80,53 @@ pub fn windows() -> Result<Vec<WindowInfo>> {
     }
     Ok(out)
 }
+/// A test card that moves takes the place of the camera, so that its way to the interface can be seen.
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
-    Ok(vec![])
+    Ok(vec![DeviceInfo {
+        id: "test".into(),
+        name: "Test card".into(),
+        default: true,
+    }])
 }
 pub fn microphones() -> Result<Vec<DeviceInfo>> {
     Ok(vec![])
 }
-pub fn preview_camera(_: &str, _: CameraView) -> Result<Box<dyn Send>> {
-    Err(CaptureError::Device("a câmera não envia imagens".into()))
+struct TestCard(Child);
+impl Drop for TestCard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+pub fn preview_camera(_: &str, view: CameraView) -> Result<Box<dyn Send>> {
+    let small = |rgba: Vec<u8>| {
+        small_rgb(Plane {
+            bytes: &rgba,
+            stride: 1280 * 4,
+            size: (1280, 720),
+            step: 4,
+            at: [0, 1, 2, 3],
+        })
+    };
+    let (viewer, pictures) = Viewer::start(view, small)?;
+    let child = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-re", "-f", "lavfi"])
+        .args(["-i", "testsrc2=s=1280x720:r=30"])
+        .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn();
+    let mut card = TestCard(child.map_err(|e| be(format!("ffmpeg: {e}")))?);
+    let mut out = card.0.stdout.take();
+    // Ends with the program that feeds it.
+    std::thread::spawn(move || {
+        let mut rgba = vec![0; 1280 * 720 * 4];
+        while out.as_mut().is_some_and(|o| o.read_exact(&mut rgba).is_ok()) {
+            let _ = pictures.try_send(rgba.clone());
+        }
+    });
+    viewer.first(5)?;
+    Ok(Box::new((card, viewer)))
 }
 pub fn listen_system() -> Result<Box<dyn Level>> {
     Err(CaptureError::Device("nenhuma saída de som".into()))
@@ -122,6 +162,7 @@ fn area(source: &Source) -> Result<Rect> {
 
 struct X11 {
     child: Child,
+    _camera: Option<Box<dyn Send>>,
     stop: Arc<AtomicBool>,
     poll: Option<JoinHandle<()>>,
     file: PathBuf,
@@ -137,6 +178,10 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
     if cfg.camera.is_some() || cfg.mic.is_some() || cfg.system_audio {
         shared.health.warn("no Linux só a tela é gravada");
     }
+    let camera = match (&cfg.camera, &cfg.view) {
+        (Some(id), Some(v)) => Some(preview_camera(id, v.clone())?),
+        _ => None,
+    };
     let file = cfg.dir.join(format!("{}-screen.mp4", cfg.prefix));
     let display = std::env::var("DISPLAY").map_err(|_| be("DISPLAY não definido"))?;
     let fps = cfg.fps.clamp(1, 60);
@@ -209,6 +254,7 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
     });
     let backend = X11 {
         child,
+        _camera: camera,
         stop,
         poll: Some(poll),
         file,
