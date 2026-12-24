@@ -471,7 +471,6 @@ impl Timeline {
                     if resp.clicked() {
                         d.go(item.range.start + 1);
                         d.side = Some(Side::Transcript);
-                        d.reveal = Some(item.range.start);
                     }
                     paint::caption(&p, r, seen, item, hot);
                     continue;

@@ -1117,11 +1117,99 @@ fn words_chosen_in_the_transcript_are_cut_from_the_video() {
     let text = r.h.get_by_label_contains("arquivo chega").rect();
     // Two words of the line in the middle of the second paragraph.
     let y = text.top() + 34.0;
-    r.drag(pos2(text.left() + 30.0, y), pos2(text.left() + 150.0, y));
-    r.shot("words-chosen");
-    r.key(Modifiers::NONE, Key::Delete);
-    assert!(r.d().doc.duration() < long, "the words are still in the video");
-    r.undone(&before);
+    let words = (pos2(text.left() + 30.0, y), pos2(text.left() + 150.0, y));
+    // Whatever was chosen on the timeline before.
+    let clip = Sel::Clip(before.clips[0].id.clone());
+    let nothing = (Sel::None, None);
+    let stretch = (Sel::None, Some(TimeRange::new(2 * SEC, 4 * SEC)));
+    for (sel, range) in [nothing, (clip, None), stretch] {
+        for to in [words.1, words.0] {
+            (r.d().sel, r.d().range) = (sel.clone(), range);
+            r.drag(words.0, to);
+            r.shot("words-chosen");
+            r.key(Modifiers::NONE, Key::Delete);
+            assert!(r.d().doc.duration() < long, "the words are still in the video");
+            r.undone(&before);
+            r.d().select(Sel::None);
+            r.settle();
+        }
+    }
+}
+
+/// Escape gives up on the word, and leaves what was chosen on the timeline as it was.
+#[test]
+fn escape_gives_up_on_a_word() {
+    let mut r = rig();
+    let before = r.p().clone();
+    let text = r.h.get_by_label_contains("arquivo chega").rect();
+    let at = text.min + vec2(40.0, 34.0);
+    r.h.drag_at(at);
+    r.h.drop_at(at);
+    r.settle();
+    r.key(Modifiers::NONE, Key::Enter);
+    r.h.get_by_label(t(K::CorrectWord));
+    let stretch = Some(TimeRange::new(2 * SEC, 4 * SEC));
+    r.d().range = stretch;
+    r.h.event(egui::Event::Text("nada".into()));
+    r.settle();
+    r.key(Modifiers::NONE, Key::Escape);
+    assert!(r.h.query_by_label(t(K::CorrectWord)).is_none());
+    assert_eq!(*r.p(), before);
+    assert_eq!(r.d().range, stretch);
+    r.key(Modifiers::NONE, Key::Escape);
+    assert_eq!(r.d().range, None);
+}
+
+/// Playing takes a while to get where it is told to, above all back.
+#[test]
+fn the_needle_does_not_jump_to_where_it_was() {
+    let mut r = rig();
+    for (from, to) in [(20, 5), (5, 20)] {
+        r.at(from * SEC);
+        r.d().play = Some(true);
+        r.h.run_steps(3);
+        assert!(r.d().playhead >= from * SEC);
+        r.d().go(to * SEC);
+        for i in 0..40 {
+            r.h.run_steps(1);
+            let now = r.d().playhead;
+            assert!((to * SEC..(to + 5) * SEC).contains(&now), "pass {i}: {now}");
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        r.d().play = Some(false);
+        r.settle();
+    }
+}
+
+/// There the panel of the transcript is closed until someone asks for it.
+#[test]
+fn a_caption_opens_its_words_in_a_small_window() {
+    let mut p = demo();
+    p.overlays.clear();
+    p.zooms.clear();
+    p.camera_spans.clear();
+    p.full_spans.clear();
+    let mut r = rig_with(Lang::PtBr, (1100.0, 800.0), 1.0, p, Fake::default(), false);
+    assert_eq!(r.d().side, None);
+    let caption = r.item(t(K::LaneCaptions));
+    assert!(caption.bottom() < 800.0);
+    r.h.drag_at(caption.center());
+    r.h.drop_at(caption.center());
+    r.settle();
+    assert_eq!(r.d().side, Some(Side::Transcript));
+    // The first word chosen does not make it wider.
+    let text = |r: &Rig| {
+        let mut all = r.h.query_all_by_label_contains("eu sou a Marina");
+        let said = |n: &egui_kittest::Node| n.accesskit_node().role() == egui::accesskit::Role::Label;
+        all.find(said).unwrap().rect()
+    };
+    let before = text(&r);
+    r.h.drag_at(before.min + vec2(40.0, 34.0));
+    r.h.drop_at(before.min + vec2(40.0, 34.0));
+    r.settle();
+    r.shot("small-window-word");
+    r.h.get_by_label(t(K::Correct));
+    assert_eq!(text(&r), before);
 }
 
 /// In a long lesson it takes a while to find by hand what is said at a moment.
@@ -1146,16 +1234,19 @@ fn the_transcript_goes_where_the_needle_is_taken() {
     assert_ne!(paragraph(&r, first), Some(begins));
 
     // Who reads somewhere else is left alone.
-    r.h.hover_at(ends + vec2(20.0, 9.0));
-    r.h.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        source: egui::MouseWheelSource::Wheel,
-        delta: vec2(0.0, 5000.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: Modifiers::NONE,
-    });
-    r.settle();
-    assert_eq!(paragraph(&r, first), Some(begins));
+    let back = |r: &mut Rig| {
+        r.h.hover_at(ends + vec2(20.0, 9.0));
+        r.h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            source: egui::MouseWheelSource::Wheel,
+            delta: vec2(0.0, 5000.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        });
+        r.settle();
+        assert_eq!(paragraph(r, first), Some(begins));
+    };
+    back(&mut r);
     // And the text does not move under the hand: not even when a cut brings the end of the video to the needle.
     let word = |y: f32| begins + vec2(20.0, y);
     r.drag(word(9.0), word(9.0) + vec2(60.0, 0.0));
@@ -1175,6 +1266,24 @@ fn the_transcript_goes_where_the_needle_is_taken() {
     }
     r.at(end);
     assert_eq!(paragraph(&r, last), Some(ends));
+
+    // A picture that took a while to arrive shows itself on the video, and leaves the text to whoever reads it.
+    back(&mut r);
+    let (before, there) = (r.p().overlays.len(), r.d().playhead);
+    r.d().ask = Some(Ask::PickImage);
+    r.settle();
+    assert_eq!(r.p().overlays.len(), before + 1);
+    assert_ne!(r.d().playhead, there);
+    assert_eq!(paragraph(&r, first), Some(begins));
+
+    // The automatic edit ends with the needle at the beginning, and there goes the text.
+    r.at(end);
+    assert_ne!(paragraph(&r, first), Some(begins));
+    r.d().ask = Some(Ask::AutoEdit);
+    r.settle();
+    r.click(t(K::AutoBegin));
+    assert_eq!(r.d().playhead, 0);
+    assert_eq!(paragraph(&r, first), Some(begins));
 }
 
 #[test]

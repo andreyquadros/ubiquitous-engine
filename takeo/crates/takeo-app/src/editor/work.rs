@@ -434,7 +434,7 @@ fn finish(d: &mut Desk, done: Done) {
             if !first {
                 let last = d.p().clips.len() - 1;
                 if let Some(r) = d.doc.map().clip_range(last) {
-                    d.go(r.start);
+                    d.show(r.start);
                 }
             }
             d.say(t(K::VideoAdded), true);

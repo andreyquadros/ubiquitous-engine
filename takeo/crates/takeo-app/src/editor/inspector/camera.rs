@@ -196,7 +196,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
     };
     if look != was && !d.playing {
         if let Some(t) = in_sight(d) {
-            d.go(t);
+            d.show(t);
         }
     }
     face(ui, d);

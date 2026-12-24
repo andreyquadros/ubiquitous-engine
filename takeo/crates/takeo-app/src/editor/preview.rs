@@ -23,7 +23,8 @@ const MAX: u32 = 2560;
 #[derive(Default)]
 struct Wanted {
     project: Option<Arc<Project>>,
-    seek: Option<Us>,
+    /// Where to, and which one it is.
+    seek: Option<(Us, u64)>,
     playing: Option<bool>,
     size: Option<[u32; 2]>,
     redraw: bool,
@@ -45,6 +46,8 @@ struct Out {
     picture: Option<(wgpu::CommandBuffer, wgpu::Texture)>,
     frame: Option<Arc<Frame>>,
     position: Us,
+    /// The last of the seeks that `position` knows of.
+    sought: u64,
     playing: bool,
     error: Option<String>,
     warnings: Vec<String>,
@@ -72,8 +75,9 @@ pub struct Preview {
     /// On the screen, and what egui calls it.
     shown: Option<(wgpu::Texture, TextureId)>,
     size: [u32; 2],
-    /// Where the person asked to go, until the thread gets there.
-    target: Option<(Us, Instant)>,
+    /// Where the person asked to go last, and how many times they did: it counts until the thread gets there.
+    target: Us,
+    seeks: u64,
     /// Same for play and pause.
     intent: Option<(bool, Instant)>,
 }
@@ -108,7 +112,8 @@ impl Preview {
             gpu,
             shown: None,
             size: [0, 0],
-            target: None,
+            target: 0,
+            seeks: 0,
             intent: None,
         }
     }
@@ -125,8 +130,9 @@ impl Preview {
         self.want(|w| w.playing = Some(on))
     }
     pub fn seek(&mut self, t: Us) {
-        self.target = Some((t, Instant::now()));
-        self.want(|w| w.seek = Some(t))
+        self.target = t;
+        self.seeks += 1;
+        self.want(|w| w.seek = Some((t, self.seeks)))
     }
     /// Size of the pane in physical pixels.
     pub fn resize(&mut self, px: [u32; 2]) {
@@ -149,16 +155,15 @@ impl Preview {
                 (None, Some(_)) => Status::Ready,
                 (None, None) => Status::Loading,
             };
-            (status, o.position, o.playing, o.frame.clone())
+            // Until the thread answers, what was asked for is the truth: the needle must not jump back.
+            let position = if o.sought == self.seeks {
+                o.position
+            } else {
+                self.target
+            };
+            (status, position, o.playing, o.frame.clone())
         };
-        // Until the thread answers, what was asked for is the truth: the needle must not jump back.
         const PATIENCE: Duration = Duration::from_millis(700);
-        if let Some((t, at)) = self.target {
-            let arrived = if playing { position >= t } else { position == t };
-            if arrived || at.elapsed() > PATIENCE {
-                self.target = None;
-            }
-        }
         if let Some((on, at)) = self.intent {
             if on == playing || at.elapsed() > PATIENCE {
                 self.intent = None;
@@ -166,7 +171,7 @@ impl Preview {
         }
         Now {
             status,
-            position: self.target.map_or(position, |t| t.0),
+            position,
             playing: self.intent.map_or(playing, |i| i.0),
             frame,
             #[cfg(test)]
@@ -245,6 +250,7 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
     let mut changed = Instant::now();
     // Something changed since the last picture.
     let mut due = false;
+    let mut sought = 0;
     loop {
         let playing = play.playing();
         let (want, waits) = {
@@ -277,8 +283,9 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
             size = z;
             play.set_size(z[0], z[1]);
         }
-        if let Some(t) = want.seek {
+        if let Some((t, n)) = want.seek {
             play.seek(t);
+            sought = n;
         }
         match want.playing {
             Some(true) => play.play(),
@@ -292,6 +299,7 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
             if o.playing != playing {
                 o.playing = playing;
                 o.position = play.position();
+                o.sought = sought;
                 drop(o);
                 repaint();
             }
@@ -307,6 +315,7 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
                 o.picture = Some(picture);
                 o.frame = Some(Arc::new(frame));
                 o.position = position;
+                o.sought = sought;
                 o.playing = playing;
                 o.error = None;
                 o.warnings = play.warnings();
@@ -320,6 +329,7 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
                 let mut o = s.out.lock();
                 o.error = Some(said(&e));
                 o.position = position;
+                o.sought = sought;
                 o.playing = playing;
             }
         }

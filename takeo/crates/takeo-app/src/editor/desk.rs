@@ -85,10 +85,8 @@ pub struct Desk {
     pub play: Option<bool>,
     /// Requests that need a window of the system or a worker.
     pub ask: Option<Ask>,
-    /// The transcript scrolls to this moment.
-    pub reveal: Option<Us>,
-    /// Where the needle was when the transcript last looked: it goes along when the person takes it somewhere.
-    pub read: Us,
+    /// The person took the needle somewhere, and the transcript did not go there yet.
+    pub taken: bool,
     pub drawing: bool,
     /// The face of the person is being looked for.
     pub looking: bool,
@@ -134,8 +132,7 @@ impl Desk {
             seek: None,
             play: None,
             ask: None,
-            reveal: None,
-            read: -1,
+            taken: false,
             drawing: false,
             looking: false,
         }
@@ -144,17 +141,14 @@ impl Desk {
         self.doc.p()
     }
     pub fn go(&mut self, t: Us) {
+        self.show(t);
+        self.taken = true;
+    }
+    /// The needle where something new can be seen, or back inside the video. The person did not take it there, and may
+    /// be reading another part of the transcript.
+    pub fn show(&mut self, t: Us) {
         self.playhead = t.clamp(0, (self.doc.duration() - 1).max(0));
         self.seek = Some(self.playhead);
-    }
-    /// The needle a little ahead, where something new can be seen. The person did not take it anywhere, and may be
-    /// reading another part of the transcript.
-    pub fn show(&mut self, t: Us) {
-        let read = self.read == self.playhead;
-        self.go(t);
-        if read {
-            self.read = self.playhead;
-        }
     }
     pub fn select(&mut self, s: Sel) {
         self.range = None;
@@ -198,7 +192,7 @@ impl Desk {
         let end = self.doc.duration();
         self.range = self.range.and_then(|r| r.intersect(&TimeRange::new(0, end)));
         if self.playhead >= end && end > 0 {
-            self.go(end - 1);
+            self.show(end);
         }
     }
 

@@ -235,14 +235,15 @@ impl Editor {
             self.preview.set_project(self.desk.doc.p().clone());
             let end = self.desk.doc.duration();
             if self.desk.playhead >= end {
-                self.desk.go(end);
+                self.desk.show(end);
             }
         }
     }
 
     pub fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, shell: &mut Shell) -> Option<Go> {
         let now = self.preview.poll();
-        if self.desk.playhead != now.position {
+        // The preview hears at the end of the pass where the needle went before it.
+        if self.desk.seek.is_none() {
             self.desk.playhead = now.position.min(self.desk.doc.duration());
         }
         self.desk.playing = now.playing;
@@ -343,6 +344,7 @@ impl Editor {
         go: &mut Option<Go>,
     ) {
         let size = ui.available_size();
+        let side = self.desk.side;
         Panel::top(egui::Id::unique("bar"))
             .exact_size(52.0)
             .resizable(false)
@@ -365,6 +367,8 @@ impl Editor {
             .show(ui, |ui| {
                 inspector::show(ui, &mut self.desk, ai.is_some(), &*self.engine, settings)
             });
+        // A click on a caption asks for its words.
+        self.side_free &= self.desk.side == side;
         if self.side_free {
             let roomy = size.x >= 1240.0;
             self.desk.side = (roomy && !self.desk.p().clips.is_empty()).then_some(Side::Transcript);
@@ -710,7 +714,7 @@ impl Editor {
         }
         let d = &mut self.desk;
         let (none, cmd, shift) = (Modifiers::NONE, Modifiers::COMMAND, Modifiers::SHIFT);
-        let typing = !kit::keys_free(ui);
+        let typing = !kit::keys_free(ui) || self.transcript.typing(ui);
         let hit = |m, k| ui.input_mut(|i| i.consume_key(m, k));
         if hit(cmd, Key::E) && d.doc.duration() > 0 {
             self.exporter.open(d);

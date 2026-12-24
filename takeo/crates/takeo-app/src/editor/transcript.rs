@@ -16,12 +16,14 @@ use std::ops::Range;
 use std::sync::Arc;
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
-use takeo_core::time::{TimeRange, Us, MS, SEC};
+use takeo_core::time::{TimeRange, Us, MS};
 use takeo_core::timeline::Segment;
 
 /// A pause that was cut is worth showing from this length on.
 const SHOW_PAUSE: Us = 500 * MS;
 const SIZE: f32 = 14.5;
+/// From this width on the buttons for a word have their names on them.
+const ROOMY: f32 = 264.0;
 
 #[derive(Debug, Clone, PartialEq)]
 enum What {
@@ -68,12 +70,18 @@ pub struct TranscriptPanel {
     fix: Option<(usize, String, bool)>,
     /// Which recording is shown, when there are several.
     take: Id,
-    /// How far down the text is, and how far down it is on its way to.
+    /// How far down the text is, and the word it is on its way to.
     y: f32,
-    to: Option<f32>,
+    to: Option<usize>,
+    /// While the width changes: the word that was the first one in sight, and how far it was from the top.
+    held: Option<(usize, f32)>,
     playing: bool,
     /// The person took the text somewhere else while the video played, and it stays there.
     away: bool,
+    /// What plays does not move it before this time: the second click of a double one has to find the same word.
+    still: f64,
+    /// What is left of a flick on the touch pad no longer counts.
+    spent: bool,
 }
 
 /// Paragraphs of a transcript: they end where the voice rests or a sentence closes a long stretch.
@@ -222,6 +230,10 @@ impl TranscriptPanel {
     pub fn has_choice(&self) -> bool {
         self.pick.is_some()
     }
+    /// A word is being typed over. Escape takes the focus from the field before anyone hears of the key.
+    pub fn typing(&self, ui: &Ui) -> bool {
+        self.fix.is_some() && ui.memory(|m| m.had_focus_last_frame(field()))
+    }
     pub fn ui(&mut self, ui: &mut Ui, d: &mut Desk) {
         let spoken: Vec<(Id, String)> = d
             .p()
@@ -248,24 +260,21 @@ impl TranscriptPanel {
             });
             return;
         }
-        // Follows the needle from one recording to the next.
+        // Follows the needle from one recording to the next, once whoever types over a word is done with it.
         let known = |id: &Id| spoken.iter().any(|s| s.0 == *id);
         let here = d.doc.map().at(d.playhead).and_then(|s| s.take.clone());
         let take = here
-            .filter(known)
+            .filter(|id| known(id) && self.fix.is_none())
             .or_else(|| Some(self.take.clone()).filter(known))
             .unwrap_or_else(|| spoken[0].0.clone());
         if take != self.take {
-            if let Some((i, text, _)) = self.fix.take() {
-                self.set(d, i, &text);
-            }
-            self.take = take;
-            self.pick = None;
             // Another text, from its beginning to where the needle is.
-            self.y = 0.0;
-            self.to = Some(0.0);
-            self.away = false;
-            d.read = -1;
+            *self = Self {
+                take,
+                playing: self.playing,
+                ..Default::default()
+            };
+            d.taken = true;
         }
         self.bar(ui, d);
         ui.add_space(4.0);
@@ -281,44 +290,47 @@ impl TranscriptPanel {
         let p = d.p().clone();
         let Some(take) = p.take(&self.take) else { return };
         let Some(tr) = &take.transcript else { return };
-        ui.horizontal(|ui| {
-            ui.set_min_height(kit::ROW);
-            let Some(r) = self.chosen().filter(|r| r.end <= tr.words.len()) else {
-                kit::note(ui, t(K::TranscriptHint));
-                return;
-            };
-            ui.spacing_mut().item_spacing.x = 6.0;
-            if ui
-                .button(format!("{}  {}", ic::SCISSORS, t(K::CutWord)))
-                .clicked()
-            {
-                self.cut(d, r.clone());
-                return;
+        // The same place for whatever is in it: what grew with the choice of a word would move the text.
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), kit::ROW), Sense::hover());
+        let ui = &mut ui.new_child(
+            UiBuilder::new()
+                .max_rect(row)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        let Some(r) = self.chosen().filter(|r| r.end <= tr.words.len()) else {
+            kit::note(ui, t(K::TranscriptHint));
+            return;
+        };
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let button = |ui: &mut Ui, icon: &str, name: &str| {
+            if row.width() >= ROOMY {
+                return ui.button(format!("{icon}  {name}"));
             }
-            if ui.button(t(K::Restore)).clicked() {
-                let span = TimeRange::new(tr.words[r.start].start, tr.words[r.end - 1].end);
-                d.restore(&take.id, span);
-                self.pick = None;
-                return;
-            }
-            if r.len() == 1
-                && ui
-                    .button(format!("{}  {}", ic::PENCIL_SIMPLE, t(K::Correct)))
-                    .clicked()
-            {
-                self.fix = Some((r.start, tr.words[r.start].text.clone(), true));
-            }
-        });
+            let b = ui.button(icon);
+            b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+            b.on_hover_text(name)
+        };
+        if button(ui, ic::SCISSORS, t(K::CutWord)).clicked() {
+            self.cut(d, r);
+            return;
+        }
+        if ui.button(t(K::Restore)).clicked() {
+            let span = TimeRange::new(tr.words[r.start].start, tr.words[r.end - 1].end);
+            d.restore(&take.id, span);
+            self.pick = None;
+            return;
+        }
+        if r.len() == 1 && button(ui, ic::PENCIL_SIMPLE, t(K::Correct)).clicked() {
+            self.fix = Some((r.start, tr.words[r.start].text.clone(), true));
+        }
     }
 
     fn cut(&mut self, d: &mut Desk, r: Range<usize>) {
-        let at = d.playhead;
         let n = r.len();
         if d.doc.op(EditOp::CutWords {
             take: self.take.clone(),
             words: r.collect(),
         }) {
-            d.go(at.min(d.doc.duration()));
             d.say(
                 if n == 1 {
                     t(K::OneWordCut).into()
@@ -331,7 +343,7 @@ impl TranscriptPanel {
         }
     }
 
-    fn lay_out(&mut self, ui: &Ui, d: &Desk, width: f32) {
+    fn lay_out(&mut self, ui: &Ui, d: &Desk, width: f32, h: f32) {
         let key = (d.doc.track_rev(), width.round() as u32, self.take.clone());
         if self.key == key {
             return;
@@ -340,6 +352,7 @@ impl TranscriptPanel {
             return;
         };
         let same_width = self.key.1 == key.1 && self.key.2 == key.2;
+        self.held = self.held.or_else(|| self.first());
         self.key = key;
         let mut old: Vec<Laid> = std::mem::take(&mut self.laid);
         let mut y = 0.0;
@@ -355,37 +368,88 @@ impl TranscriptPanel {
             y += h + 14.0;
         }
         self.height = y;
-    }
-
-    fn words(&mut self, ui: &mut Ui, d: &mut Desk) {
-        let reveal = d.reveal.take();
-        // Any change takes a needle that rests past the last picture back to it.
-        let end = (d.doc.duration() - 1).max(0);
-        let by = d.playhead.min(end) - d.read.min(end);
-        // What plays moves it a little at a time. All else is the person taking it somewhere, and there goes the text.
-        let alone = d.playing && self.playing && (0..SEC).contains(&by);
-        if reveal.is_some() || !alone && (by != 0 || d.playing) {
-            self.away = false;
+        // Longer or shorter lines, or something else further up: what is being read stays where it is.
+        if let Some((word, below)) = self.held {
+            let top = self.place(word).map_or(self.y, |q| q.top() - below);
+            self.y = top.clamp(0.0, (y - h).max(0.0));
         }
+    }
+    /// The first word in sight, and how far it is from the top.
+    fn first(&self) -> Option<(usize, f32)> {
+        let from = self.laid.partition_point(|l| l.y <= self.y).saturating_sub(1);
+        let words = self.laid[from..].iter().flat_map(|l| &l.p.bits);
+        words
+            .filter_map(|b| match b.what {
+                What::Word(i) => Some((i, self.place(i)?)),
+                What::Pause(_) => None,
+            })
+            .find(|(_, q)| q.bottom() > self.y)
+            .map(|(i, q)| (i, q.top() - self.y))
+    }
+    /// How far down the text has to be for a word to be in sight: the least that does it, with some of what is around.
+    fn aim(&self, word: usize, h: f32) -> f32 {
+        let end = (self.height - h).max(0.0);
+        let to = |q: Rect| {
+            self.y
+                .max(q.bottom() + 60.0 - h)
+                .min(q.top() - 60.0)
+                .clamp(0.0, end)
+        };
+        self.place(word).map_or(self.y, to)
+    }
+    /// Takes the text to the needle when the person took it somewhere, and along with what plays.
+    fn follow(&mut self, ui: &Ui, d: &mut Desk, now: Option<usize>, area: Rect) {
+        let begins = d.playing && !self.playing;
         self.playing = d.playing;
-
-        let mut area = egui::ScrollArea::vertical()
-            .id_salt("transcript")
-            .auto_shrink(false);
+        if begins || d.taken {
+            self.away = false;
+            self.spent = true;
+        }
+        let h = area.height();
+        // It waits for whoever is typing over a word.
+        if self.fix.is_none() && (d.taken || ui.input(|i| i.time) >= self.still) {
+            let taken = std::mem::take(&mut d.taken);
+            if let Some(word) = now.filter(|_| taken || d.playing) {
+                let rest = self.to.map_or(self.y, |w| self.aim(w, h));
+                let at = self.place(word).map_or(rest, |q| q.center().y) - rest;
+                if (30.0..=h - 30.0).contains(&at) {
+                    self.away = false;
+                } else if !self.away {
+                    self.to = Some(word);
+                }
+            }
+        }
         // Not with `scroll_to_rect`: asked again on the way, as a needle being dragged does, it stops somewhere else.
-        if let Some(to) = self.to {
+        if let Some(to) = self.to.map(|w| self.aim(w, h)) {
+            self.held = None;
             let left = (to - self.y) * (-20.0 * ui.input(|i| i.stable_dt)).exp();
             if left.abs() > 0.5 {
                 self.y = to - left;
+                ui.ctx().request_repaint();
             } else {
                 self.y = to;
                 self.to = None;
             }
-            area = area.vertical_scroll_offset(self.y);
         }
+        // On a Mac a flick goes on for a second or two after the fingers left.
+        self.spent &= ui.input(|i| i.scroll_source()) == Some(egui::MouseWheelSource::Momentum);
+        if self.spent && ui.rect_contains_pointer(area) {
+            ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
+        }
+    }
+
+    fn words(&mut self, ui: &mut Ui, d: &mut Desk) {
+        let place = ui.available_rect_before_wrap();
+        let width = place.width() - 10.0;
+        self.lay_out(ui, d, width, place.height());
+        let now = self.word_at(d, d.playhead);
+        self.follow(ui, d, now.map(|n| n.0), place);
+
+        let area = egui::ScrollArea::vertical()
+            .id_salt("transcript")
+            .auto_shrink(false)
+            .vertical_scroll_offset(self.y);
         let out = area.show(ui, |ui| {
-            let width = ui.available_width() - 10.0;
-            self.lay_out(ui, d, width);
             let (rect, resp) = ui.allocate_exact_size(
                 vec2(width, self.height.max(ui.available_height())),
                 Sense::click_and_drag(),
@@ -398,7 +462,6 @@ impl TranscriptPanel {
             else {
                 return false;
             };
-            let now = self.word_at(d, d.playhead);
             let seen = ui.clip_rect();
             let hover = ui
                 .ctx()
@@ -445,38 +508,18 @@ impl TranscriptPanel {
             }
             self.point(ui, d, &resp, rect);
             self.correct(ui, d, rect, words);
-            let hand = resp.is_pointer_button_down_on();
-            // It waits for whoever is typing over a word.
-            if self.fix.is_some() {
-                return hand;
-            }
-            let show = reveal.and_then(|t| self.word_at(d, t));
-            let show = show.or(now.filter(|_| by != 0));
-            // A click in here takes it to a word that is in sight.
-            d.read = d.playhead;
-            if let Some(q) = show.and_then(|(i, _)| self.place(i)) {
-                let h = seen.height();
-                let rest = self.to.unwrap_or(self.y);
-                if (rest + 30.0..=rest + h - 30.0).contains(&q.center().y) {
-                    self.away = false;
-                } else if !self.away {
-                    // The least that brings it in sight, with some of what is around it.
-                    let to = self.y.max(q.bottom() + 60.0 - h).min(q.top() - 60.0);
-                    self.to = Some(to.clamp(0.0, (rect.height() - h).max(0.0)));
-                }
-            }
-            hand
+            resp.is_pointer_button_down_on()
         });
         let y = out.state.unclamped_offset().y;
-        // The wheel, the bar or a finger.
         if out.inner || (y - self.y).abs() > 0.1 {
-            self.to = None;
-            self.away = d.playing;
+            self.held = None;
+            // The wheel, the bar or a finger; or a field that opens at the edge, and has to be seen whole.
+            if self.fix.is_none() {
+                self.to = None;
+                self.away = d.playing;
+            }
         }
         self.y = y;
-        if self.to.is_some() {
-            ui.ctx().request_repaint();
-        }
     }
 
     /// The word to look at for a moment of the finished video: the last one that had begun, or the first one to come.
@@ -528,6 +571,7 @@ impl TranscriptPanel {
         let under = find(resp.interact_pointer_pos());
         if resp.drag_started() {
             if let Some(What::Word(i)) = pressed {
+                d.select(Sel::None);
                 self.pick = Some((i, i));
                 self.dragging = true;
                 self.fix = None;
@@ -551,7 +595,7 @@ impl TranscriptPanel {
                         Some((a, _)) if shift => Some((a, i)),
                         _ => Some((i, i)),
                     };
-                    d.sel = Sel::None;
+                    d.select(Sel::None);
                     let start = d
                         .p()
                         .take(&self.take)
@@ -560,7 +604,10 @@ impl TranscriptPanel {
                         .map(|w| w.start);
                     let at = start.and_then(|s| d.doc.map().source_to_timeline_or_next(&self.take, s + 1));
                     if let (Some(at), false) = (at, shift) {
-                        d.go(at);
+                        d.show(at);
+                        // The word is in sight. What is said after it is followed again, and not at once.
+                        self.away = false;
+                        self.still = ui.input(|i| i.time) + 0.4;
                     }
                 }
                 Some(What::Pause(r)) => d.restore(&self.take.clone(), r),
@@ -607,7 +654,7 @@ impl TranscriptPanel {
         );
         let resp = c.add(
             egui::TextEdit::singleline(&mut text)
-                .id(UiId::unique("fix-word"))
+                .id(field())
                 .frame(egui::Frame::NONE)
                 .margin(egui::Margin::symmetric(8, 6))
                 .desired_width(w - 16.0),
@@ -692,6 +739,11 @@ impl TranscriptPanel {
     }
 }
 
+/// Where a word is typed over.
+fn field() -> UiId {
+    UiId::unique("fix-word")
+}
+
 /// Where a piece of the text landed: one rectangle per line it touches.
 fn spots(g: &Galley, at: &Range<usize>, text: &str) -> Vec<Rect> {
     let count = |b: usize| text.get(..b).map_or(0, |s| s.chars().count());
@@ -721,6 +773,7 @@ fn spots(g: &Galley, at: &Range<usize>, text: &str) -> Vec<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use takeo_core::time::SEC;
 
     fn project() -> Project {
         let w = |s: &str, a: Us, b: Us| Word::new(s, a * 100 * MS, b * 100 * MS);
@@ -973,8 +1026,9 @@ mod tests {
         p.clips.retain(|c| c.take_id() == Some("a"));
         let mut h = on(p);
         let begins = top(&h);
-        h.state_mut().desk.playhead = LONG;
+        h.state_mut().desk.go(LONG);
         assert!(read(&mut h, last(LONG)));
+        h.state_mut().desk.playhead = LONG;
         wheel(&mut h, 50_000.0);
         assert_eq!(top(&h), begins);
         assert!(h.state_mut().desk.doc.op(EditOp::SetWord {
@@ -1114,13 +1168,18 @@ mod tests {
         assert_eq!(word(&h, 0, 7), "outro");
     }
 
-    /// The needle goes to another recording while a word is being typed over.
+    /// The needle goes to another recording while a word is being typed over: the text waits, and so do the letters.
     #[test]
     fn a_word_is_corrected_in_its_own_recording() {
         let mut h = book();
-        type_over(&mut h, 5, "certo");
-        h.state_mut().desk.go(CARD + LONG + 5 * SEC);
+        h.state_mut().desk.playing = true;
+        type_over(&mut h, 5, "cer");
+        h.state_mut().desk.playhead = CARD + LONG + 5 * SEC;
         h.run_steps(3);
+        h.event(egui::Event::Text("to".into()));
+        h.run_steps(3);
+        assert_eq!(h.state().panel.take, "a");
+        // Closed with a click somewhere else.
         h.drag_at(pos2(2.0, 2.0));
         h.drop_at(pos2(2.0, 2.0));
         h.run_steps(10);
@@ -1128,5 +1187,240 @@ mod tests {
         assert_eq!(h.state().panel.fix, None);
         assert_eq!(word(&h, 1, 5), "b5");
         assert_eq!(word(&h, 0, 5), "certo");
+        // The recording goes away with a word open.
+        h.run_steps(60);
+        type_over(&mut h, 5, "nada");
+        let mut p = h.state().desk.p().clone();
+        p.clips.retain(|c| c.take_id() != Some("b"));
+        p.takes.pop();
+        h.state_mut().desk.doc.replace(p);
+        h.run_steps(10);
+        assert_eq!(h.state().panel.take, "a");
+        assert_eq!(h.state().panel.fix, None);
+        assert_eq!(word(&h, 0, 5), "certo");
+    }
+
+    /// The exact time of the pause, or the last picture, comes a little later than the news that it stopped.
+    #[test]
+    fn a_pause_does_not_move_the_text() {
+        for late in 0..3 {
+            let mut h = book();
+            h.state_mut().desk.go(CARD + 600 * SEC);
+            h.state_mut().desk.playing = true;
+            h.run_steps(60);
+            play(&mut h, SEC);
+            wheel(&mut h, 900.0);
+            let away = top(&h);
+            h.state_mut().desk.playing = false;
+            h.run_steps(late);
+            h.state_mut().desk.playhead += 14 * MS;
+            h.run_steps(60);
+            assert_eq!(top(&h), away, "{late}");
+        }
+    }
+
+    /// What is chosen in another part of the text does not take what plays there, nor the text away from it.
+    #[test]
+    fn a_cut_does_not_move_the_text() {
+        for playing in [true, false] {
+            let mut h = book();
+            h.state_mut().desk.go(CARD + 600 * SEC);
+            h.state_mut().desk.playing = playing;
+            h.run_steps(60);
+            wheel(&mut h, 900.0);
+            let away = top(&h);
+            let seen = |h: &Book, y: f32| {
+                let p = &h.state().panel;
+                (0..2400)
+                    .find(|i| p.place(*i).unwrap().top() + top(h) > y)
+                    .unwrap()
+            };
+            let first = seen(&h, 200.0);
+            let (a, b) = (spot(&h, first), spot(&h, first + 2));
+            h.drag_at(a);
+            h.run_steps(2);
+            h.hover_at(b);
+            h.run_steps(2);
+            h.drop_at(b);
+            h.run_steps(2);
+            h.state_mut().desk.seek = None;
+            let at = h.state().desk.playhead;
+            h.key_press(Key::Delete);
+            h.run_steps(2);
+            assert_eq!(h.state().desk.p().clips[1].cuts.len(), 1);
+            assert_eq!((h.state().desk.seek, h.state().desk.playhead), (None, at));
+            if playing {
+                play(&mut h, SEC);
+            }
+            h.run_steps(60);
+            assert_eq!(top(&h), away, "playing: {playing}");
+        }
+    }
+
+    /// Whole lines at both ends of what is in sight, where a word is not yet comfortable to read.
+    #[test]
+    fn a_click_on_a_word_goes_on_from_there() {
+        for (ahead, low) in [(-900.0, true), (-900.0, false), (900.0, true), (0.0, true)] {
+            let mut h = book();
+            h.state_mut().desk.go(CARD + 600 * SEC);
+            h.state_mut().desk.playing = true;
+            assert!(read(&mut h, last(600 * SEC)));
+            if ahead != 0.0 {
+                wheel(&mut h, ahead);
+            }
+            let still = top(&h);
+            let all: Vec<_> = (0..2400)
+                .filter(|i| i % 80 < 70)
+                .map(|i| (i, spot(&h, i).y))
+                .collect();
+            let inside = || all.iter().filter(|(_, y)| (55.0..418.0).contains(y));
+            let edge = if low {
+                inside().next_back()
+            } else {
+                inside().next()
+            }
+            .unwrap()
+            .0;
+            // Twice, to correct it: it does not run from the pointer, and only makes room for the field.
+            type_over(&mut h, edge, "certo");
+            assert!((top(&h) - still).abs() < 12.0);
+            h.key_press(Key::Enter);
+            play(&mut h, SEC);
+            assert_eq!(word(&h, 0, edge), "certo");
+            h.run_steps(60);
+            // Once, to go on from there.
+            let at = spot(&h, edge);
+            h.drag_at(at);
+            h.run_steps(5);
+            h.drop_at(at);
+            h.run_steps(1);
+            let now = |h: &Book| last(h.state().desk.playhead - CARD);
+            assert_eq!(now(&h), edge);
+            for s in 0..25 {
+                play(&mut h, SEC);
+                let y = spot(&h, now(&h)).y;
+                assert!((60.0..420.0).contains(&y), "{ahead} {low}, second {s}: {y}");
+            }
+        }
+        // With the video stopped it stays as it is.
+        let mut h = book();
+        wheel(&mut h, -900.0);
+        let still = top(&h);
+        let all: Vec<_> = (0..2400).map(|i| (i, spot(&h, i).y)).collect();
+        let edge = all.iter().rfind(|(_, y)| *y < 418.0).unwrap().0;
+        let at = spot(&h, edge);
+        h.drag_at(at);
+        h.drop_at(at);
+        h.run_steps(60);
+        assert_ne!(h.state().desk.playhead, 0);
+        assert_eq!(top(&h), still);
+        // The needle taken somewhere else right after it: nobody clicks here twice, and there goes the text.
+        h.drag_at(at);
+        h.drop_at(at);
+        h.run_steps(1);
+        h.state_mut().desk.go(CARD + 900 * SEC);
+        h.run_steps(4);
+        assert_ne!(top(&h), still);
+        assert!(read(&mut h, last(900 * SEC)));
+    }
+
+    /// The edge of the panel is dragged, or the window changes size.
+    #[test]
+    fn another_width_keeps_the_place() {
+        let first = |h: &Book| {
+            let p = &h.state().panel;
+            (0..2400).find(|i| p.place(*i).unwrap().bottom() > p.y).unwrap()
+        };
+        let mut h = book();
+        h.state_mut().desk.go(CARD + 900 * SEC);
+        assert!(read(&mut h, last(900 * SEC)));
+        for turn in [0.0, -700.0] {
+            wheel(&mut h, turn);
+            let first = first(&h);
+            let before = spot(&h, first).y;
+            for width in [300.0, 262.0, 420.0, 340.0] {
+                h.set_size(vec2(width, 430.0));
+                h.run_steps(10);
+                let now = spot(&h, first).y;
+                assert!((now - before).abs() < 1.5, "{turn} {width}: {before} {now}");
+            }
+        }
+        // Read further on with a word open: that is the place to keep.
+        let there = first(&h) + 40;
+        type_over(&mut h, there, "certo");
+        wheel(&mut h, -500.0);
+        let there = first(&h);
+        let before = spot(&h, there).y;
+        h.key_press(Key::Enter);
+        h.run_steps(30);
+        assert!((spot(&h, there).y - before).abs() < 1.5);
+        // On the way to the needle: it still gets there.
+        h.state_mut().desk.go(CARD + 100 * SEC);
+        h.run_steps(4);
+        h.set_size(vec2(270.0, 430.0));
+        assert!(read(&mut h, last(100 * SEC)));
+    }
+
+    /// A row of buttons wider than the panel would widen it, and the text would run from the pointer.
+    #[test]
+    fn what_can_be_done_with_a_word_fits_in_the_narrowest_panel() {
+        use egui_kittest::kittest::Queryable;
+        for lang in [crate::i18n::Lang::PtBr, crate::i18n::Lang::En] {
+            let _turn = crate::fake::speak(lang);
+            for row in [208.0, ROOMY - 1.0, ROOMY, 300.0] {
+                let mut h = book();
+                h.set_size(vec2(row + 16.0, 430.0));
+                h.run_steps(5);
+                let text = h.state().panel.key.1;
+                let at = spot(&h, 3);
+                h.drag_at(at);
+                h.drop_at(at);
+                h.run_steps(5);
+                assert_eq!(h.state().panel.key.1, text, "{row}");
+                assert_eq!(spot(&h, 3), at);
+                let name = |icon: &str, k| match row >= ROOMY {
+                    true => format!("{icon}  {}", t(k)),
+                    false => t(k).to_owned(),
+                };
+                h.get_by_label(&name(ic::SCISSORS, K::CutWord));
+                let last = h.get_by_label(&name(ic::PENCIL_SIMPLE, K::Correct)).rect();
+                assert!(last.right() <= row + 8.0, "{lang:?} {row}: {last}");
+            }
+        }
+    }
+
+    /// On a Mac the text goes on by itself for a second or two after the fingers leave the touch pad.
+    #[test]
+    fn what_is_left_of_a_flick_does_not_keep_the_text_from_the_needle() {
+        let flick = |h: &mut Book, from: f32, n: usize| {
+            for i in 0..n {
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    source: egui::MouseWheelSource::Momentum,
+                    delta: vec2(0.0, -from * 0.97f32.powi(i as i32)),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                });
+                h.step();
+            }
+        };
+        for playing in [false, true] {
+            let mut h = book();
+            h.hover_at(pos2(170.0, 250.0));
+            flick(&mut h, 60.0, 20);
+            assert!(top(&h) < -400.0);
+            if playing {
+                h.state_mut().desk.playing = true;
+            } else {
+                h.state_mut().desk.go(0);
+            }
+            flick(&mut h, 30.0, 90);
+            assert!(read(&mut h, 0), "playing: {playing}");
+            // The next one is the hand again.
+            h.run_steps(30);
+            flick(&mut h, 60.0, 40);
+            h.run_steps(30);
+            assert!(top(&h) < -400.0, "playing: {playing}");
+        }
     }
 }
