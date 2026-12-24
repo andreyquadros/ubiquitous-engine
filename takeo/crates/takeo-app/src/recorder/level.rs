@@ -84,12 +84,14 @@ pub fn listen(mic: &DeviceInfo) -> Option<Box<dyn Meter>> {
 
 fn open(mic: &DeviceInfo, ear: Arc<Ear>) -> Result<cpal::Stream, cpal::Error> {
     let host = cpal::default_host();
-    let mut devices = host.input_devices()?;
-    let same = |d: &cpal::Device| {
-        d.id().is_ok_and(|i| i.id() == mic.id) || d.description().is_ok_and(|x| x.name() == mic.name)
-    };
-    let device = devices
-        .find(same)
+    let all: Vec<_> = host.input_devices()?.collect();
+    let named = |d: &&cpal::Device| d.description().is_ok_and(|x| x.name() == mic.name);
+    let device = all
+        .iter()
+        .find(|d| d.id().is_ok_and(|i| i.id() == mic.id))
+        // Two equal microphones have the same name: it only counts when none has the identifier.
+        .or_else(|| all.iter().find(named))
+        .cloned()
         .or_else(|| mic.default.then(|| host.default_input_device()).flatten())
         .ok_or_else(|| cpal::Error::with_message(cpal::ErrorKind::DeviceNotAvailable, mic.name.clone()))?;
     let cfg = device.default_input_config()?;

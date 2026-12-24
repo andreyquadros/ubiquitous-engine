@@ -137,13 +137,14 @@ impl Floating {
     }
     /// Brings the window where it belongs, and then goes after it. True when somebody moved it.
     pub fn follow(&mut self, ctx: &egui::Context) -> bool {
+        let now = Map::of(ctx, self.at).global_rect(ctx.content_rect());
         if let Some(to) = self.to {
             if hold(ctx, to) {
-                self.to = None;
+                // Where the system left it, which may be a little to the side: nobody moved it.
+                (self.at, self.to) = (now, None);
             }
             return false;
         }
-        let now = Map::of(ctx, self.at).global_rect(ctx.content_rect());
         let moved = (now.x, now.y) != (self.at.x, self.at.y);
         self.at = now;
         moved
@@ -277,6 +278,12 @@ mod tests {
         assert_eq!(pass(&mut f, (400.0, 10.0)), (false, None));
         f.go(at(7.0, 8.0));
         assert_eq!(pass(&mut f, (400.0, 10.0)), (false, Some((7.0, 8.0))));
+        // Rounded to a whole pixel, or not allowed there at all: nobody moved it.
+        for (told, is) in [((50.4, 60.3), (50.0, 60.0)), ((50.0, 0.0), (50.0, 25.0))] {
+            let mut f = Floating::new(at(told.0, told.1), 1.0);
+            assert!((0..12).all(|_| !pass(&mut f, is).0), "{told:?}");
+            assert!(pass(&mut f, (80.0, 90.0)).0);
+        }
     }
     #[test]
     fn a_window_is_brought_back_into_the_display() {
