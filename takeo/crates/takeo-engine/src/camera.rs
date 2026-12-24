@@ -4,9 +4,11 @@
 use crate::decode::Reader;
 use crate::project::label;
 use crate::{face, pipeline, Error, ProjectDir, Result};
+use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use takeo_core::autoedit::{self, AutoEditOptions, TakeAnalysis};
 use takeo_core::model::{CameraSpan, CutReason, FaceAt, Id, MediaRef, Origin, Project, Take};
 use takeo_core::time::{merge_ranges, TimeRange, Us, SEC};
@@ -135,57 +137,100 @@ pub(crate) fn watch(
 ) -> Result<Seen, Error> {
     let takes = p.takes.iter().filter(|t| p.camera.enabled && t.camera.is_some());
     let takes: Vec<(&Take, &TakeAnalysis)> = takes.filter_map(|t| Some((t, analyses.get(&t.id)?))).collect();
-    // Seconds to look at: every other one where the screen stands still, of it and of the camera, and for the face the
-    // camera all along.
     let still = takes
         .iter()
         .map(|(t, a)| autoedit::still_stretches(t, a, options));
     let still: Vec<Vec<TimeRange>> = still.collect();
-    let screen = |i: usize| still[i].iter().map(|r| r.len()).sum::<Us>() / 2;
-    let camera = |i: usize| {
-        if p.camera.center_face && takes[i].0.faces.is_none() {
-            takes[i].0.duration
-        } else {
-            0
-        }
-    };
-    let all = (0..takes.len()).map(|i| 2 * screen(i) + camera(i)).sum::<Us>();
-    let all = all.max(1) as f32;
-
-    let (mut seen, mut done) = (Seen::default(), 0);
-    let mut told = |done: Us, k: f32, of: Us| progress((done as f32 + k * of as f32) / all);
+    // With the seconds to look at: every other one where the screen stands still, of it and of the camera, and for the
+    // face the camera all along.
+    let mut looks: Vec<(usize, Eyes, Us)> = vec![];
     for (i, (t, _)) in takes.iter().enumerate() {
-        let looks = [
-            (Some(&t.screen), moving as Look),
-            (t.camera.as_ref(), lifeless as Look),
-        ];
-        for (file, look) in looks.into_iter().filter(|_| screen(i) > 0) {
-            let Some(file) = file else { continue };
-            let told = &mut |k| told(done, k, screen(i));
-            match film(dir, file, SMALL).and_then(|mut f| look(&mut f, &still[i], told, cancel)) {
-                Ok(m) => seen.moving.entry(t.id.clone()).or_default().extend(m),
-                Err(_) if cancel.load(Ordering::Relaxed) => return Err(Error::Cancelled),
-                // Then nobody knows, as before anybody looked.
-                Err(e) => tracing::warn!(take = %t.id, file = file.path, "no pictures: {e:#}"),
-            }
-            done += screen(i);
+        let alone = still[i].iter().map(|r| r.len()).sum::<Us>() / 2;
+        if alone > 0 {
+            looks.push((i, Eyes::On(&t.screen, moving), alone));
+            looks.extend(t.camera.iter().map(|c| (i, Eyes::On(c, lifeless), alone)));
         }
-        if camera(i) > 0 {
-            match find_faces(dir, t, &mut |k| told(done, k, camera(i)), cancel) {
-                Ok(f) => {
-                    seen.faces.insert(t.id.clone(), f);
-                }
-                Err(_) if cancel.load(Ordering::Relaxed) => return Err(Error::Cancelled),
-                Err(e) => seen.warnings.push(format!(
-                    "A câmera de “{}” não pôde ser centralizada no rosto: {e:#}.",
-                    label(t)
-                )),
+        if p.camera.center_face && t.faces.is_none() {
+            looks.push((i, Eyes::Face, t.duration));
+        }
+    }
+    let look = |n: usize, told: &mut dyn FnMut(f32)| {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled.into());
+        }
+        let i = looks[n].0;
+        Ok(match &looks[n].1 {
+            Eyes::On(file, look) => {
+                Found::Moving(look(&mut film(dir, file, SMALL)?, &still[i], told, cancel)?)
             }
-            done += camera(i);
+            Eyes::Face => Found::Faces(find_faces(dir, takes[i].0, told, cancel)?),
+        })
+    };
+    let share: Vec<f32> = looks.iter().map(|l| l.2 as f32).collect();
+
+    let mut seen = Seen::default();
+    for (n, found) in at_once(&share, look, progress).into_iter().enumerate() {
+        let t = takes[looks[n].0].0;
+        match (found, &looks[n].1) {
+            (Ok(Found::Moving(m)), _) => seen.moving.entry(t.id.clone()).or_default().extend(m),
+            (Ok(Found::Faces(f)), _) => {
+                seen.faces.insert(t.id.clone(), f);
+            }
+            (Err(_), _) if cancel.load(Ordering::Relaxed) => return Err(Error::Cancelled),
+            // Then nobody knows, as before anybody looked.
+            (Err(e), Eyes::On(file, _)) => {
+                tracing::warn!(take = %t.id, file = file.path, "no pictures: {e:#}")
+            }
+            (Err(e), Eyes::Face) => seen.warnings.push(format!(
+                "A câmera de “{}” não pôde ser centralizada no rosto: {e:#}.",
+                label(t)
+            )),
         }
     }
     progress(1.0);
     Ok(seen)
+}
+
+/// What is looked for in the films of a take.
+enum Eyes<'a> {
+    On(&'a MediaRef, Look),
+    Face,
+}
+enum Found {
+    Moving(Vec<TimeRange>),
+    Faces(Vec<FaceAt>),
+}
+/// Does what takes these shares of the time, a few at once, because each one spends most of it reading a file of its
+/// own. The answers come in order.
+fn at_once<T: Send>(
+    share: &[f32],
+    work: impl Fn(usize, &mut dyn FnMut(f32)) -> Result<T> + Sync,
+    progress: &mut dyn FnMut(f32),
+) -> Vec<Result<T>> {
+    /// The looks of one take. More of them would only wait for one another.
+    const HANDS: usize = 3;
+    let told: Vec<AtomicU32> = share.iter().map(|_| AtomicU32::new(0)).collect();
+    let (next, done) = (AtomicUsize::new(0), Mutex::new(vec![]));
+    let hand = || loop {
+        let n = next.fetch_add(1, Ordering::Relaxed);
+        let Some(told) = told.get(n) else { break };
+        let r = work(n, &mut |k| told.store(k.to_bits(), Ordering::Relaxed));
+        told.store(1f32.to_bits(), Ordering::Relaxed);
+        done.lock().push((n, r));
+    };
+    let all = share.iter().sum::<f32>().max(1.0);
+    std::thread::scope(|s| {
+        let hands: Vec<_> = (0..HANDS.min(share.len())).map(|_| s.spawn(hand)).collect();
+        while !hands.iter().all(|h| h.is_finished()) {
+            let done = share.iter().zip(&told);
+            let done = done.map(|(s, k)| s * f32::from_bits(k.load(Ordering::Relaxed)));
+            progress(done.sum::<f32>() / all);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let mut done = done.into_inner();
+    done.sort_by_key(|(n, _)| *n);
+    done.into_iter().map(|(_, r)| r).collect()
 }
 
 /// Longest side of a picture that is only compared with the next one.
@@ -385,6 +430,34 @@ mod tests {
     }
     fn secs(a: Us, b: Us) -> TimeRange {
         TimeRange::new(a * SEC, b * SEC)
+    }
+
+    #[test]
+    fn what_is_done_at_once_is_told_as_one_thing() {
+        // The first ones end last.
+        let (busy, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let work = |n: usize, told: &mut dyn FnMut(f32)| {
+            most.fetch_max(busy.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+            for k in 1..=4 {
+                std::thread::sleep(Duration::from_millis(30 / (n as u64 + 1)));
+                told(k as f32 / 4.0);
+            }
+            busy.fetch_sub(1, Ordering::Relaxed);
+            match n {
+                2 => anyhow::bail!("two"),
+                n => Ok(n),
+            }
+        };
+        let mut told = vec![];
+        let r = at_once(&[4.0, 1.0, 1.0, 2.0, 2.0], work, &mut |k| told.push(k));
+        let r: Vec<_> = r.into_iter().map(|r| r.map_err(|e| e.to_string())).collect();
+        assert_eq!(r, [Ok(0), Ok(1), Err("two".into()), Ok(3), Ok(4)]);
+        assert_eq!(most.into_inner(), 3);
+        assert!(
+            told.is_sorted() && told.iter().all(|k| (0.0..=1.0).contains(k)),
+            "{told:?}"
+        );
+        assert!(at_once(&[], |n, _| Ok(n), &mut |_| {}).is_empty());
     }
 
     #[test]
