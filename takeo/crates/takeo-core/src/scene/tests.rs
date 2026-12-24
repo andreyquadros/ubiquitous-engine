@@ -1537,27 +1537,38 @@ fn a_caption_read_while_the_camera_grows_is_not_left_over_the_mouth() {
         })
     };
     let rect = |ctx: &SceneContext, t: Us| caption(ctx, t, 1080, 1080).unwrap().rect;
-    let small = square(&|_| {});
     let alone = square(&|p| p.camera.enabled = false);
-    // The small camera leaves no room at its side, and the caption goes above it.
-    let above = |c: &&Cue| {
-        c.end - c.start > SEC && c.start > SEC && rect(&small, c.start).y < rect(&alone, c.start).y - 50.0
-    };
-    let cues: Vec<&Cue> = small.cues.iter().filter(above).collect();
-    assert!(cues.len() > 3, "{}", cues.len());
-    for cue in cues {
-        let part = |k: Us| cue.start + (cue.end - cue.start) * k / 10;
-        // Wherever it is the longest there is nothing under it: the mouth, or the small camera.
-        for (from, to, full) in [
-            (part(2), 40 * SEC, true),
-            (part(8), 40 * SEC, false),
-            (0, part(2), false),
-            (0, part(8), true),
-        ] {
-            let ctx = square(&|p| p.camera_spans = vec![shows(from, to, CameraLayout::Full)]);
-            let usual = rect(if full { &alone } else { &small }, cue.start);
-            for t in [cue.start, part(5), cue.end - 1] {
-                assert_eq!(rect(&ctx, t), usual, "{full} at {t}");
+    // The small camera leaves no room at its side, and the caption goes above it; with the camera over or under the
+    // screen it goes between them.
+    for layout in [
+        CameraStyle::default().layout,
+        CameraLayout::Split { camera_first: false },
+        CameraLayout::Split { camera_first: true },
+    ] {
+        let small = square(&|p| p.camera.layout = layout);
+        let above = |c: &&Cue| {
+            let up = rect(&alone, c.start).y - rect(&small, c.start).y;
+            c.end - c.start > SEC && c.start > SEC && up > 50.0
+        };
+        let cues: Vec<&Cue> = small.cues.iter().filter(above).collect();
+        assert!(cues.len() > 3, "{layout:?}: {}", cues.len());
+        for cue in cues {
+            let part = |k: Us| cue.start + (cue.end - cue.start) * k / 10;
+            // Wherever it is the longest there is nothing under it: the mouth, or the small camera.
+            for (from, to, full) in [
+                (part(2), 40 * SEC, true),
+                (part(8), 40 * SEC, false),
+                (0, part(2), false),
+                (0, part(8), true),
+            ] {
+                let ctx = square(&|p| {
+                    p.camera.layout = layout;
+                    p.camera_spans = vec![shows(from, to, CameraLayout::Full)];
+                });
+                let usual = rect(if full { &alone } else { &small }, cue.start);
+                for t in [cue.start, part(5), cue.end - 1] {
+                    assert_eq!(rect(&ctx, t), usual, "{layout:?}, {full} at {t}");
+                }
             }
         }
     }

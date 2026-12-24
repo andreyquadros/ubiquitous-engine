@@ -80,16 +80,17 @@ fn place<'a>(ctx: &SceneContext, cue: &Cue, text: &'a str, cv: &Canvas) -> Place
         cv.w * 0.86
     };
     let during = TimeRange::new(cue.start, cue.end.max(cue.start + 1));
-    // Above the small camera is the mouth of the person when they take the whole picture: read while one becomes the
-    // other, it goes where it is clear for longer.
-    let small = ctx.camera_at((cue.start + cue.end) / 2) != CameraLayout::Full;
+    // Above the small camera, or between it and the screen, is the mouth of the person when they take the whole
+    // picture: read while one becomes the other, it goes where it is clear for longer.
+    let middle = (cue.start + cue.end) / 2;
+    let small = ctx.camera_at(middle) != CameraLayout::Full;
     let bubble = ctx
         .bubble_over(during, cv)
         .filter(|_| small)
         .map(|b| grow(b, 0.02 * cv.s));
     let (top, bottom) = margins(cv);
     let seam = ctx
-        .seam_at(cue.start, cv)
+        .seam_at(middle, cv)
         .filter(|_| style.position == CaptionPosition::Bottom);
 
     let layout = |max_w: f32| {
