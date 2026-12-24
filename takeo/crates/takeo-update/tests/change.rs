@@ -471,7 +471,10 @@ impl World {
                 app.parent().unwrap(),
                 &[app.file_name().unwrap().to_str().unwrap()],
             );
-            left.extend(others(&self.updates.dir, &["helper.lock", "failed.json"]));
+            left.extend(others(
+                &self.updates.dir,
+                &["helper.lock", "alive.lock", "failed.json"],
+            ));
             left
         };
         until("clean folders", || {

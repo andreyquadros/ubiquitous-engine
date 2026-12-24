@@ -11,12 +11,16 @@ use std::time::{Duration, Instant};
 
 const PLAN: &str = "plan.json";
 const FAILED: &str = "failed.json";
-const LOCK: &str = "helper.lock";
+/// Held by the helper while it works.
+const HELPER: &str = "helper.lock";
+/// Held by a new version from its first start on, for the helper of the old one to see that it lives: the system lets
+/// go of it when a program ends, however it ends. Its name can never change either.
+const ALIVE: &str = "alive.lock";
 const FINISH: &str = "--finish-update";
 const UNDO: &str = "--undo-update";
-/// Between the end of what opens the program and the verdict that it did not open. On the Mac that is another
-/// program, which may leave before Takeo has a window.
-const GRACE: Duration = Duration::from_secs(if cfg!(target_os = "macos") { 10 } else { 1 });
+/// Longest wait for the first sign of the new version. The system may look at a program that it has never seen
+/// before letting it start.
+const PATIENCE: Duration = Duration::from_secs(120);
 
 /// Written by the old version and read by the new one: what is here may grow, but never change its name.
 #[derive(Serialize, Deserialize)]
@@ -108,7 +112,7 @@ pub fn worker_main(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
         _ => return None,
     };
     let dir = PathBuf::from(args.next()?);
-    let _at_work = lock(&dir);
+    let _at_work = lock(&dir, HELPER);
     // The system closes the other end when the program that started this one is really gone.
     let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
     let Some(plan) = Plan::read(&dir) else {
@@ -138,20 +142,21 @@ fn finish(plan: &Plan, dir: &Path) -> Result<()> {
     if !wants_to_open(dir) {
         return Ok(());
     }
-    let mut app = system::open(&plan.app).spawn()?;
-    let mut ended = None;
+    // On the Mac this is another program, which opens Takeo and leaves: what it says and when it ends proves nothing.
+    let _ = system::open(&plan.app).spawn();
+    let start = Instant::now();
     // The new version removes the plan when it has a window.
     while dir.join(PLAN).exists() {
-        if app.try_wait()?.is_some() && ended.get_or_insert_with(Instant::now).elapsed() > GRACE {
+        let over = match Plan::read(dir).is_some_and(|p| p.begun) {
+            // Nobody holds it any more.
+            true => matches!(lock(dir, ALIVE), Ok((_, Ok(())))),
+            false => start.elapsed() > PATIENCE,
+        };
+        if over {
             system::back(plan)?;
             return Err(Error::Silent);
         }
         std::thread::sleep(Duration::from_millis(200));
-    }
-    if cfg!(target_os = "macos") {
-        // It would wait for the end of Takeo.
-        let _ = app.kill();
-        let _ = app.wait();
     }
     Ok(())
 }
@@ -161,18 +166,17 @@ fn wants_to_open(dir: &Path) -> bool {
     Plan::read(dir).is_some_and(|p| p.relaunch)
 }
 
-/// Held by the helper while it works.
-fn lock(dir: &Path) -> std::io::Result<(fs::File, bool)> {
+/// The file has to be kept for as long as the lock is needed.
+fn lock(dir: &Path, name: &str) -> std::io::Result<(fs::File, Result<(), TryLockError>)> {
     // Not emptied: on Windows that is refused while someone holds it.
     let mut open = fs::OpenOptions::new();
     let f = open
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(LOCK))?;
-    // A disk without locks is not a helper at work.
-    let free = !matches!(f.try_lock(), Err(TryLockError::WouldBlock));
-    Ok((f, free))
+        .open(dir.join(name))?;
+    let mine = f.try_lock();
+    Ok((f, mine))
 }
 
 /// To call when the program starts and no other copy is running. `false`: it has to end at once, because the other
@@ -182,7 +186,9 @@ pub fn begin(dir: &Path, current: Version) -> bool {
         return true;
     };
     let new = plan.version == current;
-    if (!new || plan.begun) && lock(dir).is_ok_and(|(_, free)| !free) {
+    // A disk without locks is not a helper at work.
+    let busy = || matches!(lock(dir, HELPER), Ok((_, Err(TryLockError::WouldBlock))));
+    if (!new || plan.begun) && busy() {
         // Closed and opened again by the person: the helper is still changing the versions, and opens the right one.
         plan.relaunch = true;
         return plan.write(dir).is_err();
@@ -202,7 +208,10 @@ pub fn begin(dir: &Path, current: Version) -> bool {
             Err(e) => tracing::warn!("the version before did not come back: {e}"),
         }
     }
-    plan.begun = true;
+    // Before it says that it has begun, or the helper could take it for dead. For as long as the program lives.
+    let alive = lock(dir, ALIVE);
+    plan.begun = !matches!(alive, Ok((_, Err(TryLockError::WouldBlock))));
+    std::mem::forget(alive);
     if let Err(e) = plan.write(dir) {
         tracing::warn!("update: {e}");
     }

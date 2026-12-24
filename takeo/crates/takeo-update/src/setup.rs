@@ -117,7 +117,6 @@ pub fn back(plan: &Plan) -> Result<()> {
     copy(&plan.room, &plan.app)
 }
 
-/// Opens the program. The command ends when the program does.
 pub fn open(app: &Path) -> Command {
     Command::new(app.join(PROGRAM))
 }

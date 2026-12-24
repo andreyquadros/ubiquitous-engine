@@ -123,13 +123,12 @@ pub fn back(plan: &Plan) -> Result<()> {
         .map_err(|e| Error::Io(e.into()))
 }
 
-/// Opens the program. The command ends when the program does.
 pub fn open(app: &Path) -> Command {
     if cfg!(target_os = "macos") {
         // Through the system: the permissions belong to who was opened by it, and not to a child of the helper.
         // `-n` because the one that has just ended may still be on its list of open programs.
         let mut c = Command::new("/usr/bin/open");
-        c.args(["-n", "-W"]).arg(app);
+        c.arg("-n").arg(app);
         return c;
     }
     Command::new(app.join(PROGRAM))
