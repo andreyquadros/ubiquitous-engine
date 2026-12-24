@@ -105,7 +105,7 @@ fn a_recording_with_a_pause_and_a_still_screen() {
     let (mut s, sink) = session(cfg.clone());
     // The camera wakes up first: those frames are not part of the take.
     play(&sink, Track::Camera, 200, 3);
-    assert!(sink.has_camera());
+    assert_eq!(sink.camera(), Some(true));
     play(&sink, Track::Screen, 60, 10);
     // Measured and not assumed: opening the encoder takes a second on a virtual machine.
     let camera_from = s.status().elapsed;
@@ -349,6 +349,39 @@ fn a_camera_turned_on_in_the_middle_begins_with_a_picture_of_then() {
     while let Some(f) = d.next_frame().unwrap() {
         assert!(f.y[0].abs_diff(120) <= 3, "{} at {}", f.y[0], f.pts);
     }
+}
+
+#[test]
+fn a_camera_that_did_not_turn_on_leaves_nothing_and_can_be_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = RecordConfig {
+        camera: None,
+        ..config(dir.path())
+    };
+    let file = Files::new(&cfg).camera;
+    let (s, sink) = session(cfg);
+    play(&sink, Track::Screen, 60, 3);
+    assert_eq!(sink.camera(), None);
+    // Its first pictures come when nobody waits for it any more. The last one would be in the video until the end.
+    play(&sink, Track::Camera, 200, 10);
+    assert!(s.shared.health.camera_at.lock().is_some());
+    sink.forget_camera();
+    std::thread::sleep(Duration::from_millis(1300));
+    assert!(sink.camera().is_none() && !file.exists());
+    assert_eq!(*s.shared.health.camera_at.lock(), None);
+    // Its file cannot be opened.
+    std::fs::create_dir(&file).unwrap();
+    play(&sink, Track::Camera, 200, 2);
+    assert_eq!(sink.camera(), Some(false));
+    sink.forget_camera();
+    std::fs::remove_dir(&file).unwrap();
+    // And now it can.
+    let from = s.status().elapsed;
+    play(&sink, Track::Camera, 120, 15);
+    assert_eq!(sink.camera(), Some(true));
+    let take = Box::new(s).stop().unwrap();
+    assert!(take.camera.unwrap().offset > from);
+    assert!((luma_at(&file, 0) - 120).abs() <= 3);
 }
 
 #[test]

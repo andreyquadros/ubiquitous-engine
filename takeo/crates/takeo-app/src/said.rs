@@ -477,6 +477,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("a câmera não pode ser mostrada", "the camera cannot be shown"),
     ("o som do computador não pode ser ouvido", "the sound of the computer cannot be heard"),
     ("a câmera não envia imagens", "the camera sends no pictures"),
+    ("a imagem da câmera não pode ser gravada", "the picture of the camera cannot be recorded"),
     ("a câmera parou durante a gravação", "the camera stopped during the recording"),
     ("a gravação da câmera foi interrompida", "the recording of the camera was interrupted"),
     ("o vídeo da câmera pode estar incompleto", "the video of the camera may be incomplete"),
