@@ -65,10 +65,11 @@ fn main() {
                 ctx.request_repaint_of(egui::ViewportId::ROOT);
             };
             #[cfg(target_os = "macos")]
-            std::thread::spawn({
+            {
+                takeo_app::quit::ask_before(&cc.egui_ctx, app.unfinished());
                 let open = open.clone();
-                move || documents.into_iter().for_each(open)
-            });
+                std::thread::spawn(move || documents.into_iter().for_each(open));
+            }
             if let Some(l) = listener {
                 instance::listen(l, open);
             }

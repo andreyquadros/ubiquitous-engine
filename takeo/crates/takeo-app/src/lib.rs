@@ -18,6 +18,8 @@ pub mod library;
 pub mod onboarding;
 pub mod platform;
 pub mod prefs;
+#[cfg(target_os = "macos")]
+pub mod quit;
 pub mod recorder;
 pub mod rehearsal;
 pub mod said;

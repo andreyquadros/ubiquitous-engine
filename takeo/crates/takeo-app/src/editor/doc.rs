@@ -175,6 +175,10 @@ impl Doc {
             SaveState::Saved
         }
     }
+    /// Also while it is being tried again.
+    pub fn refused(&self) -> bool {
+        self.failed.is_some()
+    }
     fn dirty(&self) -> bool {
         !Arc::ptr_eq(&self.saved, self.p()) && *self.saved != **self.p()
     }

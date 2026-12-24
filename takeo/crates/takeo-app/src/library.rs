@@ -206,7 +206,7 @@ fn cover(platform: &dyn Platform, dir: &ProjectDir, p: &Project) -> Option<Pictu
     Some((w, h, px))
 }
 /// In the folder of the projects, and in the ones that are kept elsewhere.
-fn interrupted(projects: &Path, recent: &[PathBuf]) -> Vec<PathBuf> {
+pub fn interrupted(projects: &Path, recent: &[PathBuf]) -> Vec<PathBuf> {
     let mut all: Vec<_> = std::fs::read_dir(projects)
         .into_iter()
         .flatten()

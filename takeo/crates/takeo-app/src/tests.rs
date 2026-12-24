@@ -7,8 +7,10 @@ use crate::onboarding::Page;
 use crate::platform::Platform;
 use crate::prefs::Tab;
 use crate::recorder::hotkeys::Action;
+use crate::recorder::Phase;
 use crate::settings::{Settings, SpeechMode};
 use crate::widgets::Tone;
+use eframe::App as _;
 use egui::{accesskit::Role, vec2, Key, Modifiers, Vec2};
 use egui_kittest::{kittest::Queryable, Harness};
 use std::path::{Path, PathBuf};
@@ -636,6 +638,38 @@ fn an_interrupted_recording_is_recovered() {
     until(&mut h, "editor", |a| a.editor.is_some());
     assert!(!marker.exists());
     assert!(dir.join("project.json").is_file());
+}
+
+/// The Mac was turned off, or "Quit" came after a click on the controls: no window is left to say how it ended.
+#[test]
+fn a_recording_that_ends_with_the_program_is_on_the_next_first_screen() {
+    let _turn = speak(Lang::PtBr);
+    let t = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    let mut s = Settings {
+        projects: t.path().into(),
+        ..settings(Lang::PtBr)
+    };
+    s.record.countdown = 0;
+    // Another one was lost before, and it is still only that.
+    let lost = t.path().join("Perdida.takeo");
+    std::fs::create_dir(&lost).unwrap();
+    std::fs::write(lost.join("take-1-recording"), "").unwrap();
+    let mut h = app(fake.clone(), s, vec2(960.0, 600.0), 1.0);
+    let ctx = h.ctx.clone();
+    h.state_mut().go(&ctx, Go::Record(None));
+    let sh = h.state().recorder.as_ref().unwrap().shared.clone();
+    until(&mut h, "listed", |_| sh.state().listed);
+    sh.record();
+    until(&mut h, "recording", |_| sh.state().phase == Phase::Recording);
+    h.state_mut().on_exit();
+    drop(h);
+    let s = fake.saved.lock().last().expect("the settings").clone();
+    let mut h = app(fake, s, vec2(960.0, 600.0), 1.0);
+    appears(&mut h, "Abrir Gravação");
+    let recent = &h.state().shell.settings.recent;
+    assert!(recent.len() == 1 && recent[0].join("project.json").is_file());
+    until(&mut h, "the other", |a| a.library.interrupted == [lost.clone()]);
 }
 
 #[test]

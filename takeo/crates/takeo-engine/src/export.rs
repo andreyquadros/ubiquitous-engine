@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use takeo_core::captions;
 use takeo_core::model::*;
 use takeo_core::scene::{Draw, Frame, SceneContext, TelemetryMap, VideoRef};
@@ -41,7 +41,8 @@ pub struct ExportProgress {
     pub done: Option<std::result::Result<PathBuf, String>>,
 }
 
-/// Decoding, compositing, audio and encoding run on their own threads. Dropping the handle cancels.
+/// Decoding, compositing, audio and encoding run on their own threads. Dropping the handle cancels, and gives them
+/// time to delete the unfinished file.
 pub struct ExportJob {
     state: Arc<State>,
     thread: Option<JoinHandle<()>>,
@@ -134,6 +135,14 @@ impl ExportJob {
 impl Drop for ExportJob {
     fn drop(&mut self) {
         self.cancel();
+        // The program may be closing: it would end before them, and leave a big hidden file. But a disk that stopped
+        // answering does not hold the window for ever.
+        let since = Instant::now();
+        while self.thread.as_ref().is_some_and(|t| !t.is_finished())
+            && since.elapsed() < Duration::from_secs(5)
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
@@ -813,6 +822,27 @@ mod tests {
         state.stage(Queue(&state), |_| Err(anyhow!("the file is broken")));
         let told = state.failure.lock().take().expect("failure");
         assert_eq!(told.to_string(), "the file is broken");
+    }
+    #[test]
+    fn nothing_is_left_of_an_export_that_was_dropped() {
+        let t = tempfile::tempdir().unwrap();
+        let workshop = Workshop::new(t.path()).unwrap();
+        let state = Arc::new(State::default());
+        let shared = state.clone();
+        let thread = std::thread::spawn(move || {
+            while !shared.stopped() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            // The pictures under way.
+            std::thread::sleep(Duration::from_millis(50));
+            drop(workshop);
+        });
+        drop(ExportJob {
+            state,
+            thread: Some(thread),
+        });
+        // The program may end right here.
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0);
     }
     #[test]
     fn codec_follows_the_size() {
