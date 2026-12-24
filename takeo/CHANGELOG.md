@@ -18,11 +18,12 @@ primeiro em português e depois em inglês.
 - A versão aparece na tela inicial. Em Configurações, “Sobre o Takeo” mostra se há uma mais nova e o que mudou.
 - No Mac, o sistema vai pedir as permissões de gravação mais uma vez. A partir daqui, elas continuam valendo nas próximas versões.
 - Se você já salvou a chave da IA, o Mac pede a sua senha uma vez para o Takeo continuar a usá-la. Nas próximas versões, não pede mais.
+- Um projeto salvo nesta versão não abre em uma versão mais antiga do Takeo.
 
 ### English
 
 - Before you record, you choose the camera, the microphone and the computer sound while you see your picture and the level of each sound. The “Test” button records a few seconds and plays them back to you.
-- While you record, your webcam and the controls float on the screen, with the time and the buttons to stop, pause and start over. None of it shows in the video.
+- While you record, your webcam and the controls float on the screen, with the time and the buttons to stop, pause and restart. None of it shows in the video.
 - Takeo tells you when something is being left out: a microphone that is off or muted, a covered camera, a video that plays without the computer sound. One click turns it on at once, without starting over.
 - When you only talk and leave the mouse alone, the camera fills the whole video, with your face in the centre.
 - The webcam can be round, square or rectangular, with a shadow and an outline in several colours.
@@ -31,3 +32,4 @@ primeiro em português e depois em inglês.
 - The version is on the first screen. In Settings, “About Takeo” shows whether there is a newer one and what changed.
 - On a Mac, the system will ask for the recording permissions once more. From here on, they stay valid in the next versions.
 - If you have already saved an AI key, the Mac asks for your password once so that Takeo can go on using it. In the next versions it does not ask again.
+- A project saved in this version does not open in an older version of Takeo.
