@@ -12,6 +12,7 @@ pub mod level;
 mod overlay;
 mod panel;
 mod place;
+pub mod sound;
 #[cfg(test)]
 mod tests;
 pub mod worker;

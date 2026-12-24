@@ -1,7 +1,8 @@
-//! A computer that does not exist, for the tests: two displays, some windows, a microphone, a recording that writes
-//! small files and remembers what it was told.
+//! A computer that does not exist, for the tests: two displays, some windows, somebody speaking to a microphone, a
+//! recording that writes small files and remembers what it was told.
 
 use crate::platform::{Meter, Picture, Platform};
+use crate::recorder::sound::Sound;
 use crate::settings::Settings;
 use parking_lot::Mutex;
 use std::path::Path;
@@ -36,6 +37,14 @@ pub struct Fake {
     pub denied: Mutex<Vec<Permission>>,
     pub status: Arc<Mutex<RecordStatus>>,
     pub displays: Mutex<Vec<DisplayInfo>>,
+    /// How loud people are.
+    pub voice: f32,
+    /// Everything that was played, when there are speakers.
+    pub played: Mutex<Vec<Sound>>,
+    pub speakers: bool,
+    /// What somebody says, and what is played, last while these are true.
+    pub mic_waits: Arc<AtomicBool>,
+    pub play_waits: AtomicBool,
     /// Makes `start` or `stop` fail.
     pub start_fails: AtomicBool,
     pub camera_fails: AtomicBool,
@@ -78,6 +87,11 @@ impl Default for Fake {
                 display(1, "Tela integrada", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0),
                 display(2, "DELL U2723QE", Rect::new(1440.0, 0.0, 1920.0, 1080.0), 1.0),
             ]),
+            voice: 0.35,
+            played: Default::default(),
+            speakers: true,
+            mic_waits: Default::default(),
+            play_waits: Default::default(),
             start_fails: AtomicBool::new(false),
             camera_fails: AtomicBool::new(false),
             stop_fails: Default::default(),
@@ -164,10 +178,26 @@ impl Level for SystemLevel {
         0.5
     }
 }
-struct MicLevel;
-impl Meter for MicLevel {
+struct Mic {
+    voice: f32,
+    waits: Arc<AtomicBool>,
+    keeps: AtomicBool,
+}
+impl Meter for Mic {
     fn level(&self) -> f32 {
-        0.35
+        self.voice
+    }
+    fn keep(&self) {
+        self.keeps.store(true, Relaxed);
+    }
+    fn take(&self, lasts: Duration) -> Option<Sound> {
+        if self.waits.load(Relaxed) && !lasts.is_zero() {
+            return None;
+        }
+        self.keeps.swap(false, Relaxed).then(|| Sound {
+            rate: 8_000,
+            samples: [self.voice, -self.voice].repeat(16_000),
+        })
     }
 }
 struct Rec {
@@ -317,7 +347,19 @@ impl Platform for Fake {
         self.denied.lock().retain(|d| *d != p);
     }
     fn listen(&self, _: &DeviceInfo) -> Option<Box<dyn Meter>> {
-        Some(Box::new(MicLevel))
+        Some(Box::new(Mic {
+            voice: self.voice,
+            waits: self.mic_waits.clone(),
+            keeps: AtomicBool::new(false),
+        }))
+    }
+    fn play(&self, s: &Sound, stop: &dyn Fn() -> bool) -> anyhow::Result<()> {
+        anyhow::ensure!(self.speakers, "sem saída de som");
+        self.played.lock().push(s.clone());
+        while !stop() && self.play_waits.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
     }
     fn create_project(&self, parent: &Path, name: &str) -> anyhow::Result<ProjectDir> {
         let dir = parent.join(format!("{name}.takeo"));
