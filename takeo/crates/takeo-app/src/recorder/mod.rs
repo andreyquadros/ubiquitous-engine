@@ -943,6 +943,10 @@ impl Recorder {
     pub fn phase(&self) -> Phase {
         self.shared.state().phase
     }
+    /// The system has the window of the card.
+    pub fn on_screen(&self, ctx: &egui::Context) -> bool {
+        exists(ctx, card_id())
+    }
     pub fn action(&self, a: Action) {
         let sh = &self.shared;
         let phase = self.phase();
