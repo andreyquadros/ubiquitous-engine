@@ -258,12 +258,10 @@ fn position(s: &State, size: Vec2, k: f32) -> geom::Rect {
     };
     place::inside(screen, geom::Rect::new(bar.center().x - w / 2.0, y, w, h))
 }
-pub fn show_notice(ctx: &egui::Context, sh: &Arc<Shared>) {
+pub fn show_notice(ctx: &egui::Context, sh: &Arc<Shared>) -> Option<egui::ViewportId> {
     let (builder, sh) = {
         let s = sh.state();
-        let Some((_, text)) = s.current_notice() else {
-            return;
-        };
+        let (_, text) = s.current_notice()?;
         let size = notice_size(ctx, text);
         let k = place::units_of(place::display_at(&s.displays, s.bar.at).map_or(s.scale, |d| d.scale));
         let at = position(&s, size, k);
@@ -286,6 +284,7 @@ pub fn show_notice(ctx: &egui::Context, sh: &Arc<Shared>) {
         }
         notice(ui, &sh);
     });
+    Some(notice_id())
 }
 const NOTICE: f32 = 440.0;
 fn notice_size(ctx: &egui::Context, text: &str) -> Vec2 {

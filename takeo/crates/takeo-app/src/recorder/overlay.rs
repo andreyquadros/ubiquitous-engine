@@ -58,7 +58,7 @@ fn cover(id: &str, bounds: geom::Rect, scale: f32) -> egui::ViewportBuilder {
     window(id, vec2(bounds.w / k, bounds.h / k)).with_position(pos2(bounds.x / k, bounds.y / k))
 }
 
-pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
+pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
     let builder = {
         let s = sh.state();
         let counting = matches!(s.phase, Phase::Countdown { .. });
@@ -80,6 +80,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
         }
         contents(ui, &sh);
     });
+    overlay_id()
 }
 
 /// Whether the pointer pressed something or is drawing, with every position it went through since the last pass:
@@ -420,10 +421,10 @@ fn dot(ui: &mut Ui, radius: f32, name: &str, on: bool) -> Response {
 
 // ------------------------------------------------------------------------------------ choice of area
 
-pub fn show_chooser(ctx: &egui::Context, sh: &Arc<Shared>, d: DisplayInfo) {
+pub fn show_chooser(ctx: &egui::Context, sh: &Arc<Shared>, d: DisplayInfo) -> egui::ViewportId {
     let builder = cover("area", d.bounds, d.scale);
-    let sh = sh.clone();
-    ctx.show_viewport_deferred(chooser_id(d.id), builder, move |ui, class| {
+    let (sh, id) = (sh.clone(), chooser_id(d.id));
+    ctx.show_viewport_deferred(id, builder, move |ui, class| {
         if !protect(ui.ctx()) {
             return;
         }
@@ -432,6 +433,7 @@ pub fn show_chooser(ctx: &egui::Context, sh: &Arc<Shared>, d: DisplayInfo) {
         }
         chooser(ui, &sh, &d);
     });
+    id
 }
 
 /// Below this it is a click that slipped, not an area.

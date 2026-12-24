@@ -1491,7 +1491,7 @@ impl Desktop {
         let out = Default::default();
         Self { ctx, out }
     }
-    fn declare(&mut self, show: impl FnOnce(&egui::Context)) -> Vec<&'static str> {
+    fn declare<T>(&mut self, show: impl FnOnce(&egui::Context) -> T) -> Vec<&'static str> {
         let show = std::cell::Cell::new(Some(show));
         self.out = self.ctx.run_ui(Default::default(), |ui| {
             if let Some(f) = show.take() {
@@ -1524,6 +1524,10 @@ impl Desktop {
         input.viewports.insert(id, Default::default());
         let mut out = self.ctx.run_ui(input, |ui| draw(ui));
         out.textures_delta.clear();
+        for (other, w) in &out.viewport_output {
+            let known = [id, egui::ViewportId::ROOT].contains(other);
+            assert!(known || w.viewport_ui_cb.is_some(), "nobody declared it");
+        }
         let drawn = out.shapes.iter().any(|s| s.shape != egui::Shape::Noop);
         (drawn, out.viewport_output[&id].commands.clone())
     }
@@ -1572,6 +1576,51 @@ fn each_moment_has_its_windows_and_none_is_recorded() {
     assert_eq!(now(&h), all);
     sh.set_phase(Phase::Saving);
     assert_eq!(now(&h), ["bar"]);
+}
+
+/// For a window that it does not know, egui makes one up as soon as somebody asks to draw it again. It would open empty,
+/// with a frame, over the lesson.
+#[test]
+fn no_window_opens_that_nobody_declared() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut settings = Settings {
+        projects: folder.path().into(),
+        ..Default::default()
+    };
+    settings.record.countdown = 0;
+    settings.record.camera_on = true;
+    let fake = Arc::new(Fake::default());
+    let mut screen = Desktop::new();
+    let mut rec = Recorder::open(&screen.ctx, fake.clone(), &settings, None);
+    let sh = rec.shared.clone();
+    // As in the program: each window has passes of its own, and only those of the main one declare them.
+    let mut until = |phase: Phase, windows: &[&str]| {
+        for _ in 0..600 {
+            for (id, w) in screen.out.viewport_output.clone() {
+                if let Some(draw) = &w.viewport_ui_cb {
+                    screen.pass(id, draw);
+                }
+            }
+            let now = screen.declare(|ctx| {
+                rec.logic(ctx, &mut settings);
+                rec.show(ctx);
+            });
+            if rec.phase() == phase && now == windows {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("never {phase:?} with {windows:?}");
+    };
+    until(Phase::Setup, &["card"]);
+    sh.record();
+    until(Phase::Recording, &["bar", "face", "overlay"]);
+    sh.notice(Tone::Info, "Um aviso".into());
+    until(Phase::Recording, &["bar", "face", "notice", "overlay"]);
+    sh.show_face(false);
+    until(Phase::Recording, &["bar", "notice", "overlay"]);
+    sh.discard();
+    until(Phase::Setup, &["card"]);
 }
 
 #[test]

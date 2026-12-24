@@ -147,7 +147,7 @@ fn returned(ctx: &egui::Context, sh: &Shared) {
     };
 }
 
-pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
+pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
     let builder = {
         let s = sh.state();
         window("card", s.card.born.size())
@@ -181,6 +181,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
     });
+    card_id()
 }
 
 /// Returns the empty parts, which move the card.

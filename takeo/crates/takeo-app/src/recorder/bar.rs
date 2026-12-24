@@ -84,7 +84,7 @@ pub fn protect(ctx: &egui::Context) -> bool {
     !first
 }
 
-pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
+pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
     let (builder, hidden) = {
         let s = sh.state();
         // While drawing, the overlay owns every click over its display: the controls are drawn there instead.
@@ -122,6 +122,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
     });
+    bar_id()
 }
 /// The time where the system shows the names of the windows. It changes once a second.
 fn title(ctx: &egui::Context, s: &State) {
