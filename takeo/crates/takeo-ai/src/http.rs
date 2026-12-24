@@ -166,12 +166,17 @@ impl Http {
                 | ureq::Error::BodyStalled
                 | ureq::Error::Protocol(_)
         );
+        // The details only help who reads the log.
+        let details = self.redact(&e.to_string());
+        tracing::warn!("network: {details}");
         let text = match &e {
-            ureq::Error::HostNotFound => "endereço não encontrado".to_string(),
             ureq::Error::Timeout(_) | ureq::Error::BodyStalled => "tempo esgotado".to_string(),
-            ureq::Error::ConnectionFailed => "não foi possível conectar".to_string(),
             ureq::Error::ConnectProxyFailed(_) => "o proxy recusou a conexão".to_string(),
-            e => self.redact(&e.to_string()),
+            // A name that is not found, a connection that is refused or cut.
+            ureq::Error::Io(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
+                "não foi possível chegar ao serviço; confira a internet".to_string()
+            }
+            _ => details,
         };
         Fail {
             retry,

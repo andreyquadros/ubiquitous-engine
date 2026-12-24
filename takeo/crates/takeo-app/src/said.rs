@@ -565,7 +565,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("o serviço interrompeu a resposta: {}", "the service interrupted the answer: {}"),
     ("Não há fala transcrita para a IA trabalhar.", "There is no transcribed speech for the AI to work on."),
     ("o plano de edição veio sem a lista de edições", "the edit plan came without the list of edits"),
-    ("endereço não encontrado", "address not found"),
+    ("não foi possível chegar ao serviço; confira a internet", "the service could not be reached; check the internet"),
     ("o proxy recusou a conexão", "the proxy refused the connection"),
     ("modelo ou endereço não encontrado: {}", "model or address not found: {}"),
     ("o servidor redirecionou o pedido; confira o endereço", "the server redirected the request; check the address"),

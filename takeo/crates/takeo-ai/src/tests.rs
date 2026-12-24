@@ -1082,10 +1082,12 @@ fn no_server_is_a_network_error() {
     };
     let mut client = Client::new(&cfg, None).unwrap();
     client.http.backoff = Duration::from_millis(1);
-    assert!(matches!(
+    // In the words of a person: it is what everybody without internet reads.
+    let plain = "não foi possível chegar ao serviço; confira a internet";
+    assert_eq!(
         Ai { client: Ok(client) }.test(),
-        Err(AiError::Network(_))
-    ));
+        Err(AiError::Network(plain.into()))
+    );
 }
 
 // ----------------------------------------------------------------------------------------- providers
