@@ -2,10 +2,12 @@
 //! not exist.
 
 use super::*;
-use crate::fake::{display, look, speak, until, Fake, Said};
+use crate::fake::{device, display, look, speak, until, Fake, Said};
 use crate::i18n::Lang;
-use egui::{vec2, Key, Modifiers, Pos2, Vec2};
-use egui_kittest::{kittest::Queryable, Harness};
+use egui::{vec2, Key, Modifiers, Pos2, Role, Vec2};
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::Harness;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
 use takeo_capture::InkEvent;
 use takeo_core::ink::InkTool;
@@ -78,94 +80,229 @@ fn start(h: &mut Harness<Desk>) -> Arc<Shared> {
 fn said(h: &Harness<Desk>) -> Vec<Said> {
     h.state().fake.said.lock().clone()
 }
+/// How many recordings began.
+fn started(f: &Fake) -> usize {
+    let all = f.said.lock();
+    all.iter().filter(|s| matches!(s, Said::Started(..))).count()
+}
 const LANGS: [(&str, Lang); 2] = [("pt", Lang::PtBr), ("en", Lang::En)];
 const NONE: Paint = |_, _| {};
+/// What people have in front of them: the card, and then the controls.
+const FRONT: Paint = |ui, sh| {
+    let (setup, face, side) = {
+        let s = sh.state();
+        (
+            s.phase == Phase::Setup,
+            camera::shown(&s),
+            s.prefs.face_size.points(),
+        )
+    };
+    if setup {
+        setup::contents(ui, sh);
+        return;
+    }
+    let at = ui.max_rect().min;
+    let mut piece = |at, size, contents: fn(&mut egui::Ui, &Shared) -> egui::Response| {
+        let r = egui::Rect::from_min_size(at, size);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| contents(ui, sh));
+    };
+    piece(at, bar::SIZE, bar::contents);
+    if face {
+        piece(at + vec2(0.0, 160.0), Vec2::splat(side), camera::contents);
+    }
+};
+/// Something on the screen has these words.
+fn sees(h: &Harness<Desk>, what: &str) -> bool {
+    h.query_all_by_label_contains(what).next().is_some()
+}
+fn click(h: &mut Harness<Desk>, what: &str) {
+    h.get_by_label(what).click();
+    h.run_steps(2);
+}
+/// Nothing is cut by the edge of the window, nor lies where it would not be seen.
+fn whole(h: &Harness<Desk>, name: &str, hidden: &[egui::Rect]) {
+    let all = h.ctx.content_rect();
+    for role in [
+        Role::Button,
+        Role::RadioButton,
+        Role::Switch,
+        Role::ComboBox,
+        Role::Label,
+    ] {
+        for n in h.query_all_by_role(role) {
+            let (r, n) = (n.rect(), n.accesskit_node());
+            let seen = all.contains_rect(r) && !hidden.iter().any(|h| h.intersects(r));
+            assert!(seen, "{name}: {:?} {:?} is at {r:?}", n.label(), n.value());
+        }
+    }
+}
+/// What is in the folder of the projects.
+fn projects(h: &Harness<Desk>) -> Vec<PathBuf> {
+    let all = std::fs::read_dir(h.state().folder.path()).unwrap();
+    all.flatten().map(|e| e.path()).collect()
+}
 
+/// Everything that the card says, in both languages, on a generous display and on the smallest one that has to hold it
+/// (1366 x 768 at 150 %).
 #[test]
-fn the_bar_in_every_state() {
+fn the_card_in_every_state() {
+    let small = vec2(setup::SIZE.x, 440.0);
     for (l, lang) in LANGS {
         let _turn = speak(lang);
-        for ppp in [1.0, 2.0] {
-            let bar: Paint = |ui, sh| bar::contents(ui, sh);
-            let mut h = desk(Fake::default(), lang, bar::SETUP, ppp, bar);
-            h.run_steps(3);
-            look(&mut h, &format!("bar-setup-{l}-{ppp}"));
+        for (size, ppp, n) in [
+            (setup::SIZE, 1.0, "1x"),
+            (setup::SIZE, 2.0, "2x"),
+            (small, 1.5, "small"),
+        ] {
+            let mut h = desk(Fake::default(), lang, size, ppp, FRONT);
             let sh = shared(&h);
-            h.state().fake.denied.lock().push(Permission::Screen);
-            sh.check_permissions();
-            h.run_steps(2);
-            look(&mut h, &format!("bar-blocked-{l}-{ppp}"));
-
-            let mut h = desk(Fake::default(), lang, bar::LIVE, ppp, bar);
-            let sh = shared(&h);
-            sh.set_phase(Phase::Countdown {
-                until: Instant::now() + Duration::from_millis(2600),
+            until(&mut h, "alive", |_| {
+                let s = sh.state();
+                s.look == Look::Live && s.picture.is_some()
             });
-            h.run_steps(2);
-            look(&mut h, &format!("bar-countdown-{l}-{ppp}"));
-            sh.set_phase(Phase::Setup);
-            start(&mut h);
-            h.run_steps(3);
-            look(&mut h, &format!("bar-live-{l}-{ppp}"));
-            sh.toggle_board();
-            h.run_steps(2);
-            look(&mut h, &format!("bar-board-{l}-{ppp}"));
-            sh.toggle_board();
-            sh.state().discarding = true;
-            h.run_steps(2);
-            look(&mut h, &format!("bar-discard-{l}-{ppp}"));
-            sh.state().discarding = false;
-            sh.pause();
-            until(&mut h, "paused", |d| d.fake.status.lock().paused);
-            h.state().fake.status.lock().warnings = vec!["A câmera foi desconectada.".into()];
-            std::thread::sleep(Duration::from_millis(120));
-            h.run_steps(3);
-            look(&mut h, &format!("bar-paused-{l}-{ppp}"));
+            let shoot = |h: &mut Harness<Desk>, name: &str| {
+                h.run_steps(3);
+                let name = format!("card-{name}-{l}-{n}");
+                look(h, &name);
+                if n != "small" {
+                    // Above the line of the button nothing is ever seen, and the last section ends with its margin.
+                    let end = setup::SIZE.y - setup::FOOT;
+                    let strip = |x, height| {
+                        egui::Rect::from_min_max(egui::pos2(x, end - height), egui::pos2(setup::SIZE.x, end))
+                    };
+                    whole(h, &name, &[strip(0.0, 13.0), strip(480.0, 24.0)]);
+                }
+            };
+            shoot(&mut h, "ready");
+            sh.state().adding_to = Some("Aula 3: funções de segundo grau".into());
+            sh.state().trial = Some(Trial::Silence);
+            sh.state().chime = Some(Chime::Silence);
+            shoot(&mut h, "silence");
+            let until = Instant::now() + Duration::from_millis(2500);
+            sh.state().trial = Some(Trial::Speak { until });
+            sh.state().chime = Some(Chime::Playing);
+            sh.state().look = Look::Failed;
+            shoot(&mut h, "trying");
+            sh.state().trial = Some(Trial::Done);
+            sh.state().chime = Some(Chime::Heard);
+            sh.state().look = Look::Live;
+            sh.notice(Tone::Bad, t(K::Gone).into());
+            shoot(&mut h, "notice");
+            {
+                let mut s = sh.state();
+                (s.trial, s.chime, s.notice) = (None, None, None);
+                s.deaf = true;
+                (s.prefs.mode, s.prefs.mic_on) = (Mode::Window, false);
+            }
+            shoot(&mut h, "window");
+            sh.state().deaf = false;
+            sh.state().prefs.mode = Mode::Area;
+            sh.state().prefs.camera_on = false;
+            sh.state().prefs.system_audio = false;
+            shoot(&mut h, "area");
+            sh.state().prefs = h.state().settings.record.clone();
+            sh.state().prefs.camera_on = true;
+            sh.state().prefs.system_audio = true;
+            sh.state().prefs.mode = Mode::Display;
+            *h.state().fake.denied.lock() = vec![Permission::Screen];
+            sh.check_permissions();
+            sh.look_again();
+            shoot(&mut h, "no-screen");
+            *h.state().fake.denied.lock() =
+                vec![Permission::Screen, Permission::Camera, Permission::Microphone];
+            sh.check_permissions();
+            sh.state().prefs.mic_on = true;
+            shoot(&mut h, "nothing-allowed");
         }
     }
 }
 
 #[test]
-fn the_lists() {
-    let all: [(Popover, &str, Vec2, Paint); 5] = [
-        (Popover::Displays, "displays", vec2(520.0, 236.0), |u, s| {
-            panel::contents(u, s, Popover::Displays)
-        }),
-        (Popover::Windows, "windows", vec2(690.0, 460.0), |u, s| {
-            panel::contents(u, s, Popover::Windows)
-        }),
-        (Popover::Camera, "camera", vec2(320.0, 134.0), |u, s| {
-            panel::contents(u, s, Popover::Camera)
-        }),
-        (Popover::Mic, "mic", vec2(320.0, 256.0), |u, s| {
-            panel::contents(u, s, Popover::Mic)
-        }),
-        (Popover::Options, "options", vec2(380.0, 356.0), |u, s| {
-            panel::contents(u, s, Popover::Options)
-        }),
-    ];
+fn the_controls_in_every_state() {
     for (l, lang) in LANGS {
         let _turn = speak(lang);
-        for (p, name, size, paint) in all {
+        for ppp in [1.0, 2.0] {
+            let mut h = desk(Fake::default(), lang, bar::SIZE, ppp, |ui, sh| {
+                bar::contents(ui, sh);
+            });
+            let sh = shared(&h);
+            let shoot = |h: &mut Harness<Desk>, name: &str| {
+                h.run_steps(3);
+                let name = format!("controls-{name}-{l}-{ppp}");
+                look(h, &name);
+                whole(h, &name, &[]);
+            };
+            sh.set_phase(Phase::Countdown {
+                until: Instant::now() + Duration::from_millis(2600),
+            });
+            shoot(&mut h, "countdown");
+            sh.set_phase(Phase::Setup);
+            start(&mut h);
+            shoot(&mut h, "live");
+            sh.toggle_board();
+            sh.show_face(false);
+            shoot(&mut h, "board");
+            sh.toggle_board();
+            sh.ask(Ask::Discard);
+            shoot(&mut h, "discard");
+            sh.state().asking = None;
+            sh.state().parts = Parts::default();
+            h.state().fake.status.lock().elapsed = 3_725_000_000;
+            std::thread::sleep(Duration::from_millis(120));
+            shoot(&mut h, "alone");
+            sh.pause();
+            until(&mut h, "paused", |d| d.fake.status.lock().paused);
+            h.state().fake.status.lock().warnings = vec!["A câmera foi desconectada.".into()];
+            std::thread::sleep(Duration::from_millis(120));
+            shoot(&mut h, "paused");
+        }
+    }
+}
+
+#[test]
+fn the_pages_of_the_card() {
+    for (l, lang) in LANGS {
+        let _turn = speak(lang);
+        for (page, name, thumbs) in [
+            (Page::Displays, "displays", 2),
+            (Page::Windows, "windows", 5),
+            (Page::Options, "options", 0),
+        ] {
             for ppp in [1.0, 2.0] {
-                let mut h = desk(Fake::default(), lang, size, ppp, paint);
+                let mut h = desk(Fake::default(), lang, setup::SIZE, ppp, FRONT);
                 let sh = shared(&h);
-                if p == Popover::Mic {
-                    h.state().fake.denied.lock().push(Permission::Microphone);
-                    sh.check_permissions();
-                }
-                sh.state().popover = Some((p, 0.0));
-                sh.load(Load::Sources);
-                let thumbs = match p {
-                    Popover::Displays => 2,
-                    Popover::Windows => 5,
-                    _ => 0,
-                };
+                sh.open(Some(page));
                 until(&mut h, "pictures", |_| sh.state().thumbs.len() == thumbs);
-                assert_eq!(panel::size(p, &sh.state()), size, "{name}");
                 h.run_steps(2);
-                look(&mut h, &format!("panel-{name}-{l}-{ppp}"));
+                look(&mut h, &format!("page-{name}-{l}-{ppp}"));
             }
+        }
+    }
+}
+
+#[test]
+fn the_image_of_the_person_in_every_size() {
+    let _turn = speak(Lang::PtBr);
+    for ppp in [1.0, 2.0] {
+        let largest = Vec2::splat(FaceSize::Large.points());
+        let mut h = desk(Fake::default(), Lang::PtBr, largest, ppp, |ui, sh| {
+            let side = sh.state().prefs.face_size.points();
+            let r = egui::Rect::from_min_size(ui.max_rect().min, Vec2::splat(side));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| camera::contents(ui, sh));
+        });
+        let sh = start(&mut h);
+        for (size, name) in [
+            (FaceSize::Small, "small"),
+            (FaceSize::Medium, "medium"),
+            (FaceSize::Large, "large"),
+        ] {
+            sh.state().prefs.face_size = size;
+            h.remove_cursor();
+            h.run_steps(4);
+            look(&mut h, &format!("face-{name}-{ppp}"));
+            h.hover_at(egui::pos2(size.points() / 2.0, size.points() / 2.0));
+            h.run_steps(4);
+            look(&mut h, &format!("face-{name}-near-{ppp}"));
         }
     }
 }
@@ -252,7 +389,7 @@ fn choosing_an_area() {
             |ui, sh| overlay::chooser(ui, sh, &display(1, "", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0));
         let mut h = desk(Fake::default(), lang, SCREEN, 1.0, paint);
         let sh = shared(&h);
-        sh.choose(Mode::Area, 0.0);
+        sh.choose(Mode::Area);
         h.run_steps(2);
         look(&mut h, &format!("area-empty-{l}"));
         drag(
@@ -265,7 +402,7 @@ fn choosing_an_area() {
         );
         h.run_steps(2);
         look(&mut h, &format!("area-{l}"));
-        let (id, r) = sh.state().region.unwrap();
+        let (id, r) = sh.state().prefs.region.unwrap();
         assert_eq!(id, 1);
         assert!((r.x - 300.0 / 1440.0).abs() < 0.002, "{r:?}");
         assert!(
@@ -281,7 +418,7 @@ fn choosing_an_area() {
                 egui::pos2(960.0, 600.0),
             ],
         );
-        let r = sh.state().region.unwrap().1;
+        let r = sh.state().prefs.region.unwrap().1;
         assert!((r.right() - 960.0 / 1440.0).abs() < 0.01, "{r:?}");
         h.get_by_label(if lang == Lang::PtBr {
             "Usar esta área"
@@ -302,7 +439,7 @@ fn an_area_too_small_is_not_an_area() {
         |ui, sh| overlay::chooser(ui, sh, &display(1, "", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0));
     let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, paint);
     let sh = shared(&h);
-    sh.choose(Mode::Area, 0.0);
+    sh.choose(Mode::Area);
     drag(
         &mut h,
         &[
@@ -312,40 +449,41 @@ fn an_area_too_small_is_not_an_area() {
         ],
     );
     h.run_steps(2);
-    assert_eq!(sh.state().region, None);
+    assert_eq!(sh.state().prefs.region, None);
     h.key_press(Key::Escape);
     h.run_steps(2);
     assert_eq!(sh.state().phase, Phase::Setup);
     // Without an area, recording says what is missing instead of starting.
     sh.record();
     assert!(sh.state().current_notice().is_some_and(|n| n.1.contains("área")));
-    assert!(said(&h).is_empty());
+    assert_eq!(started(&h.state().fake), 0);
 }
 
 #[test]
 fn from_the_first_click_to_the_project() {
     let _turn = speak(Lang::PtBr);
-    let mut h = desk(Fake::default(), Lang::PtBr, bar::SETUP, 1.0, |ui, sh| {
-        bar::contents(ui, sh)
-    });
-    h.run_steps(2);
-    let computer = if cfg!(target_os = "macos") { "Mac" } else { "PC" };
-    h.get_by_label(format!("Som do {computer}: Ligado").as_str())
-        .click();
-    h.run_steps(2);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "camera", |_| sh.state().look == Look::Live);
+    click(&mut h, "Gravar o som do computador");
     h.get_by_label("Gravar").click();
     until(&mut h, "recording", |d| {
         d.rec.as_ref().unwrap().phase() == Phase::Recording
     });
     h.run_steps(2);
+    // Windows gives a camera to one at a time: it is released before the recording asks for it.
     assert_eq!(
         said(&h),
-        [Said::Started(
-            "Display(1)".into(),
-            Some("cam".into()),
-            Some("yeti".into()),
-            false
-        )]
+        [
+            Said::CameraOn("cam".into()),
+            Said::CameraOff,
+            Said::Started(
+                "Display(1)".into(),
+                Some("cam".into()),
+                Some("yeti".into()),
+                false
+            )
+        ]
     );
     let dirs: Vec<_> = std::fs::read_dir(h.state().folder.path())
         .unwrap()
@@ -388,8 +526,7 @@ fn what_the_hand_draws_reaches_the_recording_in_global_units() {
         overlay::contents(ui, sh)
     });
     // The second display, larger than this window: one point here is 1.5 units there.
-    let sh = shared(&h);
-    start(&mut h);
+    let sh = start(&mut h);
     {
         let mut s = sh.state();
         s.on_display = Rect::new(1440.0, 0.0, 2160.0, 1350.0);
@@ -447,14 +584,7 @@ fn the_tools_do_not_draw_under_themselves() {
     let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, |ui, sh| {
         overlay::contents(ui, sh)
     });
-    let sh = shared(&h);
-    {
-        let mut s = sh.state();
-        s.on_display = Rect::new(0.0, 0.0, 1440.0, 900.0);
-        s.area = s.on_display;
-        s.bar = Rect::new(440.0, 760.0, 560.0, 68.0);
-    }
-    start(&mut h);
+    let sh = start(&mut h);
     sh.toggle_pen();
     h.run_steps(3);
     h.get_by_label("Marca-texto").click();
@@ -469,7 +599,19 @@ fn the_tools_do_not_draw_under_themselves() {
         "clicks on the palette are not strokes"
     );
     drop(s);
-    // The bar is inside the drawing, and stops the recording from there.
+    // The image of the person is here too: it is moved, not drawn on.
+    let place = |sh: &Shared| {
+        let s = sh.state();
+        (s.face.at, s.bar.at)
+    };
+    let (face, bar) = place(&sh);
+    let at = egui::pos2(face.center().x, face.center().y);
+    drag(&mut h, &[at, at - vec2(40.0, 30.0), at - vec2(300.0, 200.0)]);
+    let (moved, same) = place(&sh);
+    assert!((face.x - moved.x - 300.0).abs() < 1.0 && (face.y - moved.y - 200.0).abs() < 1.0);
+    assert_eq!(same, bar);
+    assert!(sh.state().pen.strokes().is_empty());
+    // The controls are inside the drawing, and stop the recording from there.
     h.get_by_label("Parar").click();
     until(&mut h, "finished", |d| d.end.is_some());
 }
@@ -477,7 +619,7 @@ fn the_tools_do_not_draw_under_themselves() {
 #[test]
 fn a_device_that_fails_goes_back_to_the_choices_and_leaves_nothing_behind() {
     let _turn = speak(Lang::PtBr);
-    let mut h = desk(Fake::default(), Lang::PtBr, bar::SETUP, 1.0, NONE);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
     h.state().fake.start_fails.store(true, Relaxed);
     let sh = shared(&h);
     sh.record();
@@ -493,15 +635,16 @@ fn a_device_that_fails_goes_back_to_the_choices_and_leaves_nothing_behind() {
 fn a_recording_that_ends_badly_is_kept() {
     let _turn = speak(Lang::PtBr);
     // The program that records cannot close its files.
-    let mut h = desk(Fake::default(), Lang::PtBr, bar::SETUP, 1.0, NONE);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
     start(&mut h);
     h.state().fake.stop_fails.store(true, Relaxed);
     shared(&h).stop();
     until(&mut h, "rescued", |d| d.end.is_some());
     assert!(matches!(h.state_mut().end, Some(Outcome::Finished { .. })));
+    drop(h);
 
     // The recording stops by itself: the disk is full, the window was closed.
-    let mut h = desk(Fake::default(), Lang::PtBr, bar::SETUP, 1.0, NONE);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
     start(&mut h);
     h.state().fake.status.lock().failure = Some("O disco encheu.".into());
     until(&mut h, "stopped", |d| d.end.is_some());
@@ -514,7 +657,7 @@ fn a_recording_that_ends_badly_is_kept() {
 #[test]
 fn closing_the_program_keeps_what_is_being_recorded() {
     let _turn = speak(Lang::PtBr);
-    let mut h = desk(Fake::default(), Lang::PtBr, bar::SETUP, 1.0, NONE);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
     start(&mut h);
     h.state_mut().rec = None;
     assert!(h.state().fake.said.lock().contains(&Said::Stopped));
@@ -529,29 +672,25 @@ fn closing_the_program_keeps_what_is_being_recorded() {
 #[test]
 fn discarding_asks_and_then_removes_everything() {
     let _turn = speak(Lang::PtBr);
-    let mut h = desk(Fake::default(), Lang::PtBr, bar::LIVE, 1.0, |ui, sh| {
-        bar::contents(ui, sh)
-    });
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
     start(&mut h);
     h.run_steps(2);
-    h.get_by_label("Descartar").click();
-    h.run_steps(2);
-    h.get_by_label("Continuar gravando").click();
-    h.run_steps(2);
+    click(&mut h, "Descartar");
+    assert!(sees(&h, "Descartar esta gravação?") && sees(&h, "será apagado"));
+    click(&mut h, "Continuar gravando");
     assert_eq!(shared(&h).state().phase, Phase::Recording);
-    h.get_by_label("Descartar").click();
-    h.run_steps(2);
+    click(&mut h, "Descartar");
     h.get_by_label("Descartar").click();
     until(&mut h, "back", |d| {
         d.rec.as_ref().unwrap().phase() == Phase::Setup
     });
-    assert_eq!(std::fs::read_dir(h.state().folder.path()).unwrap().count(), 0);
+    assert!(projects(&h).is_empty());
 }
 
 #[test]
 fn shortcuts_do_what_the_buttons_do() {
     let _turn = speak(Lang::PtBr);
-    let mut h = desk(Fake::default(), Lang::PtBr, bar::SETUP, 1.0, NONE);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
     let act = |h: &Harness<Desk>, a| h.state().rec.as_ref().unwrap().action(a);
     // Nothing to draw on yet.
     act(&h, Action::Pen);
@@ -578,9 +717,9 @@ fn shortcuts_do_what_the_buttons_do() {
 #[test]
 fn a_window_that_closed_is_not_recorded() {
     let _turn = speak(Lang::PtBr);
-    let h = desk(Fake::default(), Lang::PtBr, bar::SETUP, 1.0, NONE);
+    let h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
     let sh = shared(&h);
-    sh.state().mode = Mode::Window;
+    sh.state().prefs.mode = Mode::Window;
     sh.record();
     assert!(sh
         .state()
@@ -596,25 +735,22 @@ fn a_window_that_closed_is_not_recorded() {
 }
 
 #[test]
-fn without_displays_the_bar_still_appears_and_says_so() {
+fn without_displays_the_card_still_appears_and_says_so() {
     let _turn = speak(Lang::PtBr);
     let blind = Fake {
         blind: true,
         ..Default::default()
     };
     let mut h = desk(blind, Lang::PtBr, SCREEN, 1.0, |ui, sh| {
-        bar::place_without_displays(ui.ctx(), &mut sh.state())
+        setup::place_without_displays(ui.ctx(), &mut sh.state());
+        setup::contents(ui, sh);
     });
     h.run_steps(2);
     let sh = shared(&h);
-    let s = sh.state();
-    assert!(
-        s.bar.w >= bar::SETUP.x && s.bar.x >= 0.0 && s.bar.y > 0.0,
-        "{:?}",
-        s.bar
-    );
-    assert!(s.current_notice().is_some_and(|n| n.0 == Tone::Bad));
-    drop(s);
+    let r = sh.state().card.at;
+    assert!(r.w >= setup::SIZE.x && r.x >= 0.0 && r.y > 0.0, "{r:?}");
+    assert!(sh.state().current_notice().is_some_and(|n| n.0 == Tone::Bad));
+    assert!(sees(&h, "sem telas"));
     sh.record();
     assert_eq!(sh.state().phase, Phase::Setup);
 }
@@ -623,29 +759,9 @@ fn without_displays_the_bar_still_appears_and_says_so() {
 fn recording_more_joins_the_project_as_it_is_now() {
     let _turn = speak(Lang::PtBr);
     let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
-    let path = h.state().folder.path().join("Aula.takeo");
-    std::fs::create_dir_all(&path).unwrap();
-    let save = |name: &str| {
-        let p = Project {
-            name: name.into(),
-            ..Default::default()
-        };
-        std::fs::write(path.join("project.json"), serde_json::to_vec(&p).unwrap()).unwrap();
-    };
-    save("Before");
-    let d = h.state_mut();
-    let dir = ProjectDir { dir: path.clone() };
-    d.rec = Some(Recorder::open(
-        &d.rec.as_ref().unwrap().shared.ctx.clone(),
-        d.fake.clone(),
-        &d.settings,
-        Some((dir, "Aula".into())),
-    ));
-    until(&mut h, "loaded", |d| {
-        d.rec.as_ref().unwrap().shared.state().loaded.is_some()
-    });
+    let path = adding(&mut h);
     let sh = start(&mut h);
-    save("Meanwhile");
+    save(&path, "Meanwhile");
     sh.stop();
     until(&mut h, "finished", |d| d.end.is_some());
     let Some(Outcome::Finished { project, .. }) = h.state_mut().end.take() else {
@@ -663,21 +779,18 @@ fn a_blocked_microphone_is_never_left_out_in_silence() {
         denied: parking_lot::Mutex::new(vec![Permission::Microphone, Permission::Camera]),
         ..Default::default()
     };
-    let mut h = desk(fake, Lang::PtBr, vec2(320.0, 256.0), 1.0, |ui, sh| {
-        panel::contents(ui, sh, Popover::Mic)
-    });
+    let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
     let sh = shared(&h);
-    let shows = |sh: &Shared| {
-        let s = sh.state();
-        (s.phase, s.popover.map(|p| p.0))
-    };
-    sh.record();
-    assert_eq!(shows(&sh), (Phase::Setup, Some(Popover::Mic)));
     h.run_steps(2);
-    h.get_by_label("Liberar").click();
+    click(&mut h, "Gravar");
+    assert!(sees(&h, "Libere o microfone para gravar a sua voz."));
+    assert_eq!(sh.state().phase, Phase::Setup);
+    click(&mut h, "Liberar o microfone");
     until(&mut h, "allowed", |_| sh.state().missing == [Permission::Camera]);
-    sh.record();
-    assert_eq!(shows(&sh), (Phase::Setup, Some(Popover::Camera)));
+    h.run_steps(2);
+    click(&mut h, "Gravar");
+    assert!(sees(&h, "Libere o uso da câmera para gravar com ela."));
+    assert_eq!(sh.state().phase, Phase::Setup);
     // Choosing to go without it is another thing.
     sh.state().prefs.camera_on = false;
     start(&mut h);
@@ -724,35 +837,21 @@ fn every_notice_is_protected_before_anything_of_it_is_seen() {
     let _turn = speak(Lang::PtBr);
     let h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
     let sh = shared(&h);
-    let ctx = egui::Context::default();
-    crate::theme::install(&ctx);
-    ctx.set_embed_viewports(false);
-    let id = egui::ViewportId::from_hash_of("takeo-notice");
-    let declare = |sh: &Arc<Shared>| {
-        let mut out = ctx.run_ui(Default::default(), |ui| panel::show_notice(ui.ctx(), sh));
-        out.textures_delta.clear();
-        out.viewport_output.get(&id).cloned()
-    };
+    let mut screen = Desktop::new();
     // The system makes a new window for each one.
     for n in 1..=2 {
         sh.notice(Tone::Warn, format!("Aviso {n}"));
-        let draw = declare(&sh).unwrap().viewport_ui_cb.unwrap();
-        let pass = || {
-            let mut input = egui::RawInput {
-                viewport_id: id,
-                ..Default::default()
-            };
-            input.viewports.insert(id, Default::default());
-            let mut out = ctx.run_ui(input, |ui| draw(ui));
-            out.textures_delta.clear();
-            let drawn = out.shapes.iter().any(|s| s.shape != egui::Shape::Noop);
-            let protected = egui::ViewportCommand::ContentProtected(true);
-            (drawn, out.viewport_output[&id].commands.contains(&protected))
-        };
-        assert_eq!(pass(), (false, true), "{n}");
-        assert!(pass().0, "{n}");
+        assert_eq!(screen.declare(|ctx| panel::show_notice(ctx, &sh)), ["notice"]);
+        let draw = screen.out.viewport_output[&notice_id()]
+            .viewport_ui_cb
+            .clone()
+            .unwrap();
+        let protected = egui::ViewportCommand::ContentProtected(true);
+        let (drawn, asked) = screen.pass(notice_id(), &draw);
+        assert!(!drawn && asked.contains(&protected), "{n}");
+        assert!(screen.pass(notice_id(), &draw).0, "{n}");
         sh.state().notice = None;
-        assert!(declare(&sh).is_none());
+        assert!(screen.declare(|ctx| panel::show_notice(ctx, &sh)).is_empty());
     }
 }
 
@@ -764,10 +863,10 @@ fn the_drawing_follows_a_display_that_changes() {
         let sh = shared(&h);
         {
             let mut s = sh.state();
-            s.display = Some(2);
+            s.prefs.display = Some(2);
             if region {
-                s.mode = Mode::Area;
-                s.region = Some((2, Rect::new(0.5, 0.0, 0.5, 0.5)));
+                s.prefs.mode = Mode::Area;
+                s.prefs.region = Some((2, Rect::new(0.5, 0.0, 0.5, 0.5)));
             }
         }
         start(&mut h);
@@ -787,4 +886,584 @@ fn the_drawing_follows_a_display_that_changes() {
         };
         assert_eq!(sh.state().area, want);
     }
+}
+
+fn names(dir: &std::path::Path) -> Vec<String> {
+    let all = std::fs::read_dir(dir).unwrap().flatten();
+    let mut all: Vec<_> = all.map(|e| e.file_name().into_string().unwrap()).collect();
+    all.sort();
+    all
+}
+
+/// A project that already has a recording, open in the recorder.
+fn adding(h: &mut Harness<Desk>) -> PathBuf {
+    let path = h.state().folder.path().join("Aula.takeo");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("take-1-screen.mp4"), vec![0; 5000]).unwrap();
+    save(&path, "Aula");
+    let d = h.state_mut();
+    let ctx = d.rec.take().unwrap().shared.ctx.clone();
+    let project = Some((ProjectDir { dir: path.clone() }, "Aula".into()));
+    d.rec = Some(Recorder::open(&ctx, d.fake.clone(), &d.settings, project));
+    until(h, "loaded", |d| {
+        d.rec.as_ref().unwrap().shared.state().loaded.is_some()
+    });
+    path
+}
+fn save(project: &std::path::Path, name: &str) {
+    let p = Project {
+        name: name.into(),
+        ..Default::default()
+    };
+    std::fs::write(project.join("project.json"), serde_json::to_vec(&p).unwrap()).unwrap();
+}
+
+#[test]
+fn what_is_plugged_in_or_removed_appears_by_itself() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    let mic = |sh: &Shared| sh.meter.lock().as_ref().map(|m| m.0.clone());
+    until(&mut h, "listening", |_| mic(&sh).as_deref() == Some("yeti"));
+    until(&mut h, "camera", |_| sh.state().look == Look::Live);
+    *h.state().fake.mics.lock() = vec![device("lapela", "Lapela USB", true)];
+    h.state().fake.cameras.lock().clear();
+    until(&mut h, "followed", |_| mic(&sh).as_deref() == Some("lapela"));
+    until(&mut h, "no camera", |_| sh.state().look == Look::Off);
+    h.run_steps(2);
+    assert!(sees(&h, "Microfone: Lapela USB") && sees(&h, "Nenhuma câmera conectada"));
+    h.state()
+        .fake
+        .cameras
+        .lock()
+        .push(device("usb", "Webcam USB", true));
+    until(&mut h, "another camera", |_| sh.state().look == Look::Live);
+    let cam = |id: &str| Said::CameraOn(id.into());
+    assert_eq!(said(&h), [cam("cam"), Said::CameraOff, cam("usb")]);
+}
+
+#[test]
+fn the_camera_is_open_only_while_it_is_wanted() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    let on = Said::CameraOn("cam".into());
+    until(&mut h, "camera", |_| sh.state().look == Look::Live);
+    // The countdown does not blink: the camera is only given away when the recording needs it.
+    sh.state().prefs.countdown = 3;
+    sh.record();
+    h.run_steps(5);
+    sh.discard();
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    h.run_steps(5);
+    assert_eq!(said(&h), std::slice::from_ref(&on));
+    click(&mut h, "Gravar com a câmera");
+    until(&mut h, "off", |_| sh.state().look == Look::Off);
+    assert_eq!(said(&h), [on.clone(), Said::CameraOff]);
+    click(&mut h, "Gravar com a câmera");
+    until(&mut h, "on", |_| sh.state().look == Look::Live);
+    let fake = h.state().fake.clone();
+    drop(sh);
+    h.state_mut().rec = None;
+    for _ in 0..200 {
+        if fake.said.lock().last() == Some(&Said::CameraOff) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("the camera stayed on after the recorder closed");
+}
+
+#[test]
+fn a_camera_that_does_not_open_says_so_and_waits_to_be_told() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake::default();
+    fake.camera_fails.store(true, Relaxed);
+    let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "refused", |_| sh.state().look == Look::Failed);
+    h.run_steps(2);
+    assert!(sees(&h, "Veja se outro programa está com ela"));
+    let tries = |h: &Harness<Desk>| h.state().fake.camera_tries.load(Relaxed);
+    assert_eq!(tries(&h), 1);
+    click(&mut h, "Tentar de novo");
+    until(&mut h, "tried", |d| d.fake.camera_tries.load(Relaxed) == 2);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(tries(&h), 2, "only when somebody asks");
+    h.state().fake.camera_fails.store(false, Relaxed);
+    click(&mut h, "Tentar de novo");
+    until(&mut h, "open", |_| sh.state().look == Look::Live);
+    // With the reason gone, nothing about it stays on the card.
+    h.run_steps(2);
+    assert!(h.query_by_label("Tentar de novo").is_none());
+}
+
+#[test]
+fn the_microphone_is_tested_by_ear() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "listening", |_| sh.meter.lock().is_some());
+    let (says, plays) = {
+        let f = &h.state().fake;
+        f.mic_waits.store(true, Relaxed);
+        f.play_waits.store(true, Relaxed);
+        (f.mic_waits.clone(), f.clone())
+    };
+    let playing = |sh: &Shared| matches!(sh.state().trial, Some(Trial::Listen { .. }));
+    click(&mut h, "Testar");
+    assert!(sees(&h, "Fale alguma coisa… 4"));
+    says.store(false, Relaxed);
+    until(&mut h, "playing", |_| playing(&sh));
+    h.run_steps(2);
+    assert!(sees(&h, "Ouvindo de volta…"));
+    plays.play_waits.store(false, Relaxed);
+    until(&mut h, "done", |_| sh.state().trial == Some(Trial::Done));
+    h.run_steps(2);
+    assert!(sees(&h, "Você se ouviu?"));
+    // Exactly what was said, and only in memory.
+    let heard = h.state().fake.played.lock().clone();
+    assert_eq!((heard.len(), heard[0].lasts()), (1, Duration::from_secs(4)));
+    assert!(heard[0].has_voice());
+    assert_eq!(names(h.state().folder.path()), [""; 0]);
+
+    // It can be stopped halfway, and so does whoever starts recording.
+    for speaking in [true, false] {
+        says.store(speaking, Relaxed);
+        plays.play_waits.store(true, Relaxed);
+        click(&mut h, "Testar");
+        if !speaking {
+            until(&mut h, "playing", |_| playing(&sh));
+            h.run_steps(2);
+        }
+        click(&mut h, "Parar o teste");
+        assert_eq!(sh.state().trial, None);
+    }
+    says.store(false, Relaxed);
+    plays.play_waits.store(true, Relaxed);
+    click(&mut h, "Testar");
+    until(&mut h, "playing", |_| playing(&sh));
+    start(&mut h);
+    assert_eq!(sh.state().trial, None);
+    assert!(sh.meter.lock().is_none(), "the recording opens it itself");
+}
+
+#[test]
+fn a_silent_microphone_is_found_out() {
+    let _turn = speak(Lang::PtBr);
+    for (fake, end, words) in [
+        (
+            Fake {
+                voice: 0.001,
+                ..Default::default()
+            },
+            Trial::Silence,
+            "Não ouvi nada.",
+        ),
+        (
+            Fake {
+                speakers: false,
+                ..Default::default()
+            },
+            Trial::NoSpeaker,
+            "Não consegui tocar o som.",
+        ),
+    ] {
+        let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
+        let sh = shared(&h);
+        until(&mut h, "listening", |_| sh.meter.lock().is_some());
+        click(&mut h, "Testar");
+        until(&mut h, "tested", |_| sh.state().trial == Some(end));
+        h.run_steps(2);
+        assert!(sees(&h, words));
+        assert!(h.state().fake.played.lock().is_empty());
+        // Another microphone is another test.
+        h.get_by_label("Microfone: Yeti Stereo Microphone").click();
+        h.run_steps(2);
+        click(&mut h, "Microfone do MacBook");
+        assert_eq!(sh.state().trial, None);
+        until(&mut h, "the other one", |_| {
+            sh.meter.lock().as_ref().is_some_and(|m| m.0 == "mac")
+        });
+    }
+}
+
+#[test]
+fn the_sound_of_the_computer_is_tested_with_a_chime() {
+    let _turn = speak(Lang::PtBr);
+    let quiet = Fake {
+        system: 0.0,
+        ..Default::default()
+    };
+    let dumb = Fake {
+        speakers: false,
+        ..Default::default()
+    };
+    for (fake, end, words) in [
+        (Fake::default(), Chime::Heard, "Ouvi."),
+        (quiet, Chime::Silence, "Não ouvi."),
+        (dumb, Chime::NoSpeaker, "Não consegui tocar o som."),
+    ] {
+        let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
+        let sh = shared(&h);
+        until(&mut h, "listening", |_| sh.system.lock().is_some());
+        h.state().fake.play_waits.store(true, Relaxed);
+        click(&mut h, "Tocar um som");
+        if end != Chime::NoSpeaker {
+            assert!(sees(&h, "Tocando…"));
+        }
+        h.state().fake.play_waits.store(false, Relaxed);
+        until(&mut h, "played", |_| sh.state().chime == Some(end));
+        h.run_steps(2);
+        assert!(sees(&h, words), "{end:?}");
+    }
+    // The system gives no sound at all.
+    let deaf = Fake::default();
+    deaf.deaf.store(true, Relaxed);
+    let mut h = desk(deaf, Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "refused", |_| sh.state().deaf);
+    h.run_steps(2);
+    assert!(sees(&h, "Não consegui ouvir o som do computador."));
+    h.state().fake.deaf.store(false, Relaxed);
+    click(&mut h, "Tentar de novo");
+    until(&mut h, "listening", |_| sh.system.lock().is_some());
+    h.run_steps(2);
+    assert!(sees(&h, "Nível do som do computador"));
+}
+
+#[test]
+fn without_the_screen_the_rest_can_be_chosen_and_tested() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake {
+        denied: parking_lot::Mutex::new(vec![Permission::Screen]),
+        ..Default::default()
+    };
+    let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "camera", |_| sh.state().look == Look::Live);
+    until(&mut h, "microphone", |_| sh.meter.lock().is_some());
+    h.run_steps(2);
+    assert!(sees(&h, "Falta liberar a gravação da tela"));
+    assert!(sees(&h, "fechar e abrir o Takeo de novo"));
+    assert!(sees(&h, "Minha imagem na câmera") && sees(&h, "Microfone: Yeti"));
+    click(&mut h, "Testar");
+    until(&mut h, "tested", |_| sh.state().trial == Some(Trial::Done));
+    // Recording says what is missing instead of failing halfway.
+    click(&mut h, "Gravar");
+    assert!(sees(&h, "Libere a gravação da tela para continuar."));
+    assert_eq!((sh.state().phase, projects(&h).len()), (Phase::Setup, 0));
+    assert!(sh.state().picture.is_none());
+    // The settings of the system open under a window that is always on top: it steps aside until it is allowed.
+    click(&mut h, "Liberar");
+    assert_eq!(sh.state().aside, Aside::Asked);
+    until(&mut h, "allowed", |_| sh.state().missing.is_empty());
+    assert_eq!(sh.state().aside, Aside::No);
+    until(&mut h, "the screen", |_| sh.state().picture.is_some());
+    until(&mut h, "the computer", |_| sh.system.lock().is_some());
+    start(&mut h);
+}
+
+#[test]
+fn the_image_of_the_person_is_hidden_resized_and_remembered() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = start(&mut h);
+    let on = sh.state().on_display;
+    let place = |sh: &Shared| {
+        let s = sh.state();
+        (s.face.at, s.bar.at)
+    };
+    let whole = |r: Rect| r.x >= on.x && r.y >= on.y && r.right() <= on.right() && r.bottom() <= on.bottom();
+    // Bottom right, and the controls on the other side.
+    let (face, bar) = place(&sh);
+    assert!(whole(face) && whole(bar) && !place::overlaps(face, bar));
+    assert!(face.center().x > on.center().x && face.center().y > on.center().y);
+    h.run_steps(2);
+    for size in [
+        FaceSize::Large,
+        FaceSize::Small,
+        FaceSize::Medium,
+        FaceSize::Large,
+    ] {
+        click(&mut h, "Mudar o tamanho");
+        assert_eq!(sh.state().prefs.face_size, size);
+        let r = place(&sh).0;
+        assert!((r.w - size.points()).abs() < 0.01 && whole(r), "{r:?}");
+    }
+    // Hidden from the person; the camera goes on being recorded.
+    click(&mut h, "Esconder minha imagem");
+    assert!(!sees(&h, "Minha imagem na câmera"));
+    assert!(!said(&h).contains(&Said::Stopped));
+    click(&mut h, "Câmera: mostrar minha imagem");
+    assert!(sees(&h, "Minha imagem na câmera"));
+    click(&mut h, "Câmera: esconder minha imagem");
+    assert!(!sees(&h, "Minha imagem na câmera"));
+
+    // Where it was left, and how large, is where the next recording has it. It is there again: hiding is for one.
+    let left = Rect::new(300.0, 200.0, 304.0, 304.0);
+    {
+        let mut s = sh.state();
+        s.face.go(left);
+        s.keep_face();
+    }
+    sh.discard();
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    assert_eq!(h.state().settings.record.face_size, FaceSize::Large);
+    start(&mut h);
+    let r = place(&sh).0;
+    assert!(
+        (r.x - left.x).abs() < 0.1 && (r.y - left.y).abs() < 0.1 && r.w == left.w,
+        "{r:?}"
+    );
+    h.run_steps(2);
+    assert!(sees(&h, "Minha imagem na câmera"));
+    // Without a camera there is nothing to show.
+    sh.discard();
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    sh.state().prefs.camera_on = false;
+    start(&mut h);
+    h.run_steps(2);
+    assert!(!sees(&h, "Minha imagem na câmera") && sees(&h, "Câmera: não está nesta gravação"));
+}
+
+#[test]
+fn the_controls_are_born_on_the_recorded_display_and_go_back_to_where_they_were_left() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake::default();
+    // The second display is a projector on a Windows desk at 150 %.
+    let second = Rect::new(1440.0, 0.0, 1920.0, 1080.0);
+    fake.displays.lock()[1] = display(2, "DELL U2723QE", second, 1.5);
+    let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, NONE);
+    let sh = shared(&h);
+    sh.state().prefs.display = Some(2);
+    start(&mut h);
+    let bar = sh.state().bar.at;
+    let k = place::units_of(1.5);
+    assert_eq!((bar.w, bar.h), (bar::SIZE.x * k, bar::SIZE.y * k));
+    let holds = |d: Rect, r: Rect| r.x >= d.x && r.right() <= d.right() && r.bottom() <= d.bottom();
+    assert!(holds(second, bar) && holds(second, sh.state().face.at));
+    // Left at the top on the right.
+    let corner = Rect::new(second.right() - bar.w, 0.0, bar.w, bar.h);
+    {
+        let mut s = sh.state();
+        s.bar.go(corner);
+        s.keep_bar();
+    }
+    sh.discard();
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    // The same corner of the display that is recorded now.
+    sh.state().prefs.display = Some(1);
+    start(&mut h);
+    let r = sh.state().bar.at;
+    assert_eq!((r.x, r.y, r.w), (1440.0 - bar::SIZE.x, 0.0, bar::SIZE.x));
+}
+
+#[test]
+fn what_was_chosen_is_there_the_next_time() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "microphone", |_| sh.meter.lock().is_some());
+    h.run_steps(2);
+    // Nothing was ever chosen: the windows are offered at once.
+    click(&mut h, "Janela");
+    assert!(sees(&h, "Qual janela?"));
+    click(&mut h, "Documentação, Safari");
+    assert_eq!(sh.state().page, None);
+    assert_eq!(source(&sh.state()).ok(), Some(Source::Window(13)));
+    until(&mut h, "its picture", |_| {
+        sh.state()
+            .picture
+            .as_ref()
+            .is_some_and(|p| p.0 == Source::Window(13))
+    });
+    h.get_by_label("Microfone: Yeti Stereo Microphone").click();
+    h.run_steps(2);
+    click(&mut h, "Microfone do MacBook");
+    click(&mut h, "Gravar com a câmera");
+    click(&mut h, "Contagem: 5 s");
+    sh.state().prefs.region = Some((1, Rect::new(0.25, 0.25, 0.5, 0.5)));
+    h.run_steps(2);
+    let kept = h.state().settings.clone();
+    let kept: Settings = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
+    assert_eq!(kept, h.state().settings);
+
+    let d = h.state_mut();
+    d.settings = kept;
+    let ctx = d.rec.take().unwrap().shared.ctx.clone();
+    d.rec = Some(Recorder::open(&ctx, d.fake.clone(), &d.settings, None));
+    let sh = shared(&h);
+    until(&mut h, "loaded", |_| sh.state().window.is_some());
+    until(&mut h, "microphone", |_| {
+        sh.meter.lock().as_ref().is_some_and(|m| m.0 == "mac")
+    });
+    let s = sh.state();
+    assert_eq!(source(&s).ok(), Some(Source::Window(13)));
+    assert_eq!((s.prefs.camera_on, s.prefs.countdown), (false, 5));
+    drop(s);
+    // The area of the last time is there, and so is its display.
+    sh.choose(Mode::Area);
+    let area = |display| Source::Region {
+        display,
+        rect: Rect::new(0.25, 0.25, 0.5, 0.5),
+    };
+    assert_eq!(source(&sh.state()).ok(), Some(area(1)));
+    assert_eq!(sh.state().phase, Phase::Setup);
+    // On a display that was unplugged it is asked again.
+    sh.state().prefs.region = Some((7, Rect::new(0.25, 0.25, 0.5, 0.5)));
+    sh.choose(Mode::Area);
+    assert_eq!(sh.state().phase, Phase::Choosing);
+}
+
+#[test]
+fn a_window_is_found_again_by_its_name() {
+    let mut s = State::new(&Settings::default(), None);
+    let w = |id, app: &str, title: &str| WindowInfo {
+        id,
+        app: app.into(),
+        title: title.into(),
+        bounds: Rect::default(),
+    };
+    s.windows = vec![
+        w(1, "Safari", "Notas"),
+        w(2, "Safari", "Aula 3"),
+        w(3, "Keynote", "Aula 4"),
+    ];
+    let find = |s: &State| s.find_window().map(|w| w.id);
+    assert_eq!(find(&s), None);
+    s.prefs.window = Some(("Safari".into(), "Aula 3".into()));
+    assert_eq!(find(&s), Some(2));
+    // Its title changed while it is open.
+    s.window = Some(w(1, "Safari", "Aula 3"));
+    assert_eq!(find(&s), Some(1));
+    // Reopened with another document: only when there is no doubt.
+    s.window = None;
+    s.prefs.window = Some(("Keynote".into(), "Aula 3".into()));
+    assert_eq!(find(&s), Some(3));
+    s.prefs.window = Some(("Safari".into(), "Aula 9".into()));
+    assert_eq!(find(&s), None);
+}
+
+/// The windows that the recorder declares, as the system would create them.
+struct Desktop {
+    ctx: egui::Context,
+    out: egui::FullOutput,
+}
+type Commands = Vec<egui::ViewportCommand>;
+impl Desktop {
+    fn new() -> Self {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        ctx.set_embed_viewports(false);
+        let out = Default::default();
+        Self { ctx, out }
+    }
+    fn declare(&mut self, show: impl FnOnce(&egui::Context)) -> Vec<&'static str> {
+        let show = std::cell::Cell::new(Some(show));
+        self.out = self.ctx.run_ui(Default::default(), |ui| {
+            if let Some(f) = show.take() {
+                f(ui.ctx());
+            }
+        });
+        self.out.textures_delta.clear();
+        let name = |id| match id {
+            id if id == card_id() => "card",
+            id if id == bar_id() => "bar",
+            id if id == face_id() => "face",
+            id if id == overlay_id() => "overlay",
+            id if id == notice_id() => "notice",
+            _ => "area",
+        };
+        let all = self.out.viewport_output.keys();
+        let mut all: Vec<_> = all
+            .filter(|id| **id != egui::ViewportId::ROOT)
+            .map(|id| name(*id))
+            .collect();
+        all.sort_unstable();
+        all
+    }
+    /// One pass of a window: whether it drew something, and what it asked of the system.
+    fn pass(&self, id: egui::ViewportId, draw: &Arc<egui::DeferredViewportUiCallback>) -> (bool, Commands) {
+        let mut input = egui::RawInput {
+            viewport_id: id,
+            ..Default::default()
+        };
+        input.viewports.insert(id, Default::default());
+        let mut out = self.ctx.run_ui(input, |ui| draw(ui));
+        out.textures_delta.clear();
+        let drawn = out.shapes.iter().any(|s| s.shape != egui::Shape::Noop);
+        (drawn, out.viewport_output[&id].commands.clone())
+    }
+}
+
+#[test]
+fn each_moment_has_its_windows_and_none_is_recorded() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
+    let sh = shared(&h);
+    let mut screen = Desktop::new();
+    let mut now = |h: &Harness<Desk>| {
+        let rec = h.state().rec.as_ref().unwrap();
+        let all = screen.declare(|ctx| rec.show(ctx));
+        // Each one asks to be left out before anything of it is seen.
+        let protected = egui::ViewportCommand::ContentProtected(true);
+        for (id, w) in &screen.out.viewport_output {
+            if let Some(draw) = &w.viewport_ui_cb {
+                let (drawn, asked) = Desktop::new().pass(*id, draw);
+                assert!(!drawn && asked.contains(&protected), "{all:?}");
+            }
+        }
+        all
+    };
+    assert_eq!(now(&h), ["card"]);
+    sh.mark_area();
+    assert_eq!(now(&h), ["area", "area", "card"]);
+    sh.set_phase(Phase::Setup);
+    sh.state().prefs.countdown = 3;
+    sh.record();
+    let all = ["bar", "face", "overlay"];
+    assert_eq!(now(&h), all);
+    sh.discard();
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    sh.state().prefs.countdown = 0;
+    start(&mut h);
+    assert_eq!(now(&h), all);
+    sh.mark();
+    assert_eq!(now(&h), ["bar", "face", "notice", "overlay"]);
+    sh.state().notice = None;
+    sh.show_face(false);
+    assert_eq!(now(&h), ["bar", "overlay"]);
+    sh.show_face(true);
+    sh.set_phase(Phase::Clearing);
+    assert_eq!(now(&h), all);
+    sh.set_phase(Phase::Saving);
+    assert_eq!(now(&h), ["bar"]);
+}
+
+#[test]
+fn the_name_of_the_controls_has_the_time() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
+    let sh = start(&mut h);
+    until(&mut h, "the time", |_| sh.state().status.elapsed > 0);
+    let mut screen = Desktop::new();
+    screen.declare(|ctx| bar::show(ctx, &sh));
+    let draw = screen.out.viewport_output[&bar_id()]
+        .viewport_ui_cb
+        .clone()
+        .unwrap();
+    let titles = |screen: &Desktop| {
+        let (_, all) = screen.pass(bar_id(), &draw);
+        all.into_iter().find_map(|c| match c {
+            egui::ViewportCommand::Title(t) => Some(t),
+            _ => None,
+        })
+    };
+    assert_eq!(titles(&screen), None, "nothing before it is protected");
+    assert_eq!(titles(&screen).as_deref(), Some("01:23 · Gravador do Takeo"));
+    // Only when the second changes.
+    assert_eq!(titles(&screen), None);
+    sh.state().status.elapsed += 1_000_000;
+    assert_eq!(titles(&screen).as_deref(), Some("01:24 · Gravador do Takeo"));
 }

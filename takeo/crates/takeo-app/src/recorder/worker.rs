@@ -55,7 +55,6 @@ pub struct Request {
     pub system_audio: bool,
     /// Receives the take at its end; without one, a project is created.
     pub project: Option<ProjectDir>,
-    pub name: String,
     pub settings: Settings,
 }
 pub enum Event {
@@ -84,6 +83,7 @@ pub fn run(sh: &Arc<Shared>, rx: &Receiver<Job>) {
 
 /// True when the thread must end.
 fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> bool {
+    sh.stop_listening();
     // The countdown runs here so that it is right even if no window is being drawn.
     loop {
         match rx.recv_deadline(at) {
@@ -150,13 +150,14 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
             }
         }
     }
-    sh.set_phase(Phase::Saving);
     if !keep {
+        sh.set_phase(Phase::Clearing);
         drop(rec);
         discard(&dir, &prefix, fresh);
         sh.back_to_setup(None);
         return false;
     }
+    sh.set_phase(Phase::Saving);
     // What is still on the screen now is in the video until its last moment.
     rec.draw(InkEvent::Clear);
     let take = rec.stop().map_err(|e| super::explain(&e)).or_else(|why| {
@@ -212,12 +213,13 @@ fn begin(sh: &Shared, req: &Request) -> Result<Started, CaptureError> {
         }
         None => (
             sh.platform
-                .create_project(&req.settings.projects, &req.name)
+                .create_project(&req.settings.projects, &super::take_name())
                 .map_err(be)?,
             None,
         ),
     };
     let prefix = next_prefix(&dir.dir);
+    sh.free_camera();
     let rec = std::fs::write(marker(&dir.dir, &prefix), "")
         .map_err(CaptureError::from)
         .and_then(|()| {
@@ -229,7 +231,7 @@ fn begin(sh: &Shared, req: &Request) -> Result<Started, CaptureError> {
                 system_audio: req.system_audio,
                 dir: dir.dir.clone(),
                 prefix: prefix.clone(),
-                view: None,
+                view: Some(sh.view.clone()),
             })
         });
     match rec {
