@@ -49,19 +49,33 @@ impl Plan {
 pub struct Failed {
     pub version: Version,
     pub why: String,
+    /// See [`Error::needs_the_person`]. Then the version itself may be good.
+    pub needs_the_person: bool,
     /// Only the first time that it is asked.
     pub new: bool,
 }
 pub fn failed(dir: &Path) -> Option<Failed> {
     let f: Failed = serde_json::from_slice(&fs::read(dir.join(FAILED)).ok()?).ok()?;
     if f.new {
-        note(dir, f.version, &f.why, false);
+        let seen = Failed {
+            new: false,
+            ..f.clone()
+        };
+        keep(dir, &seen);
     }
     Some(f)
 }
-pub(crate) fn note(dir: &Path, version: Version, why: &dyn std::fmt::Display, new: bool) {
-    let why = why.to_string();
-    let r = serde_json::to_vec(&Failed { version, why, new }).map_err(Into::into);
+pub(crate) fn note(dir: &Path, version: Version, e: &Error, new: bool) {
+    let failed = Failed {
+        version,
+        why: e.to_string(),
+        needs_the_person: e.needs_the_person(),
+        new,
+    };
+    keep(dir, &failed);
+}
+fn keep(dir: &Path, f: &Failed) {
+    let r = serde_json::to_vec(f).map_err(Into::into);
     if let Err(e) = r.and_then(|text| fs::write(dir.join(FAILED), text)) {
         tracing::warn!("note of a failed update: {e}");
     }

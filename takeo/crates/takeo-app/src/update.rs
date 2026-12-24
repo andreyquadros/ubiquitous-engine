@@ -129,7 +129,7 @@ pub struct Update {
 impl Update {
     pub fn new(platform: Arc<dyn Platform>, s: &mut Settings) -> Self {
         let build = platform.build();
-        let mut news = None;
+        let (mut news, mut state) = (None, State::Quiet);
         if let Some(b) = build {
             match s.last_version.replace(b.version) {
                 Some(last) if last < b.version => news = Some(News::Updated),
@@ -140,14 +140,16 @@ impl Update {
                 }
                 _ => {}
             }
-            if let Some(f) = platform.failed_update().filter(|f| f.new) {
-                news = Some(News::CameBack(f.version));
+            match platform.failed_update().filter(|f| f.new) {
+                Some(f) if f.needs_the_person => state = State::Stuck(said(f.why)),
+                Some(f) => news = Some(News::CameBack(f.version)),
+                None => {}
             }
         }
         Self {
             platform,
             build,
-            state: State::Quiet,
+            state,
             news,
             later: false,
             job: None,
@@ -254,7 +256,7 @@ fn find(
             match p.look_for_update() {
                 Ok(None) => return State::Newest,
                 Ok(Some(o)) => o,
-                Err(e) => return failed(&e),
+                Err(e) => return failed(&e, e.needs_the_person()),
             }
         }
     };
@@ -265,7 +267,7 @@ fn find(
         .failed_update()
         .filter(|f| f.version == offer.version && !insist)
     {
-        return State::Failed(said(f.why));
+        return failed(f.why, f.needs_the_person);
     }
     say(State::Getting(offer.clone(), 0.0));
     let mut shown = 0;
@@ -279,14 +281,14 @@ fn find(
     match p.get_update(&offer, &mut progress, cancel) {
         Ok(()) => State::Ready(offer),
         Err(Error::Fetch(takeo_fetch::Error::Cancelled)) => State::Quiet,
-        Err(e) => failed(&e),
+        Err(e) => failed(&e, e.needs_the_person()),
     }
 }
-fn failed(e: &Error) -> State {
-    tracing::warn!("update: {e}");
-    match e.needs_the_person() {
-        true => State::Stuck(said(e)),
-        false => State::Failed(said(e)),
+fn failed(why: impl std::fmt::Display, needs_the_person: bool) -> State {
+    tracing::warn!("update: {why}");
+    match needs_the_person {
+        true => State::Stuck(said(why)),
+        false => State::Failed(said(why)),
     }
 }
 

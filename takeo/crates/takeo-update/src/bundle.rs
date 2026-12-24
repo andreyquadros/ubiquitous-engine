@@ -128,10 +128,10 @@ pub fn back(plan: &Plan) -> Result<()> {
         false => Ok(()),
     }
 }
-/// The two bundles change places.
+/// The two bundles change places. What refuses that is the system or the disk, whatever the version is.
 fn exchange(plan: &Plan) -> Result<()> {
     renameat_with(CWD, &plan.app, CWD, plan.room.join(BUNDLE), RenameFlags::EXCHANGE)
-        .map_err(|e| Error::Io(e.into()))
+        .map_err(|_| Error::Locked(plan.app.clone()))
 }
 
 pub fn open(app: &Path) -> Command {

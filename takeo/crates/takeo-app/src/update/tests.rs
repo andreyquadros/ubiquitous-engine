@@ -45,6 +45,15 @@ fn installed() -> Fake {
         ..Default::default()
     }
 }
+/// The newer one was tried, and this one is back.
+fn gone_back(e: &Error) -> Failed {
+    Failed {
+        version: v(NEW),
+        why: e.to_string(),
+        needs_the_person: e.needs_the_person(),
+        new: true,
+    }
+}
 /// Somebody who already used this version.
 fn settings(lang: Lang) -> Settings {
     Settings {
@@ -234,11 +243,7 @@ fn a_failure_is_explained_and_can_be_tried_again() {
 fn a_version_that_did_not_work_waits_for_the_next_one() {
     let _turn = speak(Lang::PtBr);
     let fake = Arc::new(installed());
-    *fake.versions.failed.lock() = Some(Failed {
-        version: v(NEW),
-        why: "a versão nova fechou antes de mostrar a janela".into(),
-        new: true,
-    });
+    *fake.versions.failed.lock() = Some(gone_back(&Error::Silent));
     let mut h = open(&fake, settings(Lang::PtBr));
     assert!(h
         .query_by_label("A versão 0.1.45 não abriu neste computador")
@@ -253,6 +258,25 @@ fn a_version_that_did_not_work_waits_for_the_next_one() {
     h.run_steps(3);
     h.get_by_label("Tentar de novo").click();
     until(&mut h, "ready", is_ready);
+}
+
+/// There is nothing wrong with the version, and waiting for the next one would not help.
+#[test]
+fn a_change_that_was_refused_offers_the_installer() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Arc::new(installed());
+    let e = Error::Locked("/Applications/Takeo.app".into());
+    *fake.versions.failed.lock() = Some(gone_back(&e));
+    let why = e.to_string();
+    // At once in the first start after it, and when the version is found again in the ones that follow.
+    for first in [true, false] {
+        let mut h = open(&fake, settings(Lang::PtBr));
+        assert_eq!(h.query_by_label(&why).is_some(), first);
+        now(&mut h);
+        appears(&mut h, &why);
+        assert!(h.query_by_label("Baixar o instalador").is_some());
+        assert!(h.query_by_label_contains("não abriu").is_none());
+    }
 }
 
 #[test]
@@ -372,6 +396,11 @@ fn how_it_looks() {
         h.state_mut().update.state = State::Ready(offer());
         h.run_steps(4);
         look(&mut h, &format!("update-home-later-{name}"));
+        let fake = installed();
+        *fake.versions.failed.lock() = Some(gone_back(&Error::Silent));
+        let mut h = app(Arc::new(fake), s.clone(), size, ppp);
+        h.run_steps(4);
+        look(&mut h, &format!("update-home-back-{name}"));
 
         // The first time, with nothing recorded yet.
         s.recent.clear();

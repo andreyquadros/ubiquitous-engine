@@ -38,7 +38,7 @@ fn main() {
     if let Some(file) = std::env::var_os("TAKEO_PACKAGED") {
         return the_real_program(Path::new(&file));
     }
-    let tests: [(&str, fn()); 9] = [
+    let tests: [(&str, fn()); 10] = [
         ("restart_to_update", restart_to_update),
         ("update_on_closing", update_on_closing),
         ("opened_again_during_the_change", opened_again_during_the_change),
@@ -53,6 +53,10 @@ fn main() {
         (
             "an_unfit_version_changes_nothing",
             an_unfit_version_changes_nothing,
+        ),
+        (
+            "a_change_that_is_refused_says_so",
+            a_change_that_is_refused_says_so,
         ),
         ("only_what_is_signed_is_taken", only_what_is_signed_is_taken),
         ("only_what_is_newer_is_offered", only_what_is_newer_is_offered),
@@ -184,6 +188,20 @@ fn an_unfit_version_changes_nothing() {
         w.expect(&["start 0.1.2", "window 0.1.2"]);
         w.clean(OLD);
     }
+}
+
+/// The version is good. It is the system that protects the program, which is only known when the two change places.
+fn a_change_that_is_refused_says_so() {
+    let w = World::new();
+    w.get(&w.new_version("fine")).unwrap();
+    if cfg!(windows) || !w.nothing_can_change(true) {
+        return;
+    }
+    w.close_and_change(true);
+    w.expect(&["start 0.1.2", "window 0.1.2"]);
+    w.nothing_can_change(false);
+    let f = failed(&w.updates.dir).unwrap();
+    assert!(f.new && f.needs_the_person, "{f:?}");
 }
 
 fn only_what_is_signed_is_taken() {
