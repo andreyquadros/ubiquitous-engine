@@ -1,6 +1,7 @@
 //! Widgets of the editor. All of them have a name for screen readers, show the focus and work with the keyboard.
 
 use crate::theme::{mono, semibold, Tokens};
+pub use crate::widgets::color;
 use crate::widgets::{color_button, mixer};
 use egui::{
     pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers,
@@ -15,11 +16,6 @@ const R: u8 = 8;
 pub fn col(c: Color) -> Color32 {
     let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     Color32::from_rgba_unmultiplied(b(c.r), b(c.g), b(c.b), b(c.a))
-}
-pub fn color(c: Color32) -> Color {
-    let [r, g, b, a] = c.to_srgba_unmultiplied();
-    let f = |v: u8| v as f32 / 255.0;
-    Color::rgba(f(r), f(g), f(b), f(a))
 }
 pub fn focus_ring(ui: &Ui, r: Rect, resp: &Response) {
     if resp.has_focus() {
@@ -474,19 +470,14 @@ pub fn row<T>(ui: &mut Ui, label: &str, f: impl FnOnce(&mut Ui) -> T) -> T {
 pub fn color_row(ui: &mut Ui, label: &str, v: &mut Color, presets: &[Color]) -> bool {
     row(ui, label, |ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        let mut changed = false;
-        let mut c = col(*v);
         let r = ui.scope(|ui| {
             ui.spacing_mut().interact_size = vec2(24.0, 24.0);
-            color_button(ui, &mut c)
+            color_button(ui, v)
         });
         let name = label.to_owned();
         r.inner
             .widget_info(|| WidgetInfo::labeled(Role::ColorWell, true, &name));
-        if r.inner.changed() {
-            *v = color(c);
-            changed = true;
-        }
+        let mut changed = r.inner.changed();
         for (i, preset) in presets.iter().enumerate().rev() {
             if dot(ui, *preset, *v == *preset, &format!("{label} {}", i + 1)).clicked() {
                 *v = *preset;
@@ -553,9 +544,9 @@ pub fn swatches(
         ui.painter()
             .circle(resp.rect.center(), 5.5, col(c), Stroke::new(1.5, Tokens::BG1));
     }
-    let mut c = col(now.unwrap_or(Color::WHITE));
+    let mut c = now.unwrap_or(Color::WHITE);
     if mixer(&resp, &mut c) {
-        chosen = Some(Some(color(c)));
+        chosen = Some(Some(c));
     }
     chosen
 }

@@ -892,15 +892,9 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     a.max(b) / a.min(b)
 }
 fn color(ui: &mut Ui, name: &str, c: &mut Color) {
-    let mut v = crate::recorder::ink::color32(*c);
-    let r = color_button(ui, &mut v);
-    if r.changed() {
-        *c = Color::hex(u32::from_be_bytes([0, v.r(), v.g(), v.b()]));
-    }
-    r.widget_info(|| WidgetInfo::labeled(Role::ColorWell, true, name));
-    let hex = format!("#{:02X}{:02X}{:02X}", v.r(), v.g(), v.b());
+    color_button(ui, c).widget_info(|| WidgetInfo::labeled(Role::ColorWell, true, name));
     ui.label(
-        RichText::new(hex)
+        RichText::new(c.to_hex())
             .font(crate::theme::mono(12.0))
             .color(Tokens::TEXT3),
     );

@@ -62,12 +62,14 @@ pub fn slider(
 
 // ------------------------------------------------------------------------------------------- shell
 
+use crate::recorder::ink::color32;
 use crate::theme::{mono, RADIUS};
 use egui::ecolor::HsvaGamma;
 use egui::{
     pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Key, Layout, Rect, Sense, Stroke,
     StrokeKind,
 };
+use takeo_core::geom::Color;
 
 /// Every control of the shell shows where the keyboard is in the same way.
 pub fn focus_ring(ui: &Ui, resp: &Response, rect: Rect, radius: u8) {
@@ -439,21 +441,31 @@ pub fn select<R>(
 crate::messages! {
     Hue: "Cor", "Color";
     Tone: "Força e luz", "Strength and light";
+    Code: "Código da cor", "Color code";
 }
 
+pub fn color(c: Color32) -> Color {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    let f = |v: u8| v as f32 / 255.0;
+    Color::rgba(f(r), f(g), f(b), f(a))
+}
 /// A sample that opens every other colour. The one of egui speaks English and in numbers.
-pub fn color_button(ui: &mut Ui, c: &mut Color32) -> Response {
+pub fn color_button(ui: &mut Ui, c: &mut Color) -> Response {
     let (r, mut resp) = ui.allocate_exact_size(ui.spacing().interact_size, Sense::click());
     let line = Stroke::new(1.0, Color32::from_white_alpha(50));
-    ui.painter().rect(r.shrink(1.0), 6, *c, line, StrokeKind::Inside);
+    ui.painter()
+        .rect(r.shrink(1.0), 6, color32(*c), line, StrokeKind::Inside);
     focus_ring(ui, &resp, r, 6);
     if mixer(&resp, c) {
         resp.mark_changed();
     }
     resp
 }
-/// Every colour, opened by a click on `from`: how strong and how light in the square, which one in the bar below.
-pub fn mixer(from: &Response, c: &mut Color32) -> bool {
+/// Of the square, and of all that is below it.
+const SIDE: f32 = 220.0;
+/// Every colour, opened by a click on `from`: how strong and how light in the square, which one in the bar below,
+/// or its code.
+pub fn mixer(from: &Response, c: &mut Color) -> bool {
     let (before, key) = (*c, from.id.with("mixer"));
     let room = egui::Frame::popup(&from.ctx.global_style()).inner_margin(12);
     egui::Popup::menu(from)
@@ -461,11 +473,12 @@ pub fn mixer(from: &Response, c: &mut Color32) -> bool {
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
+            let now = color32(*c);
             // Grey has no hue and black has no strength: what they had is kept for when they change.
             let kept = ui.data(|d| d.get_temp::<HsvaGamma>(key));
             let was = kept
-                .filter(|h| Color32::from(*h) == *c)
-                .unwrap_or_else(|| (*c).into());
+                .filter(|h| Color32::from(*h) == now)
+                .unwrap_or_else(|| now.into());
             let mut new = was;
             let all = HsvaGamma::from(Color32::RED);
             surface(ui, t(K::Tone), 130.0, &mut new.s, Some(&mut new.v), |s, v| {
@@ -481,9 +494,29 @@ pub fn mixer(from: &Response, c: &mut Color32) -> bool {
                 ..all
             });
             if new != was {
-                *c = new.into();
+                *c = color(new.into());
                 ui.data_mut(|d| d.insert_temp(key, new));
             }
+            // That of a school is a code, which nobody finds by hand in the square.
+            let line = Layout::left_to_right(Align::Center);
+            ui.allocate_ui_with_layout(vec2(SIDE, 34.0), line, |ui| {
+                ui.label(RichText::new(t(K::Code)).size(12.0).color(Tokens::TEXT2));
+                let id = key.with("code");
+                // Not written again under the cursor of who is typing.
+                let typed: Option<String> = ui.data(|d| d.get_temp(id));
+                let mut code = typed.unwrap_or_else(|| c.to_hex());
+                let field = text_field(ui, &mut code, t(K::Code), "", f32::INFINITY, false);
+                // On its way to six digits it is not three or four of another colour.
+                let whole = code.trim().trim_start_matches('#').len() >= 6;
+                if let Some(new) = Color::parse(&code).filter(|_| whole && field.changed()) {
+                    *c = new;
+                }
+                if field.has_focus() {
+                    ui.data_mut(|d| d.insert_temp(id, code));
+                } else {
+                    ui.data_mut(|d| d.remove::<String>(id));
+                }
+            });
         });
     *c != before
 }
@@ -496,7 +529,7 @@ fn surface(
     y: Option<&mut f32>,
     color: impl Fn(f32, f32) -> HsvaGamma,
 ) {
-    let (r, resp) = ui.allocate_exact_size(vec2(220.0, height), Sense::click_and_drag());
+    let (r, resp) = ui.allocate_exact_size(vec2(SIDE, height), Sense::click_and_drag());
     let now = *x as f64;
     resp.widget_info(|| WidgetInfo::slider(true, now, name));
     let arrows = |less: Key, more: Key| {

@@ -199,6 +199,42 @@ fn any_other_colour_can_be_chosen() {
 }
 
 #[test]
+fn the_colour_of_a_school_can_be_written() {
+    for (lang, name) in [(Lang::PtBr, "Código da cor"), (Lang::En, "Color code")] {
+        let mut r = panel(lang, TALL);
+        r.click(&of(K::Border, K::ToneGreen));
+        let before = r.p().clone();
+        r.click(&of(K::Border, K::ToneOther));
+        let shown = |r: &Rig| r.h.get_by_role_and_label(Role::TextInput, name).value().unwrap();
+        // Every colour the camera had while it was typed.
+        let write = |r: &mut Rig, code: &str| {
+            r.h.get_by_role_and_label(Role::TextInput, name).click();
+            r.settle();
+            r.key(Modifiers::COMMAND, Key::A);
+            let mut had = vec![];
+            for c in code.chars() {
+                r.h.event(egui::Event::Text(c.into()));
+                r.settle();
+                had.push(r.camera().border_color);
+            }
+            had.dedup();
+            had
+        };
+        let (green, school) = (Color::hex(0x22C55E), Color::hex(0x1A73E8));
+        assert_eq!(shown(&r), "#22C55E");
+        assert_eq!(write(&mut r, "#1a73e8"), [green, school]);
+        assert_eq!(shown(&r), "#1a73e8", "nothing is rewritten under the cursor");
+        r.shot(&format!("camera-code-{lang:?}"));
+        r.key(Modifiers::NONE, Key::Enter);
+        assert_eq!(shown(&r), "#1A73E8");
+        r.undone(&before);
+        // Two more digits let through what is behind.
+        let through = school.alpha(128.0 / 255.0);
+        assert_eq!(write(&mut r, "1A73E880"), [green, school, through]);
+    }
+}
+
+#[test]
 fn a_colour_turns_the_shadow_on() {
     let mut r = panel(Lang::PtBr, TALL);
     assert!(r.chosen("Sombra: Preto"));
