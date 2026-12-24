@@ -1839,6 +1839,35 @@ impl Desktop {
     }
 }
 
+/// Its windows were measured to fit on small displays: larger letters would be cut there.
+#[test]
+fn letters_enlarged_with_the_keyboard_wait_outside_the_recorder() {
+    let ctx = Desktop::new().ctx;
+    // How large the letters are after this key. It counts from the next pass on.
+    let press = |key: Option<Key>| {
+        let event = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        for events in [key.map(event).into_iter().collect(), vec![]] {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |_| {}).textures_delta.clear();
+        }
+        ctx.zoom_factor()
+    };
+    assert_eq!(press(Some(Key::Equals)), 1.1);
+    let rec = Recorder::open(&ctx, Arc::new(Fake::default()), &Settings::default(), None);
+    assert_eq!([press(None), press(Some(Key::Equals))], [1.0, 1.0]);
+    drop(rec);
+    assert_eq!([press(None), press(Some(Key::Equals))], [1.1, 1.2]);
+}
+
 /// The system gives it to the window that is pressed, and has the mouse until the end of a drag, which it does not tell.
 #[test]
 fn the_keyboard_goes_back_after_what_floats_is_moved() {

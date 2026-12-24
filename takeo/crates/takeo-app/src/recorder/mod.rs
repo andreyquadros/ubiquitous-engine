@@ -971,6 +971,8 @@ pub struct Recorder {
     typing: bool,
     /// The program that gets it back afterwards.
     front: Option<crate::focus::Front>,
+    /// How much the person enlarged the letters of the main window.
+    zoom: f32,
     _everywhere: crate::spaces::Everywhere,
 }
 impl Recorder {
@@ -1003,6 +1005,10 @@ impl Recorder {
             controls_wait: AtomicBool::default(),
         });
         shared.check_permissions();
+        // Our windows were measured to fit on a small display: with larger letters they would be cut.
+        let zoom = ctx.zoom_factor();
+        ctx.set_zoom_factor(1.0);
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let worker = spawn("takeo-record", {
             // The threads end when the recorder closes its side of the channels.
             let sh = shared.clone();
@@ -1024,6 +1030,7 @@ impl Recorder {
             tracked: Instant::now(),
             typing: true,
             front: crate::focus::current(),
+            zoom,
             _everywhere: crate::spaces::Everywhere::enter(),
         }
     }
@@ -1247,6 +1254,8 @@ impl Drop for Recorder {
     fn drop(&mut self) {
         // They close now: a thread that is still ending must not call one back.
         self.shared.windows.lock().clear();
+        self.shared.ctx.set_zoom_factor(self.zoom);
+        self.shared.ctx.options_mut(|o| o.zoom_with_keyboard = true);
         {
             // A test that is playing stops.
             let mut s = self.shared.state();
