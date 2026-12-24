@@ -90,9 +90,9 @@ impl EngineHandle {
     pub fn pause(&self) {
         *self.state.paused.write() = true;
         let now = self.state.now();
-        if let Some(block) = self.state.segmenter.lock().close(now) {
-            let _ = self.state.deps.repos.blocks.touch(&block);
-            self.state.last_capture.lock().remove(&block.id);
+        let closed = self.state.segmenter.lock().close(now);
+        if let Some(block) = closed {
+            let _ = crate::tracker::store_closed(&self.state, block);
         }
         self.state.refresh_tracker_state();
     }
@@ -132,9 +132,9 @@ impl EngineHandle {
             }
         }
         // Close the open block so the private span starts cleanly.
-        if let Some(block) = self.state.segmenter.lock().close(now) {
-            self.state.deps.repos.blocks.touch(&block)?;
-            self.state.last_capture.lock().remove(&block.id);
+        let closed = self.state.segmenter.lock().close(now);
+        if let Some(block) = closed {
+            crate::tracker::store_closed(&self.state, block)?;
         }
         self.state.apply_settings(s)
     }
@@ -507,8 +507,9 @@ impl EngineHandle {
             }
         }
         let now = self.state.now();
-        if let Some(block) = self.state.segmenter.lock().close(now) {
-            if let Err(e) = self.state.deps.repos.blocks.touch(&block) {
+        let closed = self.state.segmenter.lock().close(now);
+        if let Some(block) = closed {
+            if let Err(e) = crate::tracker::store_closed(&self.state, block) {
                 tracing::warn!(error = %e, "could not persist block on shutdown");
             }
         }

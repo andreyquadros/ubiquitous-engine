@@ -35,7 +35,7 @@ pub async fn run(
     let now = state.now();
     let closed = state.segmenter.lock().close(now);
     if let Some(block) = closed {
-        if let Err(e) = state.deps.repos.blocks.touch(&block) {
+        if let Err(e) = store_closed(&state, block) {
             tracing::warn!(error = %e, "could not persist block on shutdown");
         }
     }
@@ -56,8 +56,7 @@ pub fn handle_sample(state: &Arc<EngineState>, sample: ActivitySample) -> CoreRe
     if *state.paused.read() || !settings.tracking_enabled || !settings.onboarding_done {
         let closed = state.segmenter.lock().close(sample.at.min(state.now()));
         if let Some(block) = closed {
-            repos.blocks.touch(&block)?;
-            state.last_capture.lock().remove(&block.id);
+            store_closed(state, block)?;
         }
         return Ok(());
     }
@@ -90,15 +89,8 @@ pub fn handle_sample(state: &Arc<EngineState>, sample: ActivitySample) -> CoreRe
     if let Some(mut closed) = outcome.closed {
         closed.is_open = false;
         let significant = state.segmenter.lock().is_significant(&closed);
-        // A hit of the `nofap` module came while this block was open, and its scrub has
-        // not run yet: the block is made private here instead of being kept.
-        let address = closed.url.as_deref().or(closed.domain.as_deref());
-        let about_a_hit =
-            state
-                .nofap
-                .covers_closed_block(&closed.app_id, address, closed.started_at);
         state.last_capture.lock().remove(&closed.id);
-        if about_a_hit {
+        if about_a_hit(state, &closed) {
             make_private(state, closed, significant)?;
         } else if significant {
             repos.blocks.touch(&closed)?;
@@ -112,6 +104,20 @@ pub fn handle_sample(state: &Arc<EngineState>, sample: ActivitySample) -> CoreRe
     }
     if let Some(opened) = outcome.opened {
         repos.blocks.insert(&opened)?;
+        let still_open = state
+            .segmenter
+            .lock()
+            .open_block()
+            .is_some_and(|open| open.id == opened.id);
+        if !still_open {
+            // Whatever closed the block since the feed (a pause, the scrub after a hit) found
+            // no row of it yet.
+            let closed = ActivityBlock {
+                is_open: false,
+                ..opened
+            };
+            return store_closed(state, closed);
+        }
         state
             .deps
             .sink
@@ -161,6 +167,30 @@ pub fn handle_sample(state: &Arc<EngineState>, sample: ActivitySample) -> CoreRe
     Ok(())
 }
 
+/// Whether a hit of the `nofap` module came while this block was open, and was about it. The
+/// scrub that follows a hit makes only the block private that is open when it runs, and
+/// deletes only the screenshots there are then: whoever closes a block, or adds a screenshot
+/// to it, asks this.
+pub(crate) fn about_a_hit(state: &EngineState, block: &ActivityBlock) -> bool {
+    let address = block.url.as_deref().or(block.domain.as_deref());
+    state
+        .nofap
+        .covers_closed_block(&block.app_id, address, block.started_at)
+}
+
+/// Stores a block that something other than the next sample closed: a pause, private mode,
+/// tracking switched off, the end of the engine. All of them go through here, because any of
+/// them can come between a hit and its scrub. Not to be called with the segmenter locked.
+pub(crate) fn store_closed(state: &EngineState, closed: ActivityBlock) -> CoreResult<()> {
+    state.last_capture.lock().remove(&closed.id);
+    if about_a_hit(state, &closed) {
+        let significant = state.segmenter.lock().is_significant(&closed);
+        make_private(state, closed, significant)
+    } else {
+        state.deps.repos.blocks.touch(&closed)
+    }
+}
+
 /// After a hit of the `nofap` module: the block the tracker had open is closed and made
 /// private, so nothing of the page stays in the productivity data. Its title becomes
 /// [`PRIVATE_TITLE`], its address, description and the text sent to the AI go, its
@@ -198,11 +228,7 @@ pub fn scrub_open_block(state: &Arc<EngineState>) -> CoreResult<()> {
 /// description and AI text go, its category becomes the private one, its screenshots are
 /// deleted and the earlier versions of its row cleared. A block too short to be kept is
 /// dropped.
-fn make_private(
-    state: &Arc<EngineState>,
-    closed: ActivityBlock,
-    significant: bool,
-) -> CoreResult<()> {
+fn make_private(state: &EngineState, closed: ActivityBlock, significant: bool) -> CoreResult<()> {
     let repos = &state.deps.repos;
     let mut block = closed;
     block.is_open = false;

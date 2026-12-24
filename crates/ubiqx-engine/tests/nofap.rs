@@ -329,6 +329,10 @@ struct Setup {
     /// The engine needs a key in the secret store (and has one for Anthropic).
     needs_key: bool,
     presenter_shows: bool,
+    /// Takes the tracker's screenshots instead of the synthetic capturer.
+    capturer: Option<Arc<dyn ScreenCapturer>>,
+    /// Gets the engine's events, which go nowhere otherwise.
+    events: Option<Arc<dyn EventSink>>,
 }
 
 impl Default for Setup {
@@ -340,6 +344,8 @@ impl Default for Setup {
             shared: false,
             needs_key: false,
             presenter_shows: true,
+            capturer: None,
+            events: None,
         }
     }
 }
@@ -360,12 +366,12 @@ struct Harness {
     secrets: Arc<MemorySecrets>,
     clock: FixedClock,
     tmp: tempfile::TempDir,
-    /// The tracker's channel, kept open for as long as the harness lives. The tests feed
+    /// The tracker's channel, kept open for as long as the harness lives. Most tests feed
     /// `tracker::handle_sample` themselves and send nothing here, but a tracker whose last
     /// sender is dropped stops, and on its way out it closes and stores the open block, on
     /// its own thread and whenever that thread gets to run: between two samples of a test,
     /// too.
-    _samples: tokio::sync::mpsc::Sender<ActivitySample>,
+    samples: tokio::sync::mpsc::Sender<ActivitySample>,
 }
 
 fn parked() -> LoopConfig {
@@ -439,7 +445,9 @@ async fn harness_with(setup: Setup) -> Harness {
             activity: foreground.clone(),
             urls: foreground.clone(),
             idle: foreground.clone(),
-            capturer: Arc::new(SyntheticCapturer),
+            capturer: setup
+                .capturer
+                .unwrap_or_else(|| Arc::new(SyntheticCapturer)),
             permissions: foreground.clone(),
             secrets: secrets.clone(),
             notifier: notifier.clone(),
@@ -453,7 +461,7 @@ async fn harness_with(setup: Setup) -> Harness {
             requires_api_key: setup.needs_key,
             ..AiPorts::default()
         },
-        sink: Arc::new(NullEventSink),
+        sink: setup.events.unwrap_or_else(|| Arc::new(NullEventSink)),
         clock: Arc::new(clock.clone()),
         data_dir: tmp.path().join("data"),
         build: BuildInfo::dev(),
@@ -497,7 +505,7 @@ async fn harness_with(setup: Setup) -> Harness {
         secrets,
         clock,
         tmp,
-        _samples: samples,
+        samples,
     }
 }
 
@@ -2451,7 +2459,7 @@ async fn a_scrubbed_block_leaves_no_copy_in_the_file_or_the_log() {
     );
 }
 
-/// The page of the next test.
+/// The page of the next test and of those on what can come between a hit and its scrub.
 const PAGE_TITLE: &str = "Um título de página que não pode ficar no disco";
 
 /// The tracker's open block on [`PAGE_TITLE`], a tab of the unknown site sampled four times,
@@ -6416,6 +6424,250 @@ async fn a_sample_between_a_hit_and_its_scrub_does_not_keep_the_block_of_the_pag
         .unwrap();
     assert_eq!(kept.title, "Enciclopédia");
     assert_eq!(kept.domain.as_deref(), Some(POPULAR));
+}
+
+/// Closing the open block is not the scrub's alone: a pause, private mode, tracking switched
+/// off, a sample that was still queued then, and quitting do it too. Between a hit and its
+/// scrub each of them has the page's block in hand, and the scrub finds nothing open after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn whatever_closes_the_block_between_a_hit_and_its_scrub_makes_it_private() {
+    type Close = fn(&Harness);
+    let closers: [(&str, Close); 6] = [
+        ("a pause", |h| h.handle.pause()),
+        ("private mode", |h| {
+            h.handle
+                .set_private_mode(PrivateModeDuration::Minutes30)
+                .unwrap();
+        }),
+        ("private mode in the settings", |h| {
+            let mut settings = h.handle.settings();
+            settings.private_mode = true;
+            h.handle.update_settings(settings).unwrap();
+        }),
+        ("tracking switched off", |h| {
+            let mut settings = h.handle.settings();
+            settings.tracking_enabled = false;
+            h.handle.update_settings(settings).unwrap();
+        }),
+        ("a sample that was queued when tracking paused", |h| {
+            *h.state().paused.write() = true;
+            let tab = window("Google Chrome", CHROME, PAGE_TITLE, Some(7));
+            let sample = sample_of(h, &tab, Some(url_of(UNKNOWN)));
+            ubiqx_engine::tracker::handle_sample(h.state(), sample).unwrap();
+        }),
+        ("quitting", |h| h.handle.shutdown()),
+    ];
+    for (what, close) in closers {
+        let h = harness().await;
+        h.enable(true);
+        let page = tracked_page(&h);
+        hit_on_the_page(&h).await;
+        close(&h);
+        if !h.handle.is_running() {
+            // Quitting gives the tracker's last step two seconds, a slow machine may need more.
+            h.samples.closed().await;
+        }
+        ubiqx_engine::tracker::scrub_open_block(h.state()).unwrap();
+        assert_nothing_is_left(&h, &page.id, what);
+    }
+}
+
+/// The other side of the rule above: the block of something else that was open when the hit
+/// came stays what it was, whatever closes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pause_after_a_hit_keeps_the_work_that_was_open() {
+    let h = harness().await;
+    h.enable(true);
+    let editor = window("Editor", "com.example.editor", "relatorio.md", Some(3));
+    for _ in 0..4 {
+        h.advance(5);
+        ubiqx_engine::tracker::handle_sample(h.state(), sample_of(&h, &editor, None)).unwrap();
+    }
+    let work = BlockRepo::open_block(h.store.as_ref()).unwrap().unwrap();
+    hit_on_the_page(&h).await;
+    h.handle.pause();
+
+    let after = BlockRepo::get(h.store.as_ref(), &work.id).unwrap().unwrap();
+    assert!(!after.is_open);
+    assert_eq!(after.title, "relatorio.md");
+    assert_eq!(after.category_id, work.category_id);
+}
+
+/// The tracker writes the open block's row from the copy it took when it fed the sample. A
+/// scrub (or a pause) that comes in between closes the block first, and that write, which
+/// still has the title and says the block is open, reaches the row last.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_write_of_the_tracker_does_not_undo_a_scrub() {
+    let h = harness().await;
+    h.enable(true);
+    let page = tracked_page(&h);
+    hit_on_the_page(&h).await;
+    ubiqx_engine::tracker::scrub_open_block(h.state()).unwrap();
+    // `page` is the copy of the tracker's last sample.
+    BlockRepo::touch(h.store.as_ref(), &page).unwrap();
+    assert_nothing_is_left(&h, &page.id, "after the tracker's late write");
+}
+
+/// Holds the tracker in the middle of a sample until the test lets it go on: while it takes
+/// a screenshot, or, as the engine's event sink, where it says that a block was closed.
+struct Held {
+    reached: tokio::sync::mpsc::UnboundedSender<()>,
+    go_on: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+/// The test's end of a [`Held`].
+struct Hold {
+    reached: tokio::sync::mpsc::UnboundedReceiver<()>,
+    go_on: std::sync::mpsc::Sender<()>,
+}
+
+impl Held {
+    fn new() -> (Arc<Self>, Hold) {
+        let (reached, at_the_hold) = tokio::sync::mpsc::unbounded_channel();
+        let (go_on, let_go) = std::sync::mpsc::channel();
+        let held = Self {
+            reached,
+            go_on: Mutex::new(let_go),
+        };
+        let hold = Hold {
+            reached: at_the_hold,
+            go_on,
+        };
+        (Arc::new(held), hold)
+    }
+
+    fn hold(&self) {
+        let _ = self.reached.send(());
+        let _ = self.go_on.lock().recv();
+    }
+}
+
+impl Hold {
+    async fn reached(&mut self) {
+        // The minute is for a tracker that never gets there: the test fails, not hangs.
+        let there = tokio::time::timeout(Duration::from_secs(60), self.reached.recv()).await;
+        there.expect("the tracker is not where it is held").unwrap();
+    }
+}
+
+impl ScreenCapturer for Held {
+    fn capture(&self, target: CaptureTarget, max_edge: u32) -> CoreResult<EncodedImage> {
+        self.hold();
+        SyntheticCapturer.capture(target, max_edge)
+    }
+
+    fn visible_apps(&self) -> CoreResult<Vec<String>> {
+        Ok(Vec::new())
+    }
+}
+
+impl EventSink for Held {
+    fn emit(&self, event: EngineEvent) {
+        if matches!(event, EngineEvent::BlockClosed { .. }) {
+            self.hold();
+        }
+    }
+}
+
+/// The guard is asked before a screenshot of the open block is taken, and taking it needs a
+/// while. A hit that comes meanwhile is scrubbed, screenshots included, before this one is
+/// there to be deleted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_screenshot_under_way_when_a_hit_comes_is_not_kept() {
+    let (held, mut hold) = Held::new();
+    let h = harness_with(Setup {
+        capturer: Some(held),
+        ..Setup::default()
+    })
+    .await;
+    h.enable(true);
+    let page = tracked_page(&h);
+    // The block is old enough for its first screenshot at the next sample.
+    h.advance(5);
+    let tab = window("Google Chrome", CHROME, PAGE_TITLE, Some(7));
+    let sample = sample_of(&h, &tab, Some(url_of(UNKNOWN)));
+    let state = h.state().clone();
+    let tracker =
+        tokio::task::spawn_blocking(move || ubiqx_engine::tracker::handle_sample(&state, sample));
+    hold.reached().await;
+
+    hit_on_the_page(&h).await;
+    ubiqx_engine::tracker::scrub_open_block(h.state()).unwrap();
+    hold.go_on.send(()).unwrap();
+    tracker.await.unwrap().unwrap();
+    assert_nothing_is_left(&h, &page.id, "after the capture finished");
+}
+
+/// The tracker opens a block in memory and inserts its row a moment later. A scrub in that
+/// moment closes the block and finds no row to make private, and the row that comes then
+/// must not stay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_block_scrubbed_before_it_has_a_row_leaves_none() {
+    // That the block before it was closed is told between the two.
+    let (held, mut hold) = Held::new();
+    let h = harness_with(Setup {
+        events: Some(held),
+        ..Setup::default()
+    })
+    .await;
+    h.enable(true);
+    let editor = window("Editor", "com.example.editor", "relatorio.md", Some(3));
+    for _ in 0..4 {
+        h.advance(5);
+        ubiqx_engine::tracker::handle_sample(h.state(), sample_of(&h, &editor, None)).unwrap();
+    }
+    let work = BlockRepo::open_block(h.store.as_ref()).unwrap().unwrap();
+    h.advance(5);
+    let tab = window("Google Chrome", CHROME, PAGE_TITLE, Some(7));
+    let sample = sample_of(&h, &tab, Some(url_of(UNKNOWN)));
+    let state = h.state().clone();
+    let tracker =
+        tokio::task::spawn_blocking(move || ubiqx_engine::tracker::handle_sample(&state, sample));
+    hold.reached().await;
+
+    hit_on_the_page(&h).await;
+    let _ = ubiqx_engine::tracker::scrub_open_block(h.state());
+    hold.go_on.send(()).unwrap();
+    tracker.await.unwrap().unwrap();
+
+    assert_eq!(BlockRepo::open_block(h.store.as_ref()).unwrap(), None);
+    let day = TimeRange {
+        from: h.clock.now() - ChronoDuration::hours(1),
+        to: h.clock.now() + ChronoDuration::hours(1),
+    };
+    let rows = BlockRepo::list_in_range(h.store.as_ref(), day).unwrap();
+    assert_eq!(
+        rows.iter().map(|row| &row.id).collect::<Vec<_>>(),
+        [&work.id]
+    );
+    assert_not_on_disk(&h, "after the row came");
+}
+
+/// Quitting waits for the tracker to finish its sample, but not for long: it then closes the
+/// block itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quitting_while_the_tracker_is_stuck_makes_the_block_of_a_hit_private_too() {
+    let (held, mut hold) = Held::new();
+    let h = harness_with(Setup {
+        capturer: Some(held),
+        ..Setup::default()
+    })
+    .await;
+    h.enable(true);
+    let page = tracked_page(&h);
+    h.advance(5);
+    let tab = window("Google Chrome", CHROME, PAGE_TITLE, Some(7));
+    // Through the tracker's own loop, which is the one quitting waits for.
+    let sample = sample_of(&h, &tab, Some(url_of(UNKNOWN)));
+    h.samples.send(sample).await.unwrap();
+    hold.reached().await;
+
+    hit_on_the_page(&h).await;
+    h.handle.shutdown();
+    hold.go_on.send(()).unwrap();
+    // The tracker finishes its sample and stops, and only then lets go of the channel.
+    h.samples.closed().await;
+    assert_nothing_is_left(&h, &page.id, "after quitting");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

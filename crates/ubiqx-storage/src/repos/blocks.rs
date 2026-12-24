@@ -84,9 +84,10 @@ const UPDATE: &str = "UPDATE blocks SET started_at = :started_at, ended_at = :en
      WHERE id = :id";
 
 /// The columns `Segmenter::feed`/`close` mutate on an existing block; everything else
-/// (classification, screenshot link, retry state) is owned by other writers.
+/// (classification, screenshot link, retry state) is owned by other writers. A closed block
+/// is not the segmenter's any more.
 const TOUCH: &str = "UPDATE blocks SET ended_at = :ended_at, sample_count = :sample_count, \
-     title = :title, url = :url, is_open = :is_open WHERE id = :id";
+     title = :title, url = :url, is_open = :is_open WHERE id = :id AND is_open = 1";
 
 const SET_SCREENSHOT: &str = "UPDATE blocks SET screenshot_id = :screenshot_id WHERE id = :id";
 
@@ -285,7 +286,7 @@ impl BlockRepo for SqliteStore {
 
     fn touch(&self, block: &ActivityBlock) -> CoreResult<()> {
         self.with(|conn| {
-            execute_expecting_row(
+            let touched = execute(
                 conn,
                 TOUCH,
                 named_params! {
@@ -296,9 +297,11 @@ impl BlockRepo for SqliteStore {
                     ":url": block.url,
                     ":is_open": block.is_open,
                 },
-                "block",
-                &block.id,
-            )
+            )?;
+            if touched == 0 && get_block(conn, &block.id)?.is_none() {
+                return Err(StorageError::NotFound(format!("block {}", block.id)));
+            }
+            Ok(())
         })
     }
 

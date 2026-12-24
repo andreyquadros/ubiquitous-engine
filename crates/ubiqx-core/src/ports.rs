@@ -181,7 +181,9 @@ pub trait BlockRepo: Send + Sync {
     fn update(&self, block: &ActivityBlock) -> CoreResult<()>;
     /// Persists only the columns the segmenter owns (`ended_at`, `sample_count`, `title`,
     /// `url`, `is_open`), so a concurrent user reclassification or screenshot link is never
-    /// reverted by the in-memory copy of the open block.
+    /// reverted by the in-memory copy of the open block. A row that is closed already stays
+    /// as it is: whatever closed it (a pause, the scrub after a hit) came after that copy
+    /// was made.
     fn touch(&self, block: &ActivityBlock) -> CoreResult<()>;
     /// Links a screenshot to a block without touching any other column.
     fn set_screenshot(&self, id: &str, screenshot_id: &str) -> CoreResult<()>;
