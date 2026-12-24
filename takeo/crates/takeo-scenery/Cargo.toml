@@ -1,6 +1,6 @@
 [package]
 name = "takeo-scenery"
-description = "Takeo: the landscapes to put behind a recording, inside the program."
+description = "Takeo: the landscapes to put behind a recording."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,7 +1,9 @@
-//! The landscapes that come with Takeo, to put behind a recording. They are inside the program, so a project that
-//! uses one looks the same on any computer.
+//! The landscapes that come with Takeo, to put behind a recording: a project that uses one looks the same on any
+//! computer.
 //!
 //! To add one: its line in [`ALL`], and the two files that `assets/scenery/build.py` makes of the picture.
+
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
@@ -32,8 +34,6 @@ pub struct Scenery {
     pub category: Category,
     /// In Portuguese and in English.
     pub name: [&'static str; 2],
-    /// WebP, 3840×2160.
-    pub full: &'static [u8],
     /// JPEG, 640×360: opens in an instant.
     pub thumb: &'static [u8],
 }
@@ -44,7 +44,6 @@ macro_rules! scenery {
             slug: $slug,
             category: Category::$category,
             name: [$pt, $en],
-            full: include_bytes!(concat!("../../../assets/scenery/", $slug, ".webp")),
             thumb: include_bytes!(concat!("../../../assets/scenery/thumbs/", $slug, ".jpg")),
         }
     };
@@ -76,7 +75,7 @@ pub static ALL: &[Scenery] = &[
     scenery!(Green, "wildflowers", "Flores do campo", "Wildflowers"),
     scenery!(Abstract, "silk-coral", "Seda coral", "Coral silk"),
     scenery!(Abstract, "silk-ocean", "Seda oceano", "Ocean silk"),
-    scenery!(Abstract, "silk-violet", "Seda violeta", "Violet silk"),
+    scenery!(Abstract, "violet-bloom", "Flor violeta", "Violet bloom"),
     scenery!(Abstract, "silk-emerald", "Seda esmeralda", "Emerald silk"),
     scenery!(Abstract, "glass-night", "Vidro à noite", "Glass at night"),
     scenery!(Abstract, "soft-dawn", "Amanhecer suave", "Soft dawn"),
@@ -89,6 +88,27 @@ impl Scenery {
     pub fn path(&self) -> String {
         format!("{PREFIX}{}", self.slug)
     }
+    /// WebP, 3840×2160.
+    pub fn full(&self) -> std::io::Result<Vec<u8>> {
+        std::fs::read(folder()?.join(format!("{}.webp", self.slug)))
+    }
+}
+/// The large pictures are once in an installation, for its two programs. Inside of each they would weigh twice, and again
+/// in every update.
+fn folder() -> std::io::Result<PathBuf> {
+    let program = std::env::current_exe()?.canonicalize()?;
+    // On the Mac they are in `Contents/Resources`, next to the folder of each program. On Windows they are next to the
+    // app, and the command line is one folder below.
+    let near = program.ancestors().skip(1).take(2);
+    let mut places: Vec<_> = near
+        .flat_map(|d| [d.join("Resources/scenery"), d.join("scenery")])
+        .collect();
+    // Not in a packaged program: where it is built and tried, this would hide that they are missing in the package.
+    if option_env!("TAKEO_VERSION").is_none() {
+        places.push(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/scenery").into());
+    }
+    let found = places.into_iter().find(|p| p.is_dir());
+    found.ok_or_else(|| std::io::Error::other("the landscapes are not with the program"))
 }
 pub fn find(slug: &str) -> Option<&'static Scenery> {
     ALL.iter().find(|s| s.slug == slug)
@@ -136,8 +156,8 @@ mod tests {
     #[test]
     fn every_landscape_is_4k_and_comes_with_its_own_thumbnail() {
         let check = |s: &Scenery| {
-            let open = |bytes| image::load_from_memory(bytes).expect(s.slug).into_rgb8();
-            let (full, thumb) = (open(s.full), open(s.thumb));
+            let open = |bytes: &[u8]| image::load_from_memory(bytes).expect(s.slug).into_rgb8();
+            let (full, thumb) = (open(&s.full().expect(s.slug)), open(s.thumb));
             assert_eq!(full.dimensions(), (3840, 2160), "{}", s.slug);
             assert_eq!(thumb.dimensions(), (640, 360), "{}", s.slug);
             let (a, b) = (thumbnail(&full, 64, 36), thumbnail(&thumb, 64, 36));

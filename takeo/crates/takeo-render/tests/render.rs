@@ -615,7 +615,9 @@ fn images_cover_fit_and_survive_missing_files() {
 #[test]
 fn a_landscape_covers_every_shape_of_video() {
     let s = takeo_scenery::find("dunes").expect("landscape");
-    let full = image::load_from_memory(s.full).expect("picture").into_rgba8();
+    let full = image::load_from_memory(&s.full().expect("file"))
+        .expect("picture")
+        .into_rgba8();
     for (w, h) in [(320, 180), (360, 640), (600, 600)] {
         let rect = Rect::new(0.0, 0.0, w as f32, h as f32);
         let p = draw(

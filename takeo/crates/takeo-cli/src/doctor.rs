@@ -73,6 +73,11 @@ pub fn run() -> bool {
             }
         }
     }
+    // They are files of the installation, and not a part of this program.
+    match takeo_scenery::ALL.iter().find_map(|s| s.full().err()) {
+        None => r.say(Level::Ok, "Paisagens", takeo_scenery::ALL.len()),
+        Some(e) => r.say(Level::Warning, "Paisagens", e),
+    }
     let picture = picture.unwrap_or_else(grey);
     for (codec, name, required) in [
         (VideoCodec::H264, "H.264", true),

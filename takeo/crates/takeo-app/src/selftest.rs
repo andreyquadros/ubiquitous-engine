@@ -5,6 +5,7 @@
 use crate::app::{App, Go, Screen};
 use crate::platform::{Native, Picture, Platform};
 use crate::settings::{RecordPrefs, Settings};
+use anyhow::Context;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
@@ -251,6 +252,9 @@ impl Run {
                 base: dir.dir.clone(),
             },
         )?;
+        for s in takeo_scenery::ALL {
+            s.full().with_context(|| format!("landscape {}", s.slug))?;
+        }
         for i in 1..5 {
             let frame = scene.frame(scene.duration() * i / 5, 640, 360, true);
             let px = renderer.render_rgba(&frame, &mut Nothing)?;

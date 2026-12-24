@@ -2,7 +2,9 @@
 
 use crate::pipes::{mip_count, texture, view, write, Pipes, Pool, Surface, TARGET};
 use crate::{FrameSource, Gpu};
+use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageReader};
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -173,12 +175,15 @@ impl Images {
 }
 
 fn open(s: &Scenery, width: u32) -> image::RgbaImage {
-    let bytes = if width > 640 { s.full } else { s.thumb };
-    // They are part of the program and a test opens them all: there is nothing to report.
-    let mut img = image::load_from_memory(bytes).unwrap_or_default();
-    if img.width() != width {
-        img = img.thumbnail_exact(width, width * 9 / 16);
-    }
+    let lost = |e: &std::io::Error| tracing::warn!("landscape {}: {e}", s.slug);
+    let full = (width > 640).then(|| s.full().inspect_err(lost).ok()).flatten();
+    // A landscape without detail is better than none, when the installation lost its file.
+    let img = image::load_from_memory(full.as_deref().unwrap_or(s.thumb)).unwrap_or_default();
+    let img = match img.width().cmp(&width) {
+        Ordering::Equal => img,
+        Ordering::Greater => img.thumbnail_exact(width, width * 9 / 16),
+        Ordering::Less => img.resize_exact(width, width * 9 / 16, FilterType::CatmullRom),
+    };
     img.into_rgba8()
 }
 
@@ -189,7 +194,7 @@ fn load(path: &Path, limit: u32) -> image::ImageResult<image::RgbaImage> {
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
     if img.width().max(img.height()) > limit {
-        img = img.resize(limit, limit, image::imageops::FilterType::Triangle);
+        img = img.resize(limit, limit, FilterType::Triangle);
     }
     let mut img = img.into_rgba8();
     for px in img.pixels_mut() {

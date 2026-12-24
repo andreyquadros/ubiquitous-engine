@@ -9,6 +9,9 @@ cargo build --release --locked -p takeo-app -p takeo-cli
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "target" }
 $bin = (Resolve-Path "$target/release").Path
+# Next to the programs, as they will be when installed.
+New-Item "$bin/scenery" -ItemType Directory -Force | Out-Null
+Copy-Item assets/scenery/*.webp "$bin/scenery"
 
 & "$bin/takeo.exe" doctor
 if ($LASTEXITCODE) { throw "takeo doctor: $LASTEXITCODE" }
@@ -33,6 +36,8 @@ if ($env:CI) {
   Start-Process $out -ArgumentList "/S", "/D=$dir" -Wait
   $p = Start-Process "$dir\Takeo.exe" -ArgumentList "--self-test" -PassThru -Wait
   if ($p.ExitCode) { throw "installed Takeo --self-test: $($p.ExitCode)" }
+  $said = & "$dir\cli\takeo.exe" doctor
+  if ($LASTEXITCODE -or -not ($said -match "^ok .*Paisagens")) { $said; throw "installed takeo doctor" }
   $shown = (Get-Item "$dir\Takeo.exe").VersionInfo.ProductVersion
   if ($shown -ne $Version) { throw "Takeo.exe says it is version '$shown'" }
 }

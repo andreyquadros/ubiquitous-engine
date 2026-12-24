@@ -3,5 +3,5 @@
 # system, a broken signature, a crash while starting.
 set -euo pipefail
 APP="${RUNNER_TEMP:-/tmp}/Takeo.app"
-"$APP/Contents/Helpers/takeo" doctor
+"$APP/Contents/Helpers/takeo" doctor | tee /dev/stderr | grep "^ok .*Paisagens" > /dev/null
 "$APP/Contents/MacOS/Takeo" --self-test
