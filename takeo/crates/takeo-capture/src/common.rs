@@ -1201,7 +1201,8 @@ pub struct Session {
     pub devices: Arc<dyn Devices>,
     /// Turned on by somebody, and not there yet.
     starting: Arc<Mutex<Parts>>,
-    ears: Ears,
+    /// Not when nobody wants to be told.
+    ears: Option<Ears>,
     /// And the microphone that it hears.
     watch: Mutex<(Watch, Option<String>)>,
     saver: Option<Saver>,
@@ -1232,7 +1233,7 @@ impl Session {
     ) -> Self {
         Self {
             saver: Some(Saver::start(&cfg, &shared, Saver::EVERY)),
-            ears: Ears::start(devices.clone(), shared.system.clone()),
+            ears: (cfg.mind_system).then(|| Ears::start(devices.clone(), shared.system.clone())),
             devices,
             starting: Arc::default(),
             watch: Mutex::default(),
@@ -1241,6 +1242,10 @@ impl Session {
             backend,
             stopped: false,
         }
+    }
+    /// How loud the computer is while its sound is left out, when that is known.
+    fn hears(&self) -> Option<f32> {
+        self.ears.as_ref()?.level()
     }
     fn finish(&mut self) -> Result<Take> {
         self.stopped = true;
@@ -1388,7 +1393,7 @@ impl Recording for Session {
                 elapsed,
                 Now {
                     mic: (parts.mic && same).then_some(mic_level),
-                    system: self.ears.level().filter(|_| !parts.system && !paused),
+                    system: self.hears().filter(|_| !parts.system && !paused),
                     camera: picture.as_deref(),
                 },
             );
@@ -1651,12 +1656,16 @@ mod tests {
     }
     /// Began at 0 and is now at 20 s.
     fn recording(dir: &Path, fails: bool) -> (Session, Arc<Fake>, Sender<Result<()>>) {
+        begun(dir, fails, true)
+    }
+    fn begun(dir: &Path, fails: bool, mind_system: bool) -> (Session, Arc<Fake>, Sender<Result<()>>) {
         let cfg = RecordConfig {
             source: crate::Source::Display(0),
             fps: 30,
             camera: None,
             mic: None,
             system_audio: false,
+            mind_system,
             dir: dir.into(),
             prefix: "take-1".into(),
             view: Some(CameraView::default()),
@@ -1918,6 +1927,27 @@ mod tests {
         assert!(pcm == parts.concat(), "{} samples", pcm.len());
     }
 
+    /// Who does not want to be told is not listened to for it.
+    #[test]
+    fn nobody_listens_to_the_computer_when_nobody_wants_to_know() {
+        let t = tempfile::tempdir().unwrap();
+        let on = [true, false].map(|wanted| {
+            let dir = t.path().join(wanted.to_string());
+            std::fs::create_dir(&dir).unwrap();
+            let (s, fake, _answer) = begun(&dir, false, wanted);
+            *fake.plays.lock() = 0.5;
+            // Three times what it takes to begin.
+            let until = Instant::now() + Ears::EVERY * 3;
+            while Instant::now() < until && fake.lights() == 0 {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            fake.at(30.0);
+            (s.hears(), fake.lights())
+        });
+        assert!(on[0].0.is_some() && on[0].1 == 1, "{on:?}");
+        assert_eq!(on[1], (None, 0));
+    }
+
     #[test]
     fn what_is_missing_is_said_while_it_records_and_not_during_a_pause() {
         let t = tempfile::tempdir().unwrap();
@@ -1937,7 +1967,7 @@ mod tests {
             }
             said
         };
-        soon("listening", || s.ears.level().is_some());
+        soon("listening", || s.hears().is_some());
         assert_eq!(look(&s, 2.0, None), []);
         assert_eq!(look(&s, 2.0, None), [Missing::Playing]);
         s.pause().unwrap();
@@ -1949,7 +1979,7 @@ mod tests {
         answer.send(Ok(())).unwrap();
         soon("the sound", || s.status().parts.system);
         assert_eq!(s.status().missing, []);
-        soon("nobody listens any more", || s.ears.level().is_none());
+        soon("nobody listens any more", || s.hears().is_none());
 
         s.add(MIC("a")).unwrap();
         answer.send(Ok(())).unwrap();

@@ -88,6 +88,9 @@ pub struct RecordConfig {
     pub camera: Option<String>,
     pub mic: Option<String>,
     pub system_audio: bool,
+    /// With its sound off, whether the computer is heard all the same, and nothing of it kept, to tell that it plays
+    /// something (`Missing::Playing`).
+    pub mind_system: bool,
     /// Existing folder that receives the files; the returned `Take` refers to them by file name.
     pub dir: PathBuf,
     /// Prefix of the files (`take-1`).

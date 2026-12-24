@@ -1068,6 +1068,8 @@ fn the_end_tells_what_was_missing_for_most_of_the_take() {
         shared(&h).state().prefs.remind = remind;
         h.state().fake.status.lock().mic_level = 0.2;
         let sh = begin(&mut h, true, true, false);
+        // Who does not want to be told is not listened to for it either.
+        assert_eq!(h.state().fake.minds.load(Relaxed), remind);
         for (t, what) in all {
             at(&h, *t);
             missing(&h, what);

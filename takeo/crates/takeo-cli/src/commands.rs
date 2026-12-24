@@ -214,6 +214,7 @@ fn record(r: Record) -> Result<()> {
         camera,
         mic,
         system_audio: r.system_audio,
+        mind_system: true,
         dir: dir.dir.clone(),
         prefix: dir.next_prefix(),
         view: None,

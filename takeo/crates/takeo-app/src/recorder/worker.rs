@@ -71,6 +71,8 @@ pub struct Request {
     pub source: Source,
     pub fps: u32,
     pub devices: Devices,
+    /// Whether what is left out is told.
+    pub remind: bool,
     /// Receives the take at its end; without one, a project is created.
     pub project: Option<ProjectDir>,
     pub settings: Settings,
@@ -288,6 +290,7 @@ fn begin(sh: &Shared, req: &Request) -> Result<Started, CaptureError> {
                 camera: req.devices.camera.clone(),
                 mic: req.devices.mic.clone(),
                 system_audio: req.devices.system,
+                mind_system: req.remind,
                 dir: dir.dir.clone(),
                 prefix: prefix.clone(),
                 view: Some(sh.view.clone()),

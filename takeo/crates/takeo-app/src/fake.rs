@@ -49,6 +49,8 @@ pub struct Fake {
     /// How loud people and the computer are.
     pub voice: Arc<Mutex<f32>>,
     pub system: Arc<Mutex<f32>>,
+    /// The recording hears the computer even with its sound off, to tell that it plays.
+    pub minds: AtomicBool,
     /// The camera is covered.
     pub dark: AtomicBool,
     pub deaf: AtomicBool,
@@ -131,6 +133,7 @@ impl Default for Fake {
             ]),
             voice: loud(0.35),
             system: loud(0.5),
+            minds: Default::default(),
             dark: Default::default(),
             deaf: Default::default(),
             slow: Default::default(),
@@ -417,6 +420,7 @@ impl Platform for Fake {
         if self.start_fails.load(Relaxed) {
             return Err(CaptureError::Device("Yeti".into()));
         }
+        self.minds.store(c.mind_system, Relaxed);
         // Also when the camera is off: it may be turned on.
         if let Some(v) = &c.view {
             let (w, h, px) = self.film(7);

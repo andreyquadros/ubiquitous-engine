@@ -48,6 +48,7 @@ fn records_pauses_and_returns_a_take() {
             camera: Some(camera),
             mic: None,
             system_audio: false,
+            mind_system: true,
             dir: dir.path().into(),
             prefix: "take-1".into(),
             view: Some(view.clone()),

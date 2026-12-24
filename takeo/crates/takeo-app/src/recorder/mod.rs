@@ -585,6 +585,7 @@ impl State {
             source,
             fps: self.prefs.fps,
             devices,
+            remind: self.prefs.remind,
             project,
             settings,
         })

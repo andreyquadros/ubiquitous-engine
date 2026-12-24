@@ -38,6 +38,7 @@ fn config(dir: &std::path::Path) -> RecordConfig {
         camera: Some("camera".into()),
         mic: Some("mic".into()),
         system_audio: true,
+        mind_system: true,
         dir: dir.into(),
         prefix: "take-1".into(),
         view: None,

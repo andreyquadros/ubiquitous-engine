@@ -17,6 +17,7 @@ fn config(dir: &Path, source: Source) -> RecordConfig {
         camera: None,
         mic: None,
         system_audio: true,
+        mind_system: true,
         dir: dir.into(),
         prefix: "take-1".into(),
         view: None,
