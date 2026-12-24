@@ -133,14 +133,21 @@ fn the_second_start_by_hand_goes_back() {
     until("the end of the helper", || !w.busy());
     w.open();
     assert_eq!(w.installed(), NEW);
+    let mut log = vec!["start 0.1.10"];
+    if w.nothing_can_change(true) {
+        // Without a way back the new one has another chance: every click opens something.
+        w.open();
+        log.extend(["start 0.1.10", "end 0.1.10", "start 0.1.10"]);
+        w.expect(&log);
+        until("its second attempt", || {
+            let plan = fs::read_to_string(w.updates.dir.join("plan.json")).unwrap();
+            plan.contains("\"begun\":true")
+        });
+        w.nothing_can_change(false);
+    }
     w.open();
-    w.expect(&[
-        "start 0.1.10",
-        "start 0.1.10",
-        "end 0.1.10",
-        "start 0.1.2",
-        "window 0.1.2",
-    ]);
+    log.extend(["start 0.1.10", "end 0.1.10", "start 0.1.2", "window 0.1.2"]);
+    w.expect(&log);
     w.clean(OLD);
     assert_eq!(failed(&w.updates.dir).unwrap().version, v(NEW));
 }
@@ -240,22 +247,16 @@ fn places_that_cannot_change() {
     w.updates.program = std::env::current_exe().unwrap();
     let r = w.get(&w.new_version("fine"));
     assert!(matches!(r, Err(Error::NotInstalled)), "{r:?}");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut w = World::new();
-        let app = w.app();
-        let folder = app.parent().unwrap().to_path_buf();
-        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
-        // The administrator can write anywhere.
-        let limited = fs::write(folder.join("x"), "").is_err();
-        let r = w.get(&w.new_version("fine"));
-        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(!limited || matches!(r, Err(Error::Locked(_))), "{r:?}");
 
+    let mut w = World::new();
+    let closed = w.nothing_can_change(true);
+    let r = w.get(&w.new_version("fine"));
+    w.nothing_can_change(false);
+    assert!(!closed || matches!(r, Err(Error::Locked(_))), "{r:?}");
+    if !cfg!(windows) {
         let elsewhere = w.tmp.path().join("AppTranslocation/1234/d");
         fs::create_dir_all(&elsewhere).unwrap();
-        fs::rename(&app, elsewhere.join("Takeo.app")).unwrap();
+        fs::rename(w.app(), elsewhere.join("Takeo.app")).unwrap();
         w.updates.program = elsewhere.join("Takeo.app").join(PROGRAM);
         let r = w.get(&w.new_version("fine"));
         assert!(matches!(r, Err(Error::Translocated)), "{r:?}");
@@ -444,6 +445,31 @@ impl World {
     fn app(&self) -> PathBuf {
         let up = if cfg!(windows) { 1 } else { 3 };
         self.updates.program.ancestors().nth(up).unwrap().into()
+    }
+    /// Closes the place of the program to every change, or opens it again. `false` when it is open: nothing is closed
+    /// to the administrator of a Mac.
+    fn nothing_can_change(&self, closed: bool) -> bool {
+        #[cfg(windows)]
+        {
+            // Where the copies are made.
+            let part = self.app().join("Takeo.new");
+            match closed {
+                true => fs::create_dir(part).unwrap(),
+                false => fs::remove_dir(part).unwrap(),
+            }
+            true
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let app = self.app();
+            let folder = app.parent().unwrap();
+            let mode = if closed { 0o555 } else { 0o755 };
+            fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+            let refused = fs::write(folder.join("x"), "").is_err();
+            let _ = fs::remove_file(folder.join("x"));
+            refused
+        }
     }
     fn busy(&self) -> bool {
         let f = fs::File::open(self.updates.dir.join("helper.lock")).unwrap();

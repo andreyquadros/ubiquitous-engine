@@ -112,10 +112,10 @@ pub fn worker_main(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
         _ => return None,
     };
     let dir = PathBuf::from(args.next()?);
-    let _at_work = lock(&dir, HELPER);
+    let at_work = lock(&dir, HELPER);
     // The system closes the other end when the program that started this one is really gone.
     let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-    let Some(plan) = Plan::read(&dir) else {
+    let Some(mut plan) = Plan::read(&dir) else {
         return Some(1);
     };
     let r = match undo {
@@ -127,6 +127,13 @@ pub fn worker_main(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
     };
     if system::back(&plan).is_err() {
         // Nothing is thrown away: the next start tries again.
+        if undo {
+            // This one has to open something as well, and what there is may work now.
+            plan.begun = false;
+            let _ = plan.write(&dir);
+            drop(at_work);
+            let _ = system::open(&plan.app).spawn();
+        }
         return Some(1);
     }
     let open = undo || wants_to_open(&dir);
