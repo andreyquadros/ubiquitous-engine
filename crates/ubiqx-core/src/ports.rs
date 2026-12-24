@@ -244,6 +244,14 @@ pub trait BlockRepo: Send + Sync {
     fn fold_log(&self) -> CoreResult<()> {
         Ok(())
     }
+    /// Leaves nothing readable on disk of the block `id` as it was before it was rewritten
+    /// or deleted: folds the log ([`fold_log`]) and clears what the file itself may still
+    /// hold of the older row, in space no row uses. Called after a block is scrubbed.
+    ///
+    /// [`fold_log`]: BlockRepo::fold_log
+    fn clear_old_copies(&self, _id: &str) -> CoreResult<()> {
+        self.fold_log()
+    }
 }
 
 pub trait CategoryRepo: Send + Sync {

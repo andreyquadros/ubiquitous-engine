@@ -9,6 +9,7 @@ use ubiqx_core::{
 
 use crate::convert::{dt, ms, opt_dt, opt_enum, opt_ms, sql_limit};
 use crate::error::{StorageError, StorageResult};
+use crate::page_space;
 use crate::store::{execute, execute_expecting_row, query_list, query_opt, SqliteStore};
 
 macro_rules! block_cols {
@@ -256,6 +257,17 @@ impl BlockRepo for SqliteStore {
 
     fn fold_log(&self) -> CoreResult<()> {
         self.with(|conn| SqliteStore::fold_log_now(conn))
+    }
+
+    /// No index holds text of a block, so the pages of the table are all there is to clear.
+    fn clear_old_copies(&self, id: &str) -> CoreResult<()> {
+        self.with(|conn| {
+            let cleared = page_space::clear_copies(conn, id);
+            // Whatever came of that: the log holds older versions too, and the rebuilt
+            // pages if there are any.
+            SqliteStore::fold_log_now(conn)?;
+            cleared
+        })
     }
 
     fn update(&self, block: &ActivityBlock) -> CoreResult<()> {

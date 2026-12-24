@@ -165,7 +165,7 @@ pub fn handle_sample(state: &Arc<EngineState>, sample: ActivitySample) -> CoreRe
 /// private, so nothing of the page stays in the productivity data. Its title becomes
 /// [`PRIVATE_TITLE`], its address, description and the text sent to the AI go, its
 /// category becomes the private one, and its screenshots are deleted, rows and files;
-/// then the store's log is folded, so no earlier version of the row stays in it.
+/// then the store clears the earlier versions of the row, from its log and from its file.
 /// A block too short to be kept is dropped altogether. Runs on a blocking thread.
 ///
 /// Only the block of the window the hit was about is touched. The guard acts within
@@ -196,7 +196,8 @@ pub fn scrub_open_block(state: &Arc<EngineState>) -> CoreResult<()> {
 
 /// Writes a closed block of a hit as private (see [`scrub_open_block`]): its title, address,
 /// description and AI text go, its category becomes the private one, its screenshots are
-/// deleted and the store's log folded. A block too short to be kept is dropped.
+/// deleted and the earlier versions of its row cleared. A block too short to be kept is
+/// dropped.
 fn make_private(
     state: &Arc<EngineState>,
     closed: ActivityBlock,
@@ -228,12 +229,13 @@ fn make_private(
         screenshots::unlink(&shot);
     }
     // The write-ahead log still holds the earlier versions of the row, title and address
-    // included, until it is folded (integrator decision 36). A fold that cannot finish now
-    // (another process reading) leaves them there until the next one.
-    if let Err(error) = repos.blocks.fold_log() {
+    // included, until it is folded (integrator decision 36), and the file can hold one in
+    // space no row uses (decision 42). A fold that cannot finish now (another process
+    // reading) leaves them there until the next one.
+    if let Err(error) = repos.blocks.clear_old_copies(&block.id) {
         tracing::debug!(
             class = crate::nofap::error_class(&error),
-            "nofap: the log was not folded after a scrub"
+            "nofap: the earlier versions of a scrubbed block were not cleared"
         );
     }
     if significant {

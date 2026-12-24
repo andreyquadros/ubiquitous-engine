@@ -2451,6 +2451,147 @@ async fn a_scrubbed_block_leaves_no_copy_in_the_file_or_the_log() {
     );
 }
 
+/// The page of the next test.
+const PAGE_TITLE: &str = "Um título de página que não pode ficar no disco";
+
+/// The tracker's open block on [`PAGE_TITLE`], a tab of the unknown site sampled four times,
+/// five seconds apart.
+fn tracked_page(h: &Harness) -> ActivityBlock {
+    let tab = window("Google Chrome", CHROME, PAGE_TITLE, Some(7));
+    for _ in 0..4 {
+        h.advance(5);
+        let sample = sample_of(h, &tab, Some(url_of(UNKNOWN)));
+        ubiqx_engine::tracker::handle_sample(h.state(), sample).unwrap();
+    }
+    let open = BlockRepo::open_block(h.store.as_ref()).unwrap().unwrap();
+    assert_eq!(open.title, PAGE_TITLE);
+    assert_eq!(open.domain.as_deref(), Some(UNKNOWN));
+    open
+}
+
+/// The AI check calls that tab explicit and closes it. The scrub, which the engine's loop
+/// runs a moment later on another task, is left to the test.
+async fn hit_on_the_page(h: &Harness) {
+    let tab = window("Google Chrome", CHROME, PAGE_TITLE, Some(7));
+    h.foreground.set(tab, Some(&url_of(UNKNOWN)));
+    h.detector.push(Ok(explicit(Confidence::High)));
+    assert_eq!(h.check_within(30).await, Some(true));
+}
+
+/// The block `id` is closed and private, and nothing of [`PAGE_TITLE`] and its address is in
+/// the database file, in its log or among the screenshots.
+fn assert_nothing_is_left(h: &Harness, id: &str, when: &str) {
+    let block = BlockRepo::get(h.store.as_ref(), id).unwrap().unwrap();
+    assert!(!block.is_open, "{when}: the block is still open");
+    assert_eq!(block.title, PRIVATE_TITLE, "{when}");
+    assert_eq!((block.url, block.domain), (None, None), "{when}");
+    assert_eq!(
+        block.category_id.as_deref(),
+        Some(system_categories::PRIVATE),
+        "{when}"
+    );
+    assert_eq!(block.screenshot_id, None, "{when}");
+    let shot = ScreenshotRepo::latest_for_block(h.store.as_ref(), id).unwrap();
+    assert_eq!(shot, None, "{when}");
+    let days = ubiqx_engine::screenshots::screenshots_dir(&h.tmp.path().join("data"));
+    let files: Vec<PathBuf> = std::fs::read_dir(days)
+        .into_iter()
+        .flatten()
+        .flat_map(|day| std::fs::read_dir(day.unwrap().path()).unwrap())
+        .map(|file| file.unwrap().path())
+        .collect();
+    assert_eq!(files, Vec::<PathBuf>::new(), "{when}");
+    assert_not_on_disk(h, when);
+}
+
+/// Neither the database file nor its log has the title or the address of the page.
+fn assert_not_on_disk(h: &Harness, when: &str) {
+    for file in ["ubiqx.db", "ubiqx.db-wal"] {
+        let bytes = std::fs::read(h.tmp.path().join(file)).unwrap_or_default();
+        for needle in [PAGE_TITLE, &PAGE_TITLE.to_lowercase(), UNKNOWN] {
+            assert!(!contains(&bytes, needle), "{when}: {needle} is in {file}");
+        }
+    }
+}
+
+/// Integrator decision 42: the same when SQLite laid the block's page of the file out again
+/// while the block was open. Before 3.55.0 that leaves an old copy of the row in space no
+/// row uses, where neither the rewritten row nor the folded log reaches it. The rows around
+/// the block and their sizes are those of `ubiqx-storage`'s `fold_log.rs`, which explains
+/// them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scrub_clears_the_copy_left_in_space_of_the_file_no_row_uses() {
+    let h = harness().await;
+    h.enable(true);
+    let blocks: &dyn BlockRepo = h.store.as_ref();
+    // Earlier blocks, closed and with a category, so the classifier leaves them alone.
+    let category = system_categories::DISTRACTION;
+    let earlier = |n: usize, text: usize| ActivityBlock {
+        id: format!("{n:036}"),
+        started_at: h.clock.now() - ChronoDuration::hours(1),
+        ended_at: h.clock.now() - ChronoDuration::minutes(50),
+        app_name: "Google Chrome".into(),
+        app_id: CHROME.into(),
+        title: "Um documento".into(),
+        title_key: "um documento".into(),
+        url: None,
+        domain: None,
+        category_id: Some(category.into()),
+        confidence: 0.0,
+        source: None,
+        description: None,
+        screenshot_id: None,
+        sample_count: 10,
+        is_open: false,
+        classify_attempts: 0,
+        next_attempt_at: None,
+        needs_review: false,
+        ai_payload: Some("x".repeat(text - category.len())),
+        ai_sent_at: None,
+        is_manual: false,
+        note: None,
+    };
+    let grow = |n: usize, text: usize| {
+        let row = earlier(n, text);
+        blocks
+            .set_ai_payload(&row.id, row.ai_payload.as_deref().unwrap(), row.ended_at)
+            .unwrap();
+    };
+    for (n, text) in [(0, 100), (1, 3200), (2, 270)] {
+        blocks.insert(&earlier(n, text)).unwrap();
+    }
+    for n in 3..11 {
+        blocks.insert(&earlier(n, 100)).unwrap();
+    }
+    for n in [3, 5, 7, 9] {
+        grow(n, 300);
+    }
+    let page = tracked_page(&h);
+    grow(0, 420);
+
+    // The title is in the file twice now, once in the block's row. (The versions in the log
+    // do not count: it is folded.) From 3.55.0 on SQLite leaves no second one.
+    blocks.fold_log().unwrap();
+    let sqlite: String = h
+        .store
+        .db()
+        .with(|conn| Ok(conn.query_row("SELECT sqlite_version()", [], |row| row.get(0))?))
+        .unwrap();
+    let minor: u32 = sqlite.split('.').nth(1).unwrap().parse().unwrap();
+    if minor < 55 {
+        let bytes = std::fs::read(h.tmp.path().join("ubiqx.db")).unwrap();
+        let copies = bytes
+            .windows(PAGE_TITLE.len())
+            .filter(|window| *window == PAGE_TITLE.as_bytes())
+            .count();
+        assert_eq!(copies, 2, "the sizes above no longer leave a copy behind");
+    }
+
+    hit_on_the_page(&h).await;
+    ubiqx_engine::tracker::scrub_open_block(h.state()).unwrap();
+    assert_nothing_is_left(&h, &page.id, "after the scrub");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s23_the_other_product_runs_the_passes_while_its_heartbeat_is_fresh() {
     let h = harness_with(Setup {

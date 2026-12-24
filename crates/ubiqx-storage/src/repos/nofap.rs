@@ -69,10 +69,6 @@ const DELETE_ALL_DAYS: &str = "DELETE FROM nofap_day";
 
 const SECURE_DELETE: &str = "PRAGMA secure_delete";
 
-/// Folds the write-ahead log back into the main file, so the pages it still holds from
-/// before the erase are gone too.
-const CHECKPOINT: &str = "PRAGMA wal_checkpoint(TRUNCATE)";
-
 /// A site row whose list or origin this build does not know is `None` (skipped).
 fn row_to_site(row: &Row<'_>) -> StorageResult<Option<NofapSite>> {
     let list: String = row.get("list")?;
@@ -298,7 +294,8 @@ impl NofapRepo for SqliteStore {
     /// Every counter and every snooze, in one transaction, overwritten in the file, and
     /// then the write-ahead log folded back: with it goes what the log still held of rows
     /// deleted or replaced earlier. The configuration and the user's and learned sites
-    /// stay.
+    /// stay. A fold that cannot finish (another process in the middle of a read) does not
+    /// fail the erase, as in "delete all data": the log then keeps them until the next one.
     fn erase_history(&self) -> CoreResult<()> {
         self.with(|conn| {
             overwriting(conn, |conn| {
@@ -308,9 +305,13 @@ impl NofapRepo for SqliteStore {
                 tx.commit()?;
                 Ok(())
             })?;
-            // The checkpoint answers with a row (busy, log frames, checkpointed frames).
-            query_one(conn, CHECKPOINT, [], |_| Ok(()))?;
-            tracing::debug!("nofap history erased");
+            if SqliteStore::fold_log_now(conn).is_ok() {
+                tracing::debug!("nofap history erased");
+            } else {
+                tracing::warn!(
+                    "nofap history erased; the log is folded at the next checkpoint (database in use)"
+                );
+            }
             Ok(())
         })
     }
