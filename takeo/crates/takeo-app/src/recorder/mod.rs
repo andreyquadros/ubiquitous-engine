@@ -190,7 +190,7 @@ pub struct State {
     /// Of the card, and the microphone that it heard last.
     watched: (Watch, Option<String>),
     pub reminders: Reminders,
-    /// Something was answered, and the program being presented needs its keyboard.
+    /// A window of ours was pressed, and the program being presented needs its keyboard.
     give_back: bool,
     pub pen: Pen,
     pub asking: Option<Ask>,

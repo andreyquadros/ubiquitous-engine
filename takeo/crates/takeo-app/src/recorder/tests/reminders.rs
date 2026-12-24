@@ -846,6 +846,39 @@ fn a_notice_with_buttons_takes_the_clicks_and_never_the_keyboard() {
     assert_eq!(now(&sh), Some(false));
 }
 
+/// The system gives it to the window that is pressed, wherever that is.
+#[test]
+fn whatever_is_pressed_the_keyboard_goes_back() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = begin(&mut h, true, true, true);
+    missing(&h, &[Missing::Muted]);
+    tells(&mut h, Some(MUTED));
+    // The words, and a button from which the hand goes away before it is up.
+    let words = h.get_by_role(Role::Alert).rect().left_top() + vec2(60.0, 20.0);
+    let button = h.get_by_label(FINE).rect().center();
+    for (from, to) in [(words, words), (button, Pos2::ZERO)] {
+        h.hover_at(from);
+        h.drag_at(from);
+        h.hover_at(to);
+        h.event(egui::Event::PointerButton {
+            pos: to,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+        assert!(sh.state().give_back && told(&h).is_some());
+        h.run_steps(2);
+    }
+    // A sign that says its notice again, even when that has to wait for what passes.
+    sh.mark();
+    tells(&mut h, Some("Zoom marcado aqui"));
+    h.get_by_label(MUTED).click();
+    h.step();
+    assert!(sh.state().give_back);
+}
+
 #[test]
 fn the_notice_is_near_the_controls_and_over_nothing_of_ours() {
     let _turn = speak(Lang::PtBr);

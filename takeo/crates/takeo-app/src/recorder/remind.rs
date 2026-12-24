@@ -213,12 +213,14 @@ impl Shared {
                     s.reminders.again = None;
                 }
             }
-            s.give_back = true;
         }
         self.wake();
     }
     pub fn say_again(&self, m: Missing) {
-        self.state().reminders.again = Some(m);
+        {
+            let mut s = self.state();
+            (s.reminders.again, s.give_back) = (Some(m), true);
+        }
         self.wake();
     }
 

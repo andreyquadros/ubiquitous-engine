@@ -290,8 +290,16 @@ fn paint(ui: &mut Ui, sh: &Shared, n: &Notice, full: Rect) {
     let bg = ui.interact(full, ui.unique_id().with("notice"), sense);
     let all = format!("{} {}", n.text, n.more);
     bg.widget_info(|| WidgetInfo::labeled(Role::Alert, true, all.trim()));
-    if live && ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(full) {
-        sh.job(super::Job::Press);
+    if live {
+        let (pressed, released) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.any_released()));
+        if pressed && ui.rect_contains_pointer(full) {
+            sh.job(super::Job::Press);
+        }
+        // The system gave the keyboard to the window that was pressed, on a button or not.
+        if released {
+            sh.state().give_back = true;
+            sh.wake();
+        }
     }
     let [text, more] = n.words(ui.ctx());
     let p = ui.painter();
@@ -342,10 +350,7 @@ fn paint(ui: &mut Ui, sh: &Shared, n: &Notice, full: Rect) {
         Some(Act::Use(id)) => sh.ask_for(Extra::Mic(id)),
         Some(Act::Fine) => n.about.into_iter().for_each(|r| sh.is_fine(r)),
         Some(Act::Choose(on)) => {
-            {
-                let mut s = sh.state();
-                (s.reminders.choosing, s.give_back) = (on, true);
-            }
+            sh.state().reminders.choosing = on;
             sh.wake();
         }
         None => {}
