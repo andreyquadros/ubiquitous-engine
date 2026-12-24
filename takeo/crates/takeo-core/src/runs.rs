@@ -4,7 +4,7 @@
 //! recording (a zoom, a caption) must not stop at the split. Cuts and speed changes do not end a run either.
 
 use crate::model::Project;
-use crate::time::{TimeRange, Us};
+use crate::time::{merge_ranges, TimeRange, Us};
 use crate::timeline::{Segment, TimelineMap};
 
 pub(crate) struct Run<'a> {
@@ -24,6 +24,10 @@ pub(crate) struct Placed {
 }
 
 impl Run<'_> {
+    /// What is left of the recording.
+    pub fn pieces(&self) -> Vec<TimeRange> {
+        merge_ranges(self.segs.iter().map(|s| s.src).collect(), 0)
+    }
     pub fn place(&self, r: TimeRange) -> Option<Placed> {
         let first = self.segs.partition_point(|s| s.src.end <= r.start);
         let mut found: Option<Placed> = None;

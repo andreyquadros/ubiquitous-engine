@@ -758,6 +758,36 @@ fn a_zoom_goes_on_across_a_divided_clip() {
 }
 
 #[test]
+fn a_divided_clip_goes_on_after_who_changes_place() {
+    let at = 9 * SEC;
+    let shown = |clips: &[(Us, Us)], t: Us| {
+        let ctx = plain(|p| {
+            changes_place(p, at);
+            p.clips = clips.iter().map(|(a, b)| Clip::take(RECORDED, *a, *b)).collect();
+        });
+        video(&ctx.frame(t, 1920, 1080, true), CAMERA).unwrap().uv
+    };
+    let whole = |t: Us| shown(&[(0, 40 * SEC)], t);
+    let (left, right) = (whole(at - 2 * SEC), whole(at + 3 * SEC));
+    let halfway = whole(at);
+    assert!(
+        left.x < halfway.x && halfway.x < right.x,
+        "the camera is on its way"
+    );
+    for ms in (-1000..2000).step_by(50) {
+        let t = at + ms * MS;
+        let (only, twice) = (
+            whole(t),
+            shown(&[(0, at), (at, at + 200 * MS), (at + 200 * MS, 40 * SEC)], t),
+        );
+        assert_eq!(only, twice, "at {ms} ms");
+    }
+    // Where something was taken out the cut makes the move.
+    let cut = [(0, at), (at + SEC, 40 * SEC)];
+    assert_eq!((shown(&cut, at - 1), shown(&cut, at)), (left, right));
+}
+
+#[test]
 fn motion_blur_is_the_real_displacement() {
     let ctx = plain(|p| {
         p.zooms = vec![Zoom {

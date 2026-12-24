@@ -39,6 +39,7 @@ use crate::model::{
     ZoomFocus,
 };
 use crate::motion::progress;
+use crate::runs::runs;
 use crate::telemetry::Telemetry;
 use crate::time::{merge_ranges, to_secs, TimeRange, Us, MS};
 use crate::timeline::TimelineMap;
@@ -297,6 +298,7 @@ impl SceneContext {
         let (w, h) = p.output_size(1080);
         let cv = Canvas::new(w, h);
         let mut faces: HashMap<usize, Option<FacePath>> = HashMap::new();
+        let runs = runs(p, &self.map);
         for n in 0..clips.len() {
             let (before, rest) = clips.split_at_mut(n);
             let c = &mut rest[0];
@@ -314,7 +316,9 @@ impl SceneContext {
             };
             let (first, last) = c.segs;
             let segs = &self.map.segments[first..=last];
-            let pieces = merge_ranges(segs.iter().map(|s| s.src).collect(), 0);
+            // Past the ends of the clip: whoever changes place while it is divided goes on doing it.
+            let run = runs.get(runs.partition_point(|r| r.out.end <= c.out.start));
+            let pieces = run.map_or(vec![], |r| r.pieces());
             let found = faces.entry(take).or_insert_with(|| FacePath::new(&p.takes[take]));
             c.faces = found.clone().map(|f| f.cut_to(&pieces));
             let pointer = |t: Us| {
