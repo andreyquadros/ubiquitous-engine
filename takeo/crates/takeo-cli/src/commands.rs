@@ -302,6 +302,7 @@ fn request(e: &Edit) -> Result<AutoRequest> {
             captions: !e.no_captions,
             zooms: !e.no_zoom,
             opening_card: !e.no_cards,
+            talk_full: !e.no_talk_camera,
             music: e.music,
             ..Default::default()
         },
@@ -342,14 +343,15 @@ fn run_edit(dir: &ProjectDir, p: Project, e: &Edit, req: &AutoRequest) -> Result
     }
     let r = &done.report;
     println!(
-        "De {} para {}. Cortes: {}, {} e {}. Também: {} e {}.",
+        "De {} para {}. Cortes: {}, {} e {}. Também: {}, {} e {}.",
         clock(r.original),
         clock(r.edited),
         count(r.silences_cut, "pausa", "pausas"),
         count(r.fillers_cut, "hesitação", "hesitações"),
         count(r.retakes_cut, "repetição", "repetições"),
         count(r.sped_up, "trecho acelerado", "trechos acelerados"),
-        count(r.zooms, "zoom", "zooms")
+        count(r.zooms, "zoom", "zooms"),
+        count(r.camera, "momento só com a câmera", "momentos só com a câmera")
     );
     if !done.summary.is_empty() {
         println!("{}", done.summary);
