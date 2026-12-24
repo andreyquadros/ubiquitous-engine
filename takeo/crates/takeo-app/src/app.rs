@@ -840,13 +840,11 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.set_min_height(34.0);
                             ui.label(RichText::new(n.tone.icon()).size(18.0).color(n.tone.color()));
-                            let job = egui::text::LayoutJob::simple(
-                                n.text.clone(),
-                                FontId::proportional(13.0),
-                                Tokens::TEXT,
-                                (ctx.content_rect().width() - 320.0).clamp(200.0, 520.0),
-                            );
-                            let r = ui.label(job);
+                            let wide = (ctx.content_rect().width() - 320.0).clamp(200.0, 520.0);
+                            let font = FontId::proportional(13.0);
+                            // Already in lines: in a row, a label is a single one.
+                            let words = ctx.fonts_mut(|f| f.layout(n.text.clone(), font, Tokens::TEXT, wide));
+                            let r = ui.label(words);
                             // Read aloud when it appears.
                             ctx.accesskit_node_builder(r.id, |b| b.set_live(egui::accesskit::Live::Polite));
                             if let Some(f) = &n.folder {

@@ -616,6 +616,34 @@ fn what_went_wrong_in_a_recording_is_still_there_after_its_edit() {
     assert_eq!(said.left(false), None);
 }
 
+/// Three remarks about one recording, or the whole reason of the system.
+#[test]
+fn a_long_message_is_inside_the_window_with_its_buttons() {
+    let long = [
+        "O microfone ficou mudo na maior parte da gravação.",
+        "O computador tocou som na maior parte da gravação, e ele ficou de fora.",
+        "A câmera ficou sem imagem na maior parte da gravação.",
+    ]
+    .join(" ");
+    let _turn = speak(Lang::PtBr);
+    for (_, size, ppp) in SIZES {
+        let mut h = app(Arc::default(), settings(Lang::PtBr), size, ppp);
+        h.run_steps(2);
+        h.state_mut().notice = Some(Notice {
+            tone: Tone::Bad,
+            text: long.clone(),
+            folder: Some("/tmp".into()),
+            at: Instant::now(),
+        });
+        h.run_steps(8);
+        look(&mut h, &format!("say-long-{}x{ppp}", size.x));
+        for what in [long.as_str(), "Mostrar na pasta", "Dispensar"] {
+            let r = h.get_by_label(what).rect();
+            assert!(h.ctx.content_rect().contains_rect(r), "{what} is at {r:?}");
+        }
+    }
+}
+
 #[test]
 fn an_interrupted_recording_is_recovered() {
     let _turn = speak(Lang::PtBr);
