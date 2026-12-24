@@ -1,7 +1,7 @@
 //! The card before recording: what will be recorded, who will be seen and what will be heard, all of it alive, so that
 //! nobody finds out at the end of a lesson that it was the wrong microphone.
 
-use super::bar::{grip, protect, window, SURFACE};
+use super::bar::{grip, moves, protect, window, SURFACE};
 use super::camera::{portrait, Look};
 use super::trial::{Chime, Trial};
 use super::{card_id, chosen, panel, place, shown_display, source, Mode, Page, Phase, Shared, State};
@@ -74,7 +74,7 @@ crate::messages! {
     SystemFailed: "Não consegui ouvir o som do computador.", "I could not hear the computer sound.";
     Chime: "Tocar um som", "Play a sound";
     ChimePlaying: "Tocando… a barra tem que se mexer.", "Playing… the bar has to move.";
-    ChimeHeard: "Ouvi. O som do computador vai para o vídeo.", "I heard it. The computer sound goes into the video.";
+    ChimeHeard: "Ouvi. O som do computador vai para o vídeo.", "I heard it. This sound goes into the video.";
     ChimeSilence: "Não ouvi. Confira o volume e a saída de som.", "I heard nothing. Check the volume and output.";
     Countdown: "Contagem", "Countdown";
     None: "Sem", "None";
@@ -177,9 +177,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
             sh.state().card.follow(&ctx);
             returned(&ctx, &sh);
         }
-        if contents(ui, &sh).drag_started() {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-        }
+        moves(&contents(ui, &sh));
     });
     card_id()
 }
@@ -632,6 +630,14 @@ fn pick(ui: &mut Ui, name: &str, all: &[DeviceInfo], now: &Option<String>) -> Op
     });
     picked
 }
+/// There is no device of a kind, or nobody knows yet.
+fn none(ui: &mut Ui, listed: bool, why: K) {
+    if listed {
+        message(ui, Tone::Info, t(why));
+    } else {
+        hint(ui, t(K::Looking));
+    }
+}
 /// What is wrong with a device, and the button that solves it.
 fn trouble(ui: &mut Ui, why: &str, solve: &str) -> bool {
     let mut clicked = false;
@@ -646,10 +652,11 @@ fn trouble(ui: &mut Ui, why: &str, solve: &str) -> bool {
 }
 
 fn camera(ui: &mut Ui, sh: &Shared) {
-    let (all, mut on, now, blocked, failed) = {
+    let (all, listed, mut on, now, blocked, failed) = {
         let s = sh.state();
         (
             s.cameras.clone(),
+            s.listed,
             s.prefs.camera_on,
             s.prefs.camera.clone(),
             s.missing.contains(&Permission::Camera),
@@ -671,8 +678,7 @@ fn camera(ui: &mut Ui, sh: &Shared) {
         return;
     }
     if all.is_empty() {
-        message(ui, Tone::Info, t(K::NoCamera));
-        return;
+        return none(ui, listed, K::NoCamera);
     }
     let failed = failed && on;
     let mut picked = None;
@@ -699,10 +705,11 @@ fn camera(ui: &mut Ui, sh: &Shared) {
 }
 
 fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
-    let (all, mut on, now, blocked, trial) = {
+    let (all, listed, mut on, now, blocked, trial) = {
         let s = sh.state();
         (
             s.mics.clone(),
+            s.listed,
             s.prefs.mic_on,
             s.prefs.mic.clone(),
             s.missing.contains(&Permission::Microphone),
@@ -724,8 +731,7 @@ fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
         return;
     }
     if all.is_empty() {
-        message(ui, Tone::Info, t(K::NoMic));
-        return;
+        return none(ui, listed, K::NoMic);
     }
     if let Some(id) = pick(ui, t(K::Mic), &all, &now) {
         {
@@ -782,9 +788,10 @@ fn system(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
         }
         return;
     }
-    let level = sh.system.lock().as_ref().map_or(0.0, |s| s.level());
-    let ready = on && chime != Some(Chime::Playing);
-    if hears(ui, t(K::SystemLevel), on.then_some(level), t(K::Chime), ready) {
+    // It takes a moment to open. Until then a sound would seem not to arrive.
+    let level = sh.system.lock().as_ref().filter(|_| on).map(|s| s.level());
+    let ready = level.is_some() && chime != Some(Chime::Playing);
+    if hears(ui, t(K::SystemLevel), level, t(K::Chime), ready) {
         sh.play_chime();
     }
     match chime {
@@ -804,7 +811,8 @@ fn hears(ui: &mut Ui, name: &str, level: Option<f32>, act: &str, ready: bool) ->
         ui.set_height(34.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_enabled_ui(ready, |ui| {
-                clicked = sized_button(ui, Kind::Secondary, "", act, vec2(112.0, 34.0)).clicked();
+                // As wide as the longest of them, so that the two tests line up.
+                clicked = sized_button(ui, Kind::Secondary, "", act, vec2(118.0, 34.0)).clicked();
             });
             ui.add_space(4.0);
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());

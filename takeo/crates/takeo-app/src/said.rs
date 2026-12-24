@@ -438,7 +438,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("nenhuma imagem em 10 s", "no picture in 10 s"),
     ("ffmpeg não conseguiu retirar as pausas", "ffmpeg could not take out the pauses"),
     ("formato de tela não suportado", "screen format not supported"),
-    ("não está conectado", "it is not connected"),
+    ("o dispositivo não está conectado", "the device is not connected"),
     ("não é um dispositivo desse tipo", "it is not a device of that kind"),
     ("o sistema recusou o dispositivo", "the system refused the device"),
     ("não começou a funcionar; talvez outro programa esteja usando", "it did not start working; perhaps another program is using it"),
@@ -478,6 +478,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("a câmera não pode ser mostrada", "the camera cannot be shown"),
     ("o som do computador não pode ser ouvido", "the sound of the computer cannot be heard"),
     ("a câmera não envia imagens", "the camera sends no pictures"),
+    ("a imagem da câmera não pode ser gravada", "the picture of the camera cannot be recorded"),
     ("a câmera parou durante a gravação", "the camera stopped during the recording"),
     ("a gravação da câmera foi interrompida", "the recording of the camera was interrupted"),
     ("o vídeo da câmera pode estar incompleto", "the video of the camera may be incomplete"),
@@ -507,7 +508,7 @@ const ENGLISH: &[(&str, &str)] = &[
     // ------------------------------------------------------------------------------------ voice models
     ("modelo de voz não instalado: {}", "voice model not installed: {}"),
     ("download falhou: {}", "the download failed: {}"),
-    ("este modelo já está sendo baixado em outra janela", "this model is already being downloaded in another window"),
+    ("este arquivo já está sendo baixado em outra janela", "this file is already being downloaded in another window"),
     ("espaço insuficiente em disco: são necessários {} MB livres e há {} MB", "not enough space on the disk: {} MB free are needed and there are {} MB"),
     ("o servidor respondeu com outro arquivo", "the server answered with another file"),
     ("o servidor enviou um arquivo maior que o esperado", "the server sent a larger file than expected"),
@@ -518,10 +519,21 @@ const ENGLISH: &[(&str, &str)] = &[
     ("a parte já baixada estava corrompida", "the part already downloaded was corrupted"),
     ("o arquivo chegou corrompido", "the file arrived corrupted"),
     ("servidor indisponível ({})", "server unavailable ({})"),
-    ("endereço não encontrado; confira a conexão com a internet", "address not found; check the internet connection"),
+    ("a conexão falhou; confira a internet", "the connection failed; check the internet"),
     ("tempo esgotado", "timed out"),
     ("não foi possível conectar", "could not connect"),
     ("o proxy da rede recusou a conexão", "the proxy of the network refused the connection"),
+    // ------------------------------------------------------------------------------------ new versions
+    ("Esta cópia do Takeo não foi instalada. Baixe o instalador e abra o Takeo que ele instala.", "This copy of Takeo was not installed. Download the installer and open the Takeo that it installs."),
+    ("O Takeo está aberto de dentro do instalador. Arraste-o para a pasta Aplicativos e abra por lá.", "Takeo is open from inside the installer. Drag it to the Applications folder and open it from there."),
+    ("O Takeo ainda não está na pasta Aplicativos. Arraste-o para lá e abra de novo.", "Takeo is not in the Applications folder yet. Drag it there and open it again."),
+    ("O Takeo não tem permissão para mudar {}. Baixe o instalador e instale a versão nova.", "Takeo is not allowed to change {}. Download the installer and install the new version."),
+    ("Esta versão é antiga demais para se atualizar sozinha. Baixe o instalador.", "This version is too old to update itself. Download the installer."),
+    ("a lista de versões veio com erro", "the list of versions came with an error"),
+    ("a assinatura do arquivo não confere", "the signature of the file does not match"),
+    ("a versão nova não funciona neste computador: {}", "the new version does not work on this computer: {}"),
+    ("a versão nova fechou antes de mostrar a janela", "the new version closed before it showed its window"),
+    // ------------------------------------------------------------------------------------ voice models
     ("falta de memória ({})", "out of memory ({})"),
     ("não foi possível ler o áudio ({})", "could not read the sound ({})"),
     ("pasta temporária com nome inválido", "temporary folder with an invalid name"),
@@ -564,7 +576,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("o serviço interrompeu a resposta: {}", "the service interrupted the answer: {}"),
     ("Não há fala transcrita para a IA trabalhar.", "There is no transcribed speech for the AI to work on."),
     ("o plano de edição veio sem a lista de edições", "the edit plan came without the list of edits"),
-    ("endereço não encontrado", "address not found"),
+    ("não foi possível chegar ao serviço; confira a internet", "the service could not be reached; check the internet"),
     ("o proxy recusou a conexão", "the proxy refused the connection"),
     ("modelo ou endereço não encontrado: {}", "model or address not found: {}"),
     ("o servidor redirecionou o pedido; confira o endereço", "the server redirected the request; check the address"),
@@ -617,8 +629,8 @@ mod tests {
             ("o som do sistema", "the system sound"),
         ] {
             assert_eq!(
-                en(&format!("{pt} não ligou: não está conectado")),
-                format!("{name} did not turn on: it is not connected")
+                en(&format!("{pt} não ligou: o dispositivo não está conectado")),
+                format!("{name} did not turn on: the device is not connected")
             );
         }
         // The system and the services speak for themselves.
@@ -654,7 +666,11 @@ mod tests {
     fn texts(code: &str) -> Vec<String> {
         // Git may check the sources out with the line ends of Windows.
         let code = code.replace("\r\n", "\n");
-        let code = code.split("#[cfg(test)]\nmod ").next().unwrap_or_default();
+        // Tests that have a file of their own are named at the top, before everything that is said.
+        let tests = code
+            .match_indices("#[cfg(test)]\nmod ")
+            .find(|(at, _)| code[*at..].lines().nth(1).is_some_and(|l| l.ends_with('{')));
+        let code = &code[..tests.map_or(code.len(), |(at, _)| at)];
         let mut out = vec![];
         for line in code.replace("\\\n", "\u{1}").lines() {
             let line = line.trim_start();
@@ -708,7 +724,9 @@ mod tests {
         ];
         let apart = ["describe.rs", "demo.rs", "demo", "synth", "tests.rs", "tests"];
         let mut missing = vec![];
-        for name in ["core", "media", "capture", "render", "speech", "ai", "engine"] {
+        for name in [
+            "core", "media", "capture", "render", "speech", "ai", "engine", "fetch", "update",
+        ] {
             let mut files = vec![];
             sources(&crates.join(format!("takeo-{name}/src")), &mut files);
             assert!(!files.is_empty());

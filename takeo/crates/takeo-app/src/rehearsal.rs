@@ -31,7 +31,12 @@ const SOON: Duration = Duration::from_millis(1200);
 const STEPS: [Step; 8] = [
     Step {
         name: "1-card",
-        ready: |a, ctx| a.recorder.as_ref().is_some_and(|r| r.on_screen(ctx)),
+        // Nothing is recorded before the cameras and the microphones of the computer are known.
+        ready: |a, ctx| {
+            a.recorder
+                .as_ref()
+                .is_some_and(|r| r.on_screen(ctx) && r.shared.state().listed)
+        },
         still: Duration::from_secs(4),
         then: |r| r.action(Action::Record),
     },

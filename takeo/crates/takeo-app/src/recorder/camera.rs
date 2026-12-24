@@ -113,15 +113,13 @@ pub fn run(sh: &Arc<Shared>, rx: &Receiver<Order>) {
         for done in free {
             let _ = done.send(());
         }
-        if right {
-            continue;
-        }
         let Some(id) = want else {
+            // Turned off, or unplugged: when it comes back it deserves another try.
             failed = None;
             look(sh, Look::Off);
             continue;
         };
-        if failed.as_ref() == Some(&id) {
+        if right || failed.as_ref() == Some(&id) {
             continue;
         }
         if last != id {
@@ -307,13 +305,16 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
                 s.keep_face();
             }
         }
-        if contents(ui, &sh).drag_started() {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-        }
+        bar::moves(&contents(ui, &sh));
     });
     face_id()
 }
 impl State {
+    /// The controls are always in sight, whatever happens to the image.
+    pub fn beside_bar(&self, r: geom::Rect) -> geom::Rect {
+        place::display_at(&self.displays, r)
+            .map_or(r, |d| clear(r, self.bar.at, d.bounds, place::units_of(d.scale)))
+    }
     /// Where the image is, for the next recordings.
     pub fn keep_face(&mut self) {
         self.prefs.face_at = Spot::of(&self.displays, self.on_display, self.face.at).or(self.prefs.face_at);
@@ -325,6 +326,8 @@ impl Shared {
             let mut s = self.state();
             let s = &mut *s;
             s.face_hidden = !on;
+            // The controls may have been moved to where it was.
+            s.face.at = s.beside_bar(s.face.at);
             s.face.again(&s.displays);
         }
         self.look_again();
@@ -337,6 +340,7 @@ impl Shared {
         s.prefs.face_size = size;
         let r = geom::Rect::from_center(s.face.at.center(), side, side);
         let r = place::display_at(&s.displays, r).map_or(r, |d| place::inside(d.bounds, r));
+        let r = s.beside_bar(r);
         s.face.go(r);
         s.keep_face();
         drop(s);
@@ -414,16 +418,20 @@ pub fn home(bounds: geom::Rect, side: f32, k: f32) -> geom::Rect {
     let y = bounds.bottom() - side - bar::BELOW * k;
     place::inside(bounds, geom::Rect::new(x, y, side, side))
 }
-/// Above the controls when it would be over them.
-pub fn clear(r: geom::Rect, bar: geom::Rect, k: f32) -> geom::Rect {
-    if place::overlaps(r, bar) {
-        geom::Rect {
-            y: bar.y - r.h - 10.0 * k,
-            ..r
-        }
-    } else {
-        r
-    }
+/// Above the controls when it would be over them, or on the first side of them where it fits on the display.
+fn clear(r: geom::Rect, bar: geom::Rect, on: geom::Rect, k: f32) -> geom::Rect {
+    let gap = 10.0 * k;
+    let at = |x, y| place::inside(on, geom::Rect { x, y, ..r });
+    [
+        r,
+        at(r.x, bar.y - r.h - gap),
+        at(r.x, bar.bottom() + gap),
+        at(bar.x - r.w - gap, r.y),
+        at(bar.right() + gap, r.y),
+    ]
+    .into_iter()
+    .find(|r| !place::overlaps(*r, bar))
+    .unwrap_or(r)
 }
 /// What screen readers say of the image.
 pub fn mine() -> &'static str {
@@ -452,12 +460,18 @@ mod tests {
             let bounds = geom::Rect::new(-w * k, 40.0, w * k, h * k);
             for size in [FaceSize::Small, FaceSize::Medium, FaceSize::Large] {
                 let bar = bar::home(bounds, k);
-                // In its corner, and also when it was left over the controls.
-                let left = geom::Rect::new(bar.x, bar.y, size.points() * k, size.points() * k);
-                assert!(!place::overlaps(clear(left, bar, k), bar));
-                let r = clear(home(bounds, size.points() * k, k), bar, k);
-                assert!(!place::overlaps(r, bar), "{r:?} {bar:?}");
-                assert!(r.x >= bounds.x && r.right() <= bounds.right() && r.bottom() <= bounds.bottom());
+                let side = size.points() * k;
+                let whole = |r: geom::Rect| place::inside(bounds, r) == r;
+                let r = clear(home(bounds, side, k), bar, bounds, k);
+                assert!(!place::overlaps(r, bar) && whole(r), "{r:?} {bar:?}");
+                // And when it was left over the controls, in any corner of the display.
+                let (x, y) = (bounds.right() - bar.w, bounds.bottom() - bar.h);
+                for (x, y) in [(bounds.x, bounds.y), (x, bounds.y), (bounds.x, y), (x, y)] {
+                    let bar = geom::Rect { x, y, ..bar };
+                    let over = place::inside(bounds, geom::Rect::from_center(bar.center(), side, side));
+                    let r = clear(over, bar, bounds, k);
+                    assert!(!place::overlaps(r, bar) && whole(r), "{r:?} {bar:?}");
+                }
             }
         }
     }

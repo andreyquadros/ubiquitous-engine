@@ -60,9 +60,8 @@ fn desk(fake: Fake, lang: Lang, size: Vec2, ppp: f32, paint: Paint) -> Harness<'
             },
             desk,
         );
-    until(&mut h, "loaded", |d| {
-        let s = d.rec.as_ref().unwrap().shared.state();
-        s.loaded.is_some() && !s.mics.is_empty()
+    until(&mut h, "listed", |d| {
+        d.rec.as_ref().unwrap().shared.state().listed
     });
     h
 }
@@ -543,6 +542,22 @@ fn an_area_too_small_is_not_an_area() {
     assert_eq!(started(&h.state().fake), 0);
 }
 
+/// By a slow hand, or on a computer so busy that it takes a second to draw the controls again.
+#[test]
+fn a_button_held_for_two_seconds_was_pressed() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, bar::SIZE, 1.0, |ui, sh| {
+        bar::contents(ui, sh);
+    });
+    start(&mut h);
+    h.run_steps(2);
+    let at = h.get_by_label("Pausar").rect().center();
+    h.hover_at(at);
+    h.drag_at(at);
+    h.run_steps(8);
+    h.drop_at(at);
+    until(&mut h, "paused", |d| d.fake.said.lock().contains(&Said::Paused));
+}
 #[test]
 fn from_the_first_click_to_the_project() {
     let _turn = speak(Lang::PtBr);
@@ -748,6 +763,24 @@ fn closing_the_program_keeps_what_is_being_recorded() {
     assert!(dir.path().join("project.json").is_file());
 }
 
+/// Alt and F4 with the controls in front.
+#[test]
+fn closing_the_controls_changes_nothing_then_or_later() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
+    let sh = start(&mut h);
+    sh.close();
+    h.run_steps(3);
+    sh.restart();
+    starts(&mut h, 2);
+    sh.discard();
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    h.run_steps(3);
+    assert!(h.state().end.is_none());
+    sh.close();
+    until(&mut h, "closed", |d| matches!(d.end, Some(Outcome::Closed)));
+}
+
 #[test]
 fn discarding_asks_and_then_removes_everything() {
     let _turn = speak(Lang::PtBr);
@@ -796,6 +829,15 @@ fn shortcuts_do_what_the_buttons_do() {
     }
     assert_eq!(sh.state().asking, Some(Ask::Restart));
     assert_eq!(sh.state().phase, Phase::Recording);
+    // Escape is for the question, not for the presentation behind it, and leaves one thing at a time.
+    let wants = |h: &Harness<Desk>| h.state().rec.as_ref().unwrap().wants_escape();
+    assert!(wants(&h));
+    act(&h, Action::Pen);
+    act(&h, Action::Leave);
+    assert_eq!(sh.state().asking, None);
+    assert!(sh.state().pen.drawing && wants(&h));
+    act(&h, Action::Leave);
+    assert!(!sh.state().pen.drawing && !wants(&h));
     act(&h, Action::Record);
     until(&mut h, "finished", |d| d.end.is_some());
     assert!(said(&h).contains(&Said::Marked));
@@ -975,6 +1017,23 @@ fn the_drawing_follows_a_display_that_changes() {
     }
 }
 
+#[test]
+fn the_card_never_comes_back_to_a_display_that_is_gone() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
+    let sh = shared(&h);
+    // On the second display, while the first is recorded.
+    let away = setup::home(h.state().fake.displays.lock()[1].bounds, 1.0);
+    sh.state().card.go(away);
+    start(&mut h);
+    h.state().fake.displays.lock().truncate(1);
+    until(&mut h, "unplugged", |_| sh.state().displays.len() == 1);
+    sh.discard();
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    let s = sh.state();
+    assert_eq!(s.card.at, setup::home(s.displays[0].bounds, 1.0));
+}
+
 /// Leaves in the take what only belongs to it: a board, a pause and a warning.
 fn use_it(h: &mut Harness<Desk>) {
     let sh = shared(h);
@@ -1061,19 +1120,21 @@ fn starting_over_counts_down_again_and_may_be_given_up() {
     assert_eq!((started(&h.state().fake), projects(&h).len()), (1, 0));
 }
 
+/// Closes the recorder and opens another one.
+fn reopen(h: &mut Harness<Desk>, project: Option<(ProjectDir, String)>) -> Arc<Shared> {
+    let d = h.state_mut();
+    let ctx = d.rec.take().unwrap().shared.ctx.clone();
+    d.rec = Some(Recorder::open(&ctx, d.fake.clone(), &d.settings, project));
+    shared(h)
+}
 /// A project that already has a recording, open in the recorder.
 fn adding(h: &mut Harness<Desk>) -> PathBuf {
     let path = h.state().folder.path().join("Aula.takeo");
     std::fs::create_dir_all(&path).unwrap();
     std::fs::write(path.join("take-1-screen.mp4"), vec![0; 5000]).unwrap();
     save(&path, "Aula");
-    let d = h.state_mut();
-    let ctx = d.rec.take().unwrap().shared.ctx.clone();
-    let project = Some((ProjectDir { dir: path.clone() }, "Aula".into()));
-    d.rec = Some(Recorder::open(&ctx, d.fake.clone(), &d.settings, project));
-    until(h, "loaded", |d| {
-        d.rec.as_ref().unwrap().shared.state().loaded.is_some()
-    });
+    let sh = reopen(h, Some((ProjectDir { dir: path.clone() }, "Aula".into())));
+    until(h, "listed", |_| sh.state().listed);
     path
 }
 fn save(project: &std::path::Path, name: &str) {
@@ -1126,6 +1187,31 @@ fn when_it_cannot_start_over_the_card_comes_back_and_says_why() {
     // And everything on it is alive again.
     until(&mut h, "camera", |_| sh.state().look == Look::Live);
     until(&mut h, "microphone", |_| sh.meter.lock().is_some());
+}
+
+#[test]
+fn nothing_is_left_out_because_the_devices_were_still_being_listed() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    h.state().fake.slow.store(true, Relaxed);
+    let sh = reopen(&mut h, None);
+    until(&mut h, "the card", |_| sh.state().loaded.is_some());
+    h.run_steps(2);
+    // Nothing is known of them yet, which is not the same as there being none.
+    look(&mut h, "card-listing-pt");
+    assert!(sees(&h, "Procurando…"));
+    assert!(!sees(&h, "Nenhum microfone conectado") && !sees(&h, "Nenhuma câmera conectada"));
+    sh.record();
+    h.run_steps(2);
+    assert_eq!(sh.state().phase, Phase::Setup);
+    assert!(sees(&h, "Um instante"));
+    assert_eq!(started(&h.state().fake), 0);
+    h.state().fake.slow.store(false, Relaxed);
+    until(&mut h, "listed", |_| sh.state().listed);
+    start(&mut h);
+    let last = said(&h).pop();
+    let (camera, mic) = (Some("cam".into()), Some("yeti".into()));
+    assert_eq!(last, Some(Said::Started("Display(1)".into(), camera, mic, true)));
 }
 
 #[test]
@@ -1185,6 +1271,32 @@ fn the_camera_is_open_only_while_it_is_wanted() {
 }
 
 #[test]
+fn nothing_goes_on_after_the_recorder_closes() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "listening", |_| {
+        sh.meter.lock().is_some() && sh.system.lock().is_some()
+    });
+    // Both tests are playing.
+    h.state().fake.play_waits.store(true, Relaxed);
+    click(&mut h, "Testar");
+    until(&mut h, "one", |d| d.fake.played.lock().len() == 1);
+    click(&mut h, "Tocar um som");
+    until(&mut h, "both", |d| d.fake.played.lock().len() == 2);
+    h.state_mut().rec = None;
+    // The windows, like this test, may hold on to it for a moment. The threads do not.
+    let ended = || Arc::strong_count(&sh) == 1 && sh.meter.lock().is_none() && sh.system.lock().is_none();
+    for _ in 0..400 {
+        if ended() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{} still hold it", Arc::strong_count(&sh) - 1);
+}
+
+#[test]
 fn a_camera_that_does_not_open_says_so_and_waits_to_be_told() {
     let _turn = speak(Lang::PtBr);
     let fake = Fake::default();
@@ -1206,6 +1318,34 @@ fn a_camera_that_does_not_open_says_so_and_waits_to_be_told() {
     // With the reason gone, nothing about it stays on the card.
     h.run_steps(2);
     assert!(h.query_by_label("Tentar de novo").is_none());
+}
+
+#[test]
+fn a_camera_that_failed_is_tried_again_after_the_switch_or_the_cable() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake::default();
+    fake.camera_fails.store(true, Relaxed);
+    let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    let look = |l: Look| {
+        let sh = sh.clone();
+        move |_: &mut Desk| sh.state().look == l
+    };
+    until(&mut h, "refused", look(Look::Failed));
+    h.run_steps(2);
+    // Turning it off and on again is what everybody does first.
+    click(&mut h, "Gravar com a câmera");
+    until(&mut h, "off", look(Look::Off));
+    h.run_steps(2);
+    click(&mut h, "Gravar com a câmera");
+    until(&mut h, "tried", |d| d.fake.camera_tries.load(Relaxed) == 2);
+    until(&mut h, "refused again", look(Look::Failed));
+    // And then the cable.
+    let cable = std::mem::take(&mut *h.state().fake.cameras.lock());
+    until(&mut h, "unplugged", look(Look::Off));
+    h.state().fake.camera_fails.store(false, Relaxed);
+    *h.state().fake.cameras.lock() = cable;
+    until(&mut h, "open", look(Look::Live));
 }
 
 #[test]
@@ -1327,6 +1467,27 @@ fn the_sound_of_the_computer_is_tested_with_a_chime() {
         h.run_steps(2);
         assert!(sees(&h, words), "{end:?}");
     }
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "listening", |_| sh.system.lock().is_some());
+    h.run_steps(2);
+    // Turned off while it plays: it stops, and nobody is waiting for the answer.
+    let threads = Arc::strong_count(&sh);
+    h.state().fake.play_waits.store(true, Relaxed);
+    click(&mut h, "Tocar um som");
+    click(&mut h, "Gravar o som do computador");
+    until(&mut h, "stopped", |_| Arc::strong_count(&sh) == threads);
+    assert_eq!(sh.state().chime, None);
+    // Before the computer is being heard, a chime would seem not to arrive.
+    until(&mut h, "closed", |_| sh.system.lock().is_none());
+    h.state().fake.slow.store(true, Relaxed);
+    click(&mut h, "Gravar o som do computador");
+    let ready = |h: &Harness<Desk>| !h.get_by_label("Tocar um som").accesskit_node().is_disabled();
+    assert!(!ready(&h));
+    h.state().fake.slow.store(false, Relaxed);
+    until(&mut h, "heard", |_| sh.system.lock().is_some());
+    h.run_steps(2);
+    assert!(ready(&h));
     // The system gives no sound at all.
     let deaf = Fake::default();
     deaf.deaf.store(true, Relaxed);
@@ -1438,6 +1599,50 @@ fn the_image_of_the_person_is_hidden_resized_and_remembered() {
 }
 
 #[test]
+fn the_image_never_covers_the_controls_nor_leaves_the_display() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    // Both were left in the same corner, where there is nothing above the controls.
+    let corner = Some(Spot {
+        display: None,
+        x: 0.0,
+        y: 0.0,
+    });
+    {
+        let mut s = sh.state();
+        (s.prefs.bar_at, s.prefs.face_at) = (corner, corner);
+    }
+    start(&mut h);
+    let on = sh.state().on_display;
+    let apart = |what: &str| {
+        let (bar, r) = {
+            let s = sh.state();
+            (s.bar.at, s.face.at)
+        };
+        let whole = r.x >= on.x && r.y >= on.y && r.right() <= on.right() && r.bottom() <= on.bottom();
+        assert!(whole && !place::overlaps(r, bar), "{what}: {r:?} {bar:?}");
+        (bar, r)
+    };
+    let (bar, _) = apart("born");
+    assert_eq!((bar.x, bar.y), (on.x, on.y));
+    h.run_steps(2);
+    for _ in 0..3 {
+        click(&mut h, "Mudar o tamanho");
+        apart("another size");
+    }
+    // While it was hidden, the controls were moved to its place.
+    click(&mut h, "Esconder minha imagem");
+    {
+        let mut s = sh.state();
+        let to = Rect::new(s.face.at.x, s.face.at.y, bar.w, bar.h);
+        s.bar.go(to);
+    }
+    click(&mut h, "Câmera: mostrar minha imagem");
+    apart("back");
+}
+
+#[test]
 fn the_controls_are_born_on_the_recorded_display_and_go_back_to_where_they_were_left() {
     let _turn = speak(Lang::PtBr);
     let fake = Fake::default();
@@ -1499,11 +1704,8 @@ fn what_was_chosen_is_there_the_next_time() {
     let kept: Settings = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
     assert_eq!(kept, h.state().settings);
 
-    let d = h.state_mut();
-    d.settings = kept;
-    let ctx = d.rec.take().unwrap().shared.ctx.clone();
-    d.rec = Some(Recorder::open(&ctx, d.fake.clone(), &d.settings, None));
-    let sh = shared(&h);
+    h.state_mut().settings = kept;
+    let sh = reopen(&mut h, None);
     until(&mut h, "loaded", |_| sh.state().window.is_some());
     until(&mut h, "microphone", |_| {
         sh.meter.lock().as_ref().is_some_and(|m| m.0 == "mac")
@@ -1683,7 +1885,7 @@ fn no_window_opens_that_nobody_declared() {
                 rec.logic(ctx, &mut settings);
                 rec.show(ctx);
             });
-            if rec.phase() == phase && now == windows {
+            if rec.phase() == phase && now == windows && sh.state().listed {
                 return;
             }
             std::thread::sleep(Duration::from_millis(10));

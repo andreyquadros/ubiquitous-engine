@@ -2,7 +2,9 @@
 
 use crate::icons::{fill, regular as ic};
 use crate::library::{Entry, Found, Library};
+use crate::prefs::Tab;
 use crate::theme::{display, semibold, Tokens};
+use crate::update::{self, Update};
 use crate::widgets::{button, elided, focus_ring, message, sized_button, text_field, Kind, Tone};
 use egui::{
     pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, Layout, Margin, Panel, Rect, RichText,
@@ -47,10 +49,12 @@ pub enum Act {
     Record,
     Pick,
     Open(PathBuf),
-    Settings,
+    Settings(Tab),
     Forget(PathBuf),
     Reveal(PathBuf),
     Recover(PathBuf),
+    /// In the new version.
+    Restart,
 }
 
 pub struct Home<'a> {
@@ -58,6 +62,9 @@ pub struct Home<'a> {
     pub query: &'a mut String,
     /// The shortcut that starts, as keys.
     pub keys: Vec<String>,
+    pub update: &'a mut Update,
+    /// New versions take over by themselves.
+    pub automatic: bool,
 }
 
 const SIDE: f32 = 296.0;
@@ -98,13 +105,14 @@ impl Home<'_> {
         }
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             // Without a box, it is the icon that lines up with the rest.
-            let at = Rect::from_min_size(
-                pos2(ui.max_rect().left() - 14.0, ui.max_rect().bottom() - 34.0),
-                vec2(220.0, 34.0),
-            );
+            let all = ui.max_rect();
+            let at = Rect::from_min_max(pos2(all.left() - 14.0, all.bottom() - 34.0), all.max);
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(at));
             if button(&mut ui, Kind::Ghost, ic::GEAR, t(K::Settings)).clicked() {
-                *act = Some(Act::Settings);
+                *act = Some(Act::Settings(Tab::General));
+            }
+            if version(&mut ui, self.update).clicked() {
+                *act = Some(Act::Settings(Tab::About));
             }
         });
     }
@@ -113,11 +121,19 @@ impl Home<'_> {
         let entries = &self.library.entries;
         let margin = Margin::symmetric(32, 24);
         if entries.is_empty() && self.library.interrupted.is_empty() {
-            Frame::new().inner_margin(margin).show(ui, empty);
+            Frame::new().inner_margin(margin).show(ui, |ui| {
+                if let Some(a) = update::banner(ui, self.update, self.automatic) {
+                    *act = Some(a);
+                }
+                empty(ui);
+            });
             return;
         }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             Frame::new().inner_margin(margin).show(ui, |ui| {
+                if let Some(a) = update::banner(ui, self.update, self.automatic) {
+                    *act = Some(a);
+                }
                 for p in &self.library.interrupted {
                     interrupted(ui, p, act);
                     ui.add_space(20.0);
@@ -256,6 +272,14 @@ fn empty(ui: &mut Ui) {
 
 fn interrupted(ui: &mut Ui, path: &std::path::Path, act: &mut Option<Act>) {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let help = tf(K::InterruptedHelp, &[("name", &name)]);
+    if card(ui, t(K::Interrupted), &help, t(K::Recover), "") == Some(true) {
+        *act = Some(Act::Recover(path.into()));
+    }
+}
+/// Something to decide, above the projects. An empty button is not there. Returns whether the answer was `yes`.
+pub fn card(ui: &mut Ui, title: &str, help: &str, yes: &str, no: &str) -> Option<bool> {
+    let mut answer = None;
     Frame::new()
         .fill(Tokens::BG2)
         .corner_radius(12)
@@ -265,22 +289,54 @@ fn interrupted(ui: &mut Ui, path: &std::path::Path, act: &mut Option<Act>) {
                 vec2(ui.available_width(), 40.0),
                 Layout::right_to_left(Align::Center),
                 |ui| {
-                    if button(ui, Kind::Secondary, "", t(K::Recover)).clicked() {
-                        *act = Some(Act::Recover(path.into()));
+                    for (kind, text, is_yes) in [(Kind::Secondary, yes, true), (Kind::Ghost, no, false)] {
+                        if !text.is_empty() && button(ui, kind, "", text).clicked() {
+                            answer = Some(is_yes);
+                        }
                     }
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         ui.spacing_mut().item_spacing.y = 3.0;
-                        ui.label(
-                            RichText::new(t(K::Interrupted))
-                                .font(semibold(14.0))
-                                .color(Tokens::TEXT),
-                        );
-                        let help = tf(K::InterruptedHelp, &[("name", &name)]);
+                        let title = RichText::new(title).font(semibold(14.0)).color(Tokens::TEXT);
+                        if help.is_empty() {
+                            // Alone, it is in line with the buttons.
+                            ui.add_space(11.0);
+                            ui.label(title);
+                            return;
+                        }
+                        ui.label(title);
                         ui.add(egui::Label::new(RichText::new(help).size(12.5).color(Tokens::TEXT2)).wrap());
                     });
                 },
             );
         });
+    answer
+}
+
+/// Discreet, always in the same place, and the way to what is new.
+fn version(ui: &mut Ui, update: &Update) -> egui::Response {
+    let name = update.name();
+    let g = ui
+        .painter()
+        .layout_no_wrap(name.clone(), FontId::proportional(12.0), Color32::PLACEHOLDER);
+    let r = Align2::RIGHT_CENTER.anchor_size(ui.max_rect().right_center(), g.size());
+    let resp = ui.interact(
+        r.expand2(vec2(6.0, 8.0)),
+        ui.unique_id().with("version"),
+        Sense::click(),
+    );
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+    if update.waits() {
+        let dot = r.left_center() - vec2(10.0, 0.0);
+        ui.painter().circle_filled(dot, 3.5, Tokens::FOCUS);
+    }
+    let ink = if resp.hovered() {
+        Tokens::TEXT
+    } else {
+        Tokens::TEXT3
+    };
+    ui.painter().galley(r.min, g, ink);
+    focus_ring(ui, &resp, resp.rect, 6);
+    resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 fn grid(ui: &mut Ui, found: &[&Entry], act: &mut Option<Act>) {

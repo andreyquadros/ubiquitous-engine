@@ -29,6 +29,10 @@ pub struct Settings {
     /// `None` is the camera as Takeo draws it.
     pub camera: Option<CameraStyle>,
     pub export: ExportSettings,
+    /// New versions come and take over by themselves.
+    pub auto_update: bool,
+    /// The version that ran last, to say when it changes.
+    pub last_version: Option<takeo_update::Version>,
     /// `None` is the standard look.
     pub background: Option<Background>,
 }
@@ -54,6 +58,8 @@ impl Default for Settings {
                 resolution: 2160,
                 ..Default::default()
             },
+            auto_update: true,
+            last_version: None,
             background: None,
         }
     }
@@ -208,6 +214,10 @@ impl Settings {
     /// Downloaded speech models.
     pub fn models_dir() -> PathBuf {
         Self::data_dir().join("models")
+    }
+    /// New versions, until they are in their place.
+    pub fn updates_dir() -> PathBuf {
+        Self::data_dir().join("updates")
     }
     /// Copies the picture of `background` to where deleting its project does not reach it.
     pub fn keep_picture(file: &Path) -> anyhow::Result<PathBuf> {

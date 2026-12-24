@@ -61,6 +61,7 @@ crate::messages! {
     NeedInput: "Libere o monitoramento de entrada para gravar os cliques e atalhos.", "Allow input monitoring to record clicks and shortcuts.";
     Gone: "A janela ou a tela escolhida não está mais aberta. Escolha outra.", "The window or display you chose is no longer open. Choose another.";
     DeviceLost: "Não foi possível usar {name}. Veja se outro programa está com ele.", "Could not use {name}. Check if another program is using it.";
+    Wait: "Um instante: ainda estou procurando a câmera e o microfone.", "One moment: I am still looking for the camera and the microphone.";
     ChooseWindow: "Escolha uma janela.", "Choose a window.";
     ChooseArea: "Escolha uma área da tela.", "Choose an area of the screen.";
     NoDisplay: "Nenhuma tela foi encontrada.", "No display was found.";
@@ -151,7 +152,9 @@ pub struct State {
     pub windows: Vec<WindowInfo>,
     pub cameras: Vec<DeviceInfo>,
     pub mics: Vec<DeviceInfo>,
-    /// `None` until the lists arrive.
+    /// Those two arrived. Until then, empty does not mean that there is none.
+    pub listed: bool,
+    /// The same for the displays and the windows.
     pub loaded: Option<Result<(), String>>,
     pub thumbs: HashMap<Thumb, egui::TextureHandle>,
     /// What is going to be recorded, as it was a moment ago.
@@ -217,7 +220,6 @@ pub struct Shared {
 #[derive(PartialEq)]
 enum Load {
     Sources,
-    Devices,
     /// What is going to be recorded was changed.
     Picture,
     /// Opens the chosen microphone and the sound of the computer, or closes them.
@@ -314,6 +316,10 @@ impl Shared {
             s.phase = Phase::Setup;
             let s = &mut *s;
             s.card.again(&s.displays);
+            if place::display_at(&s.displays, s.card.at).is_none() {
+                // Its display was unplugged while it was closed.
+                s.card = s.card_home().unwrap_or(s.card);
+            }
             s.notice = notice.map(|(a, b)| (a, b, Instant::now()));
         }
         self.load(Load::Sources);
@@ -321,8 +327,11 @@ impl Shared {
         self.look_again();
     }
 
+    /// While recording it does nothing, and is not remembered for later: starting over would close the recorder.
     pub fn close(&self) {
-        self.state().closed = true;
+        let mut s = self.state();
+        s.closed = !s.phase.live();
+        drop(s);
         self.wake();
     }
     /// Everything that depends on what the system allows. Also where it does not ask: there the person may have
@@ -485,6 +494,15 @@ impl Shared {
     fn pen_quiet(&self, f: impl FnOnce(&mut Pen, ink::Send)) {
         f(&mut self.state().pen, &mut |e| self.job(Job::Draw(e)));
     }
+    /// Escape: what is open on the screen, one thing at a time.
+    fn leave(&self) {
+        let asked = self.state().asking.take().is_some();
+        if asked {
+            self.wake();
+        } else {
+            self.pen(|p, s| p.leave(s));
+        }
+    }
     pub fn toggle_pen(&self) {
         self.pen(|p, send| if p.drawing { p.rest(send) } else { p.start() });
     }
@@ -505,6 +523,10 @@ impl State {
         let needs = |p| explain(&CaptureError::Permission(p));
         if self.missing.contains(&Permission::Screen) {
             return Err(needs(Permission::Screen));
+        }
+        // The shortcut that opens the recorder also starts it, and may be pressed twice: what is on would be left out.
+        if !self.listed && (self.prefs.camera_on || self.prefs.mic_on) {
+            return Err(t(K::Wait).into());
         }
         let source = source(self).map_err(|k| t(k).to_owned())?;
         let (area, on) = place(self, &source)
@@ -549,7 +571,7 @@ impl State {
         let face = face.and_then(|s| s.on(&self.displays, &on, egui::Vec2::splat(side)));
         let face = face.unwrap_or_else(|| camera::home(on.bounds, side * k, k));
         self.bar = Floating::new(bar, k);
-        self.face = Floating::new(camera::clear(face, bar, k), k);
+        self.face = Floating::new(self.beside_bar(face), k);
         Ok(req)
     }
     /// Of the take that was, nothing is left: time, warnings, drawing or a question.
@@ -639,6 +661,8 @@ fn loader(sh: &Arc<Shared>, rx: &Receiver<Load>) {
         // Several requests of the same kind while the last one was being answered are one.
         let all: Vec<Load> = first.into_iter().chain(rx.try_iter()).collect();
         if all.contains(&Load::End) {
+            // Here, where nobody waits: the windows, which also hold them, are let go by the interface.
+            sh.stop_listening();
             return;
         }
         let due = sh.state().phase == Phase::Setup && Instant::now() >= lists;
@@ -646,13 +670,11 @@ fn loader(sh: &Arc<Shared>, rx: &Receiver<Load>) {
         if due || all.contains(&Load::Sources) {
             sources(sh);
         }
-        if due || all.contains(&Load::Devices) {
-            devices(sh);
-        }
         if due {
+            devices(sh);
             lists = Instant::now() + LISTS;
         }
-        if due || all.contains(&Load::Sound) || all.contains(&Load::Devices) {
+        if due || all.contains(&Load::Sound) {
             listen(sh);
         }
         let changed = all.contains(&Load::Picture) || all.contains(&Load::Sources);
@@ -674,8 +696,8 @@ fn devices(sh: &Shared) {
     }
     let (cameras, mics) = (cameras.unwrap_or_default(), mics.unwrap_or_default());
     let mut s = sh.state();
-    if (&s.cameras, &s.mics) != (&cameras, &mics) {
-        (s.cameras, s.mics) = (cameras, mics);
+    if (s.listed, &s.cameras, &s.mics) != (true, &cameras, &mics) {
+        (s.listed, s.cameras, s.mics) = (true, cameras, mics);
         drop(s);
         sh.look_again();
     }
@@ -822,13 +844,11 @@ fn sources(sh: &Arc<Shared>) {
         s.window = s.find_window();
         // The first time, and when the display where it was is unplugged.
         let lost = had && place::display_at(&s.displays, s.card.at).is_none();
-        if let Some(d) = shown_display(&s).filter(|_| lost || s.card == Floating::NOWHERE) {
-            let k = place::units_of(d.scale);
-            let r = setup::home(d.bounds, k);
+        if let Some(home) = s.card_home().filter(|_| lost || s.card == Floating::NOWHERE) {
             if lost {
-                s.card.go(r);
+                s.card.go(home.at);
             } else {
-                s.card = Floating::new(r, k);
+                s.card = home;
             }
         }
         let wanted = match s.page {
@@ -863,6 +883,12 @@ fn sources(sh: &Arc<Shared>) {
     }
 }
 impl State {
+    /// The card in the middle of the chosen display.
+    fn card_home(&self) -> Option<Floating> {
+        let d = shown_display(self)?;
+        let k = place::units_of(d.scale);
+        Some(Floating::new(setup::home(d.bounds, k), k))
+    }
     /// The chosen window as it is now. One that was closed, now or in another day, is found again by its name, or when
     /// its program has only one.
     fn find_window(&self) -> Option<WindowInfo> {
@@ -1002,14 +1028,18 @@ impl Recorder {
             (Action::Leave, Phase::Countdown { .. }) => sh.discard(),
             (Action::Leave, _) => {
                 sh.job(Job::Press);
-                sh.pen(|p, s| p.leave(s))
+                sh.leave();
             }
         }
     }
     /// Escape is ours now.
     pub fn wants_escape(&self) -> bool {
         let s = self.shared.state();
-        s.pen.drawing || matches!(s.phase, Phase::Choosing | Phase::Countdown { .. })
+        match s.phase {
+            // The question may have come from a shortcut, with the presentation in front: there Escape would end it.
+            Phase::Recording => s.pen.drawing || s.asking.is_some(),
+            p => matches!(p, Phase::Choosing | Phase::Countdown { .. }),
+        }
     }
     /// Runs also while the main window is hidden. Copies what was chosen back to the settings.
     pub fn logic(&mut self, ctx: &egui::Context, settings: &mut Settings) -> Option<Outcome> {
@@ -1130,6 +1160,11 @@ impl Drop for Recorder {
     fn drop(&mut self) {
         // They close now: a thread that is still ending must not call one back.
         self.shared.windows.lock().clear();
+        {
+            // A test that is playing stops.
+            let mut s = self.shared.state();
+            (s.trial, s.chime) = (None, None);
+        }
         // The threads hold the shared state, which holds the channels: they have to be told to end.
         self.shared.job(Job::End);
         self.shared.load(Load::End);
@@ -1165,6 +1200,7 @@ impl State {
             windows: vec![],
             cameras: vec![],
             mics: vec![],
+            listed: false,
             loaded: None,
             thumbs: HashMap::new(),
             picture: None,

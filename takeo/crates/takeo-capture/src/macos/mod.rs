@@ -245,14 +245,22 @@ impl Extras {
                 // An iPhone takes its time, but the recording waits for this one when it is at its start.
                 let late = self.shared.clock.anchored();
                 let secs = if late { 8 } else { 3 };
-                if !until(secs, || self.sink.has_camera() || self.camera.over()) {
-                    if late {
-                        return Err(CaptureError::Device("a câmera não envia imagens".into()));
-                    }
-                    let what = "a câmera ainda não enviou nenhuma imagem";
-                    self.shared.health.warn(what);
-                }
-                self.camera.put(|| Ok((keeper, viewer)))?;
+                until(secs, || self.sink.camera().is_some() || self.camera.over());
+                self.camera.put(|| {
+                    let why = match self.sink.camera() {
+                        Some(true) => return Ok((keeper, viewer)),
+                        Some(false) => "a imagem da câmera não pode ser gravada",
+                        None if late => "a câmera não envia imagens",
+                        None => {
+                            let what = "a câmera ainda não enviou nenhuma imagem";
+                            self.shared.health.warn(what);
+                            return Ok((keeper, viewer));
+                        }
+                    };
+                    drop(keeper);
+                    self.sink.forget_camera();
+                    Err(CaptureError::Device(why.into()))
+                })?;
                 self.shared.health.camera.store(true, Relaxed);
                 Ok(())
             }

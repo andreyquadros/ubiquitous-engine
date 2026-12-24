@@ -2,6 +2,9 @@ name: Takeo
 
 # The screen recorder in takeo/ is a product and a workspace of its own: ci.yml ignores it and this file
 # ignores everything else.
+#
+# The number of the run is in the version, 0.1.<run>. It would begin again if this file had another name, and no
+# installed copy takes a lower version for a new one.
 on:
   push:
     # Other branches are tested by their pull request, once.
@@ -62,6 +65,9 @@ jobs:
           TAKEO_SPEECH_MODELS: ${{ runner.temp }}/speech
           TAKEO_SPEECH_DOWNLOAD: "1"
         run: cargo test --locked -p takeo-speech --test voice
+      - name: Publishing, against an imitation of GitHub
+        if: ${{ !cancelled() }}
+        run: node --test packaging/publish.test.mjs
 
   macos:
     name: macOS (tests and app)
@@ -117,7 +123,7 @@ jobs:
         run: cargo test --locked -p takeo-speech --test voice
       - name: App bundle and DMG
         run: packaging/macos/bundle.sh "0.1.${{ github.run_number }}"
-      - name: Start the bundled app once
+      - name: Start the bundled app once, and update it
         run: packaging/macos/smoke.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -188,3 +194,35 @@ jobs:
           name: Takeo-windows-x64
           path: takeo/dist/*
           if-no-files-found: error
+
+  publish:
+    name: Publish (installed copies update themselves from here)
+    needs: [linux, macos, windows]
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/sharp-bardeen-sk27ae')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Both branches change the same release.
+    concurrency:
+      group: takeo-publish
+      cancel-in-progress: false
+    permissions:
+      # For the release takeo-continuous and its tag.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The signing tool has no business with it.
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Takeo-*
+          path: takeo/dist
+          merge-multiple: true
+      - name: Sign, check the signatures and publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node packaging/publish.mjs "0.1.${{ github.run_number }}"

@@ -10,7 +10,8 @@ fn main() -> std::io::Result<()> {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return Ok(());
     }
-    let version = std::env::var("TAKEO_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into());
+    let version = std::env::var("TAKEO_VERSION").ok().filter(|v| !v.is_empty());
+    let version = version.unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
     // Four numbers of 16 bits, the last one unused.
     let number = version
         .split('.')

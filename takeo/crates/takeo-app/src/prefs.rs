@@ -8,6 +8,7 @@ use crate::recorder::hotkeys::{from_press, Action, ACTIONS};
 use crate::said::said;
 use crate::settings::SpeechMode;
 use crate::theme::{display, semibold, Tokens};
+use crate::update::{self, Update};
 use crate::voice::{Model, Voice};
 use crate::widgets::{
     button, color_button, focus_ring, hairline, keycaps, link, message, progress, row, segmented, select,
@@ -35,13 +36,13 @@ crate::messages! {
     Voice: "Legendas e voz", "Captions and voice";
     Ai: "Inteligência artificial", "Artificial intelligence";
     Keys: "Atalhos", "Shortcuts";
+    About: "Sobre o Takeo", "About Takeo";
 
     Language: "Idioma", "Language";
     LanguageHelp: "Do programa. O idioma da sua voz fica em Legendas e voz.", "Of the app. The language you speak is under Captions and voice.";
     System: "Do sistema", "System";
     Folder: "Pasta dos projetos", "Projects folder";
     Change: "Mudar", "Change";
-    Version: "Versão", "Version";
 
     Fps: "Fluidez da gravação", "Recording smoothness";
     FpsHelp: "60 quadros por segundo deixam a rolagem e o mouse mais suaves. 30 pesa menos no computador.", "60 frames per second make scrolling and the mouse smoother. 30 is lighter on the computer.";
@@ -198,8 +199,9 @@ pub enum Tab {
     Voice,
     Ai,
     Keys,
+    About,
 }
-pub const TABS: [Tab; 7] = [
+pub const TABS: [Tab; 8] = [
     Tab::General,
     Tab::Recording,
     Tab::Auto,
@@ -207,6 +209,7 @@ pub const TABS: [Tab; 7] = [
     Tab::Voice,
     Tab::Ai,
     Tab::Keys,
+    Tab::About,
 ];
 impl Tab {
     fn of(self) -> (&'static str, &'static str) {
@@ -218,6 +221,7 @@ impl Tab {
             Tab::Voice => (ic::CLOSED_CAPTIONING, t(K::Voice)),
             Tab::Ai => (ic::SPARKLE, t(K::Ai)),
             Tab::Keys => (ic::KEYBOARD, t(K::Keys)),
+            Tab::About => (ic::INFO, t(K::About)),
         }
     }
 }
@@ -226,11 +230,14 @@ pub enum Ask {
     Back,
     PickFolder,
     PickLogo,
+    /// In the new version.
+    Restart,
 }
 /// What the settings use besides the settings.
 pub struct Tools<'a> {
     pub platform: &'a Arc<dyn Platform>,
     pub voice: &'a mut Voice,
+    pub update: &'a mut Update,
     /// Shortcuts that another program holds.
     pub taken: &'a [Action],
 }
@@ -333,6 +340,11 @@ impl Prefs {
                                     Tab::Voice => voice(ui, shell, tools),
                                     Tab::Ai => self.ai(ui, shell, tools),
                                     Tab::Keys => self.keys(ui, shell, tools),
+                                    Tab::About => {
+                                        if update::about(ui, tools.update, &mut shell.settings.auto_update) {
+                                            ask = Some(Ask::Restart);
+                                        }
+                                    }
                                 }
                             });
                     });
@@ -773,14 +785,6 @@ fn general(ui: &mut Ui, shell: &mut Shell, ask: &mut Option<Ask>) {
         if button(ui, Kind::Secondary, "", t(K::Change)).clicked() {
             *ask = Some(Ask::PickFolder);
         }
-    });
-    row(ui, t(K::Version), "", |ui| {
-        ui.label(
-            // The one of the installer, which the build scripts give.
-            RichText::new(option_env!("TAKEO_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))
-                .size(13.5)
-                .color(Tokens::TEXT2),
-        )
     });
 }
 
