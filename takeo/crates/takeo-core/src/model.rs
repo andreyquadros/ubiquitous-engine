@@ -225,7 +225,7 @@ impl Take {
 pub struct MediaRef {
     pub path: String,
     /// Take time of this file's first sample. Devices start at slightly different instants; without it the
-    /// voice runs ahead of the lips.
+    /// voice runs ahead of the lips. One that was turned on in the middle of the recording starts minutes later.
     pub offset: Us,
     /// True when `path` is a video whose own audio track must be heard (imported videos).
     pub has_audio: bool,
@@ -236,6 +236,15 @@ impl MediaRef {
             path: path.into(),
             offset: 0,
             has_audio: false,
+        }
+    }
+    /// Until when there is nothing of it, because it was turned on with the recording already going; 0 for the
+    /// others. Some tenths of a second are what any device takes to open.
+    pub fn late(&self) -> Us {
+        if self.offset > 500 * MS {
+            self.offset
+        } else {
+            0
         }
     }
 }
