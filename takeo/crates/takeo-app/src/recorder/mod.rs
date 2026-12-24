@@ -14,7 +14,9 @@ pub mod level;
 mod overlay;
 mod panel;
 mod place;
+mod remind;
 mod setup;
+mod signs;
 pub mod sound;
 #[cfg(test)]
 mod tests;
@@ -35,6 +37,7 @@ use hotkeys::Action;
 use ink::Pen;
 use parking_lot::{Mutex, MutexGuard};
 use place::Floating;
+use remind::Reminders;
 use serde::{Deserialize, Serialize};
 use setup::Aside;
 use std::collections::HashMap;
@@ -42,15 +45,15 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_capture::{
-    CameraView, CaptureError, DeviceInfo, DisplayInfo, Level, Permission, PermissionState, RecordStatus,
-    Source, WindowInfo,
+    CameraView, CaptureError, DeviceInfo, DisplayInfo, Level, Parts, Permission, PermissionState,
+    RecordStatus, Source, WindowInfo,
 };
 use takeo_core::geom::Rect;
 use takeo_core::ink::BoardStyle;
 use takeo_core::model::Project;
 use takeo_engine::ProjectDir;
 use trial::{Chime, Trial};
-use worker::{Event, Job, Request};
+use worker::{Devices, Event, Job, Request};
 
 crate::messages! {
     WindowTitle: "Gravador do Takeo", "Takeo recorder";
@@ -131,13 +134,6 @@ pub enum Ask {
     Discard,
     Restart,
 }
-/// What this recording has besides the screen, whatever the choices say now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Parts {
-    pub camera: bool,
-    pub mic: bool,
-    pub system: bool,
-}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Thumb {
     Display(u64),
@@ -184,8 +180,10 @@ pub struct State {
     pub scale: f32,
     /// What is being recorded, whatever the choices say now.
     source: Option<Source>,
+    pub devices: Devices,
     pub parts: Parts,
     pub status: RecordStatus,
+    pub reminders: Reminders,
     pub pen: Pen,
     pub asking: Option<Ask>,
     pub shortcuts: crate::settings::Shortcuts,
@@ -301,9 +299,15 @@ impl Shared {
             s.notice = Some((Tone::Warn, said(w), Instant::now()));
             self.ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
-        s.status = new;
+        let before = s.parts;
+        s.take_status(new);
+        let same = before == s.parts;
         drop(s);
-        self.repaint(bar_id());
+        if same {
+            self.repaint(bar_id());
+        } else {
+            self.wake();
+        }
     }
     fn notice(&self, tone: Tone, text: String) {
         self.state().notice = Some((tone, text, Instant::now()));
@@ -536,31 +540,23 @@ impl State {
         let device = |on: bool, id: &Option<String>, all: &[DeviceInfo]| {
             on.then(|| chosen(id, all).map(|d| d.id.clone())).flatten()
         };
-        let req = Request {
-            source,
-            fps: self.prefs.fps,
+        let devices = Devices {
             camera: device(self.prefs.camera_on, &self.prefs.camera, &self.cameras),
             mic: device(self.prefs.mic_on, &self.prefs.mic, &self.mics),
-            system_audio: self.prefs.system_audio,
-            project,
-            settings,
+            system: self.prefs.system_audio,
         };
         // Never without the voice in silence: a whole lesson would be lost. The card has the button that allows it.
         for (p, wanted) in [
-            (Permission::Microphone, req.mic.is_some()),
-            (Permission::Camera, req.camera.is_some()),
+            (Permission::Microphone, devices.mic.is_some()),
+            (Permission::Camera, devices.camera.is_some()),
         ] {
             if wanted && self.missing.contains(&p) {
                 return Err(needs(p));
             }
         }
         (self.area, self.on_display, self.scale) = (area, on.bounds, on.scale);
-        self.source = Some(req.source.clone());
-        self.parts = Parts {
-            camera: req.camera.is_some(),
-            mic: req.mic.is_some(),
-            system: req.system_audio,
-        };
+        self.source = Some(source.clone());
+        self.devices = devices.clone();
         self.face_hidden = false;
         let k = place::units_of(on.scale);
         let bar = self.prefs.bar_at;
@@ -572,18 +568,30 @@ impl State {
         let face = face.unwrap_or_else(|| camera::home(on.bounds, side * k, k));
         self.bar = Floating::new(bar, k);
         self.face = Floating::new(self.beside_bar(face), k);
-        Ok(req)
+        Ok(Request {
+            source,
+            fps: self.prefs.fps,
+            devices,
+            project,
+            settings,
+        })
     }
     /// Of the take that was, nothing is left: time, warnings, drawing or a question.
     fn clean(&mut self) {
         self.status = RecordStatus::default();
         (self.asking, self.notice) = (None, None);
+        self.reminders = Reminders::default();
         self.pen.leave(&mut |_| {});
     }
     /// Starts it, and says when it ends.
     fn count_down(&mut self) -> Instant {
         self.clean();
         (self.page, self.trial, self.chime, self.aside) = (None, None, None, Aside::No);
+        self.parts = Parts {
+            camera: self.devices.camera.is_some(),
+            mic: self.devices.mic.is_some(),
+            system: self.devices.system,
+        };
         let at = Instant::now() + Duration::from_secs(u64::from(self.prefs.countdown.min(10)));
         self.phase = Phase::Countdown { until: at };
         at
@@ -1082,15 +1090,21 @@ impl Recorder {
         if !drawing && matches!(phase, Phase::Setup | Phase::Recording) {
             self.front = crate::focus::current().or(self.front.take());
         }
+        let check = self.checked.is_none_or(|t| t.elapsed() > Duration::from_secs(1));
+        if check {
+            self.checked = Some(Instant::now());
+        }
         match phase {
             Phase::Setup => {
-                if self.checked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
-                    self.checked = Some(Instant::now());
+                if check {
                     self.shared.check_permissions();
                 }
                 ctx.request_repaint_after(Duration::from_millis(1100));
             }
             Phase::Recording => {
+                if check {
+                    self.shared.ask_again();
+                }
                 if let Some((source, every)) = tracks {
                     if self.tracked.elapsed() > every {
                         self.tracked = Instant::now();
@@ -1222,8 +1236,10 @@ impl State {
             on_display: Rect::default(),
             scale: 1.0,
             source: None,
+            devices: Devices::default(),
             parts: Parts::default(),
             status: RecordStatus::default(),
+            reminders: Reminders::default(),
             pen: Pen::default(),
             asking: None,
             shortcuts: settings.shortcuts.clone(),

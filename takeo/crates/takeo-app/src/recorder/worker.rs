@@ -9,7 +9,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use takeo_capture::{CaptureError, InkEvent, RecordConfig, Recording, Source};
+use takeo_capture::{CaptureError, Extra, InkEvent, RecordConfig, Recording, Source};
 use takeo_core::model::{MediaRef, Project, Take};
 use takeo_core::telemetry::Telemetry;
 use takeo_core::time::Us;
@@ -39,6 +39,8 @@ pub enum Job {
     Resume,
     Mark,
     Draw(InkEvent),
+    /// Turned on in the middle of the recording.
+    Add(Extra),
     /// The person pressed a button or a key in one of our windows.
     Press,
     Stop,
@@ -49,12 +51,26 @@ pub enum Job {
     /// The program is closing: saves what is running and ends the thread.
     End,
 }
+/// What a recording has besides the screen.
+#[derive(Debug, Clone, Default)]
+pub struct Devices {
+    pub camera: Option<String>,
+    pub mic: Option<String>,
+    pub system: bool,
+}
+impl Devices {
+    pub fn add(&mut self, what: Extra) {
+        match what {
+            Extra::Camera(id) => self.camera = Some(id),
+            Extra::Mic(id) => self.mic = Some(id),
+            Extra::System => self.system = true,
+        }
+    }
+}
 pub struct Request {
     pub source: Source,
     pub fps: u32,
-    pub camera: Option<String>,
-    pub mic: Option<String>,
-    pub system_audio: bool,
+    pub devices: Devices,
     /// Receives the take at its end; without one, a project is created.
     pub project: Option<ProjectDir>,
     pub settings: Settings,
@@ -73,9 +89,14 @@ pub enum Event {
 pub fn run(sh: &Arc<Shared>, rx: &Receiver<Job>) {
     while let Ok(job) = rx.recv() {
         let ended = match job {
-            Job::Start { req, mut at } => loop {
+            Job::Start { mut req, mut at } => loop {
                 match session(sh, rx, &req, at) {
-                    Next::Again => at = sh.state().count_down(),
+                    Next::Again => {
+                        let mut s = sh.state();
+                        at = s.count_down();
+                        // What was turned on in the middle is there from the beginning.
+                        req.devices.clone_from(&s.devices);
+                    }
                     Next::Rest => break false,
                     Next::End => break true,
                 }
@@ -143,6 +164,13 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> 
             }
             Ok(Job::Mark) => rec.mark(),
             Ok(Job::Draw(e)) => rec.draw(e),
+            Ok(Job::Add(what)) => {
+                let r = rec.add(what.clone());
+                if r.is_err() {
+                    sh.state().reminders.asked.retain(|a| a.what != what);
+                }
+                report(sh, r);
+            }
             Ok(Job::Press) => presses.push(rec.status().elapsed),
             Ok(Job::Stop) => break,
             Ok(Job::End) | Err(RecvTimeoutError::Disconnected) => {
@@ -249,9 +277,9 @@ fn begin(sh: &Shared, req: &Request) -> Result<Started, CaptureError> {
             sh.platform.start(RecordConfig {
                 source: req.source.clone(),
                 fps: req.fps,
-                camera: req.camera.clone(),
-                mic: req.mic.clone(),
-                system_audio: req.system_audio,
+                camera: req.devices.camera.clone(),
+                mic: req.devices.mic.clone(),
+                system_audio: req.devices.system,
                 dir: dir.dir.clone(),
                 prefix: prefix.clone(),
                 view: Some(sh.view.clone()),

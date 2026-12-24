@@ -1,8 +1,10 @@
 //! The recorder without a system around it: each window drawn alone, and whole recordings on a computer that does
 //! not exist.
 
+mod reminders;
+
 use super::*;
-use crate::fake::{device, display, look, speak, until, Fake, Said};
+use crate::fake::{device, display, look, loud, speak, until, Fake, Said};
 use crate::i18n::Lang;
 use egui::{vec2, Key, Modifiers, Pos2, Role, Vec2};
 use egui_kittest::kittest::{By, NodeT, Queryable};
@@ -265,8 +267,10 @@ fn the_controls_in_every_state() {
             sh.ask(Ask::Restart);
             shoot(&mut h, "restart");
             sh.state().asking = None;
-            sh.state().parts = Parts::default();
-            h.state().fake.status.lock().elapsed = 3_725_000_000;
+            {
+                let mut s = h.state().fake.status.lock();
+                (s.parts, s.elapsed) = (Parts::default(), 3_725_000_000);
+            }
             std::thread::sleep(Duration::from_millis(120));
             shoot(&mut h, "alone");
             sh.pause();
@@ -1404,7 +1408,7 @@ fn a_silent_microphone_is_found_out() {
     for (fake, end, words) in [
         (
             Fake {
-                voice: 0.001,
+                voice: loud(0.001),
                 ..Default::default()
             },
             Trial::Silence,
@@ -1442,7 +1446,7 @@ fn a_silent_microphone_is_found_out() {
 fn the_sound_of_the_computer_is_tested_with_a_chime() {
     let _turn = speak(Lang::PtBr);
     let quiet = Fake {
-        system: 0.0,
+        system: loud(0.0),
         ..Default::default()
     };
     let dumb = Fake {
@@ -1595,7 +1599,7 @@ fn the_image_of_the_person_is_hidden_resized_and_remembered() {
     sh.state().prefs.camera_on = false;
     start(&mut h);
     h.run_steps(2);
-    assert!(!sees(&h, "Minha imagem na câmera") && sees(&h, "Câmera: não está nesta gravação"));
+    assert!(!sees(&h, "Minha imagem na câmera") && sees(&h, "Ligar a câmera"));
 }
 
 #[test]

@@ -9,8 +9,8 @@ use crate::icons::{fill, regular as ic};
 use crate::recorder::hotkeys::Action;
 use crate::theme::{display, semibold, Tokens};
 use crate::widgets::{
-    button, elided, focus_ring, icon_button, keycaps, message, segmented, select, sized_button, switch, Kind,
-    Tone,
+    button, elided, focus_ring, icon_button, keycaps, message, meter, segmented, select, sized_button,
+    switch, Kind, Tone,
 };
 use egui::{
     pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, Layout, Margin, Rect, Response, RichText,
@@ -821,27 +821,10 @@ fn hears(ui: &mut Ui, name: &str, level: Option<f32>, act: &str, ready: bool) ->
                 i.value = level.map(f64::from);
                 i
             });
-            levels(ui.painter(), r, level.unwrap_or(0.0));
+            meter(ui.painter(), r, level.unwrap_or(0.0));
         });
     });
     clicked
-}
-/// A long level, whose steps show that somebody is speaking from across the table. Loud is a colour of its own because a
-/// clipped voice cannot be repaired.
-fn levels(p: &egui::Painter, r: Rect, level: f32) {
-    const STEP: f32 = 8.0;
-    let n = ((r.width() + 3.0) / STEP).floor().max(1.0);
-    let lit = crate::widgets::loudness(level) * n;
-    for i in 0..n as u32 {
-        let k = i as f32;
-        let ink = match (k + 0.25 < lit, k / n > 0.86) {
-            (false, _) => Tokens::BG4,
-            (_, true) => Tokens::WARN,
-            _ => Tokens::OK,
-        };
-        let at = pos2(r.left() + k * STEP, r.top());
-        p.rect_filled(Rect::from_min_size(at, vec2(STEP - 3.0, r.height())), 2, ink);
-    }
 }
 fn hint(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(RichText::new(text).size(12.5).color(Tokens::TEXT3)).wrap());

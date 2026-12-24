@@ -307,27 +307,18 @@ pub fn loudness(level: f32) -> f32 {
 }
 /// Sound level, 0..1. Loud is a colour of its own because a clipped voice cannot be repaired.
 pub fn meter(p: &egui::Painter, r: Rect, level: f32) {
-    let k = loudness(level);
-    let n = 5;
-    let gap = 2.0;
-    let w = (r.width() - gap * (n - 1) as f32) / n as f32;
-    for i in 0..n {
-        let lit = k * n as f32 > i as f32 + 0.25;
-        let c = match (lit, i) {
+    const STEP: f32 = 8.0;
+    let n = ((r.width() + 3.0) / STEP).floor().max(1.0);
+    let lit = loudness(level) * n;
+    for i in 0..n as u32 {
+        let k = i as f32;
+        let ink = match (k + 0.25 < lit, k / n > 0.86) {
             (false, _) => Tokens::BG4,
-            (true, 4) => Tokens::WARN,
+            (_, true) => Tokens::WARN,
             _ => Tokens::OK,
         };
-        let h = r.height() * (0.35 + 0.65 * (i + 1) as f32 / n as f32);
-        let x = r.left() + i as f32 * (w + gap);
-        p.rect_filled(
-            Rect::from_min_max(
-                pos2(x, r.center().y - h / 2.0),
-                pos2(x + w, r.center().y + h / 2.0),
-            ),
-            1,
-            c,
-        );
+        let at = pos2(r.left() + k * STEP, r.top());
+        p.rect_filled(Rect::from_min_size(at, vec2(STEP - 3.0, r.height())), 2, ink);
     }
 }
 
