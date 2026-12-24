@@ -197,9 +197,12 @@ impl Settings {
 
 /// `dir` is only for this: once the new one is there, the one before is not used any more.
 fn keep(dir: &Path, file: &Path) -> anyhow::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
     let to = dir.join(file.file_name().unwrap_or_default());
-    std::fs::write(&to, std::fs::read(file)?)?;
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&to, std::fs::read(file)?))
+        .map_err(|e| {
+            takeo_engine::explain(e.into(), &format!("não foi possível copiar {}", file.display()))
+        })?;
     for old in std::fs::read_dir(dir)?.flatten().filter(|f| f.path() != to) {
         let _ = std::fs::remove_file(old.path());
     }
@@ -220,7 +223,8 @@ mod tests {
             assert_eq!(kept, dir.join(name));
             assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         }
-        assert!(keep(&dir, &project.join("nada.png")).is_err());
+        let why = keep(&dir, &project.join("nada.png")).unwrap_err();
+        assert!(why.to_string().starts_with("não foi possível copiar"), "{why}");
         // One that cannot be written, as when the disk is full: the settings still name the other.
         std::fs::create_dir(dir.join("escola.png")).unwrap();
         assert!(keep(&dir, &project.join("escola.png")).is_err());
