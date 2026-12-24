@@ -1372,12 +1372,14 @@ impl Recording for Session {
             // The time of the take stands still during a pause, and the microphone goes on from where it was. What
             // played or was dark before it may be over after it: that is found out again.
             let view = self.cfg.view.as_ref().filter(|_| parts.camera && !paused);
+            // A camera that is on and sends nothing shows nothing, which is not the same as not knowing.
+            let picture = view.map(|v| v.latest().unwrap_or_default());
             let said = watch.see(
                 elapsed,
                 Now {
                     mic: (parts.mic && same).then_some(mic_level),
                     system: self.ears.level().filter(|_| !parts.system && !paused),
-                    camera: view.and_then(|v| v.latest()).as_deref(),
+                    camera: picture.as_deref(),
                 },
             );
             if paused {
@@ -1962,6 +1964,11 @@ mod tests {
         s.add(Extra::Camera("c".into())).unwrap();
         answer.send(Ok(())).unwrap();
         soon("the camera", || s.status().parts.camera);
+        assert_eq!(look(&s, 4.0, None), [Missing::NoVoice, Missing::Dark]);
+        view.show(8, 8, vec![200; 256]);
+        assert_eq!(look(&s, 1.0, None), [Missing::NoVoice]);
+        // Its cable came loose: whoever shows the pictures takes away the last one.
+        view.clear();
         assert_eq!(look(&s, 4.0, None), [Missing::NoVoice, Missing::Dark]);
         s.finish().unwrap();
     }

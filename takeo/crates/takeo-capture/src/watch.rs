@@ -12,7 +12,7 @@ pub enum Missing {
     NoVoice,
     /// The computer is playing something and its sound is not being recorded.
     Playing,
-    /// The camera sees nothing: its cover is closed, or there is no light.
+    /// The camera is on and shows nothing: its cover is closed, there is no light, or it stopped sending pictures.
     Dark,
 }
 
@@ -24,6 +24,7 @@ pub struct Now<'a> {
     pub mic: Option<f32>,
     /// Only while it is left out.
     pub system: Option<f32>,
+    /// An empty one while it is on and sends none.
     pub camera: Option<&'a CameraPicture>,
 }
 
@@ -206,7 +207,8 @@ impl Camera {
         let more = if self.dark >= Self::DARK { 1.5 } else { 1.0 };
         let enough = samples.len() as f32 * Self::ENOUGH * more;
         let lit = samples.filter(|piece| is_lit(piece)).count() as f32;
-        self.dark = if lit < enough { self.dark + step } else { 0 };
+        // An empty picture has no samples at all.
+        self.dark = if lit <= enough { self.dark + step } else { 0 };
         (self.dark >= Self::DARK).then_some(Missing::Dark)
     }
 }
@@ -450,7 +452,12 @@ mod tests {
         let covered = picture(|x, y| [sensor(x, y, 12.0, 12.0); 3]);
         // A cheap one, which raises everything to see something.
         let grains = picture(|x, y| [0.1, 0.4, 0.7].map(|c| sensor(x, y + c, 14.0, 60.0)));
-        for black in [&covered, &grains, &picture(|_, _| [0.0; 3])] {
+        for black in [
+            &covered,
+            &grains,
+            &picture(|_, _| [0.0; 3]),
+            &CameraPicture::default(),
+        ] {
             once(&Run::default().camera(20.0, black), 3.0, &[Dark]);
         }
         // Only the screen lights the face, in blue. Near, and more than a metre away.
