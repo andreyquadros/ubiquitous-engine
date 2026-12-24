@@ -1386,6 +1386,27 @@ fn the_sound_of_the_computer_is_tested_with_a_chime() {
         h.run_steps(2);
         assert!(sees(&h, words), "{end:?}");
     }
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "listening", |_| sh.system.lock().is_some());
+    h.run_steps(2);
+    // Turned off while it plays: it stops, and nobody is waiting for the answer.
+    let threads = Arc::strong_count(&sh);
+    h.state().fake.play_waits.store(true, Relaxed);
+    click(&mut h, "Tocar um som");
+    click(&mut h, "Gravar o som do computador");
+    until(&mut h, "stopped", |_| Arc::strong_count(&sh) == threads);
+    assert_eq!(sh.state().chime, None);
+    // Before the computer is being heard, a chime would seem not to arrive.
+    until(&mut h, "closed", |_| sh.system.lock().is_none());
+    h.state().fake.slow.store(true, Relaxed);
+    click(&mut h, "Gravar o som do computador");
+    let ready = |h: &Harness<Desk>| !h.get_by_label("Tocar um som").accesskit_node().is_disabled();
+    assert!(!ready(&h));
+    h.state().fake.slow.store(false, Relaxed);
+    until(&mut h, "heard", |_| sh.system.lock().is_some());
+    h.run_steps(2);
+    assert!(ready(&h));
     // The system gives no sound at all.
     let deaf = Fake::default();
     deaf.deaf.store(true, Relaxed);

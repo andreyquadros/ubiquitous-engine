@@ -790,9 +790,10 @@ fn system(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
         }
         return;
     }
-    let level = sh.system.lock().as_ref().map_or(0.0, |s| s.level());
-    let ready = on && chime != Some(Chime::Playing);
-    if hears(ui, t(K::SystemLevel), on.then_some(level), t(K::Chime), ready) {
+    // It takes a moment to open. Until then a sound would seem not to arrive.
+    let level = sh.system.lock().as_ref().filter(|_| on).map(|s| s.level());
+    let ready = level.is_some() && chime != Some(Chime::Playing);
+    if hears(ui, t(K::SystemLevel), level, t(K::Chime), ready) {
         sh.play_chime();
     }
     match chime {
