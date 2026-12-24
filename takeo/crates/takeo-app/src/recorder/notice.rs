@@ -84,10 +84,10 @@ impl Notice {
         let r = s.reminder()?;
         n.about = Some(r);
         let turn = |p: Part| (Act::Turn(p), p.turn_on());
+        // Of a microphone that is not there, nothing can be turned on nor looked at.
+        let none = s.listed && s.mics.is_empty();
         match r {
             Reminder::Without { voice, image } => {
-                // Nothing would turn on a microphone that is not there.
-                let none = s.listed && s.mics.is_empty();
                 n.text = t(match (voice, image) {
                     (true, true) => K::Neither,
                     (true, _) if none => K::NoMic,
@@ -103,7 +103,9 @@ impl Notice {
                 let (this, others): (Vec<_>, Vec<_>) =
                     s.mics.iter().partition(|d| Some(&d.id) == s.devices.mic.as_ref());
                 n.text = lost(m).into();
-                if others.is_empty() {
+                if none {
+                    n.text = t(K::NoMic).into();
+                } else if others.is_empty() {
                     n.more = t(if m == Missing::Muted { K::Unmute } else { K::Closer }).into();
                 } else {
                     if let Some(d) = this.first() {

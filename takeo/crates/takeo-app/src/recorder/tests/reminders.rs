@@ -738,6 +738,13 @@ fn with_a_single_microphone_the_notice_says_what_to_look_at() {
         tells(&mut h, Some(words));
         assert!(sees(&h, more) && !sees(&h, "Trocar de microfone"), "{what:?}");
     }
+    // On one that was unplugged there is nothing to look for.
+    h.state().fake.mics.lock().clear();
+    tells(
+        &mut h,
+        Some("Gravando sem a sua voz: nenhum microfone está conectado."),
+    );
+    assert!(!sees(&h, "Fale mais perto dele"));
     // One that is plugged in now is a way out.
     let mics = &h.state().fake.mics;
     mics.lock().push(device("usb", "Headset", false));
