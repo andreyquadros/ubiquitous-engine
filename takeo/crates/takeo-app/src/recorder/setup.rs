@@ -74,7 +74,7 @@ crate::messages! {
     SystemFailed: "Não consegui ouvir o som do computador.", "I could not hear the computer sound.";
     Chime: "Tocar um som", "Play a sound";
     ChimePlaying: "Tocando… a barra tem que se mexer.", "Playing… the bar has to move.";
-    ChimeHeard: "Ouvi. O som do computador vai para o vídeo.", "I heard it. The computer sound goes into the video.";
+    ChimeHeard: "Ouvi. O som do computador vai para o vídeo.", "I heard it. This sound goes into the video.";
     ChimeSilence: "Não ouvi. Confira o volume e a saída de som.", "I heard nothing. Check the volume and output.";
     Countdown: "Contagem", "Countdown";
     None: "Sem", "None";
@@ -813,7 +813,8 @@ fn hears(ui: &mut Ui, name: &str, level: Option<f32>, act: &str, ready: bool) ->
         ui.set_height(34.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_enabled_ui(ready, |ui| {
-                clicked = sized_button(ui, Kind::Secondary, "", act, vec2(112.0, 34.0)).clicked();
+                // As wide as the longest of them, so that the two tests line up.
+                clicked = sized_button(ui, Kind::Secondary, "", act, vec2(118.0, 34.0)).clicked();
             });
             ui.add_space(4.0);
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
