@@ -30,6 +30,8 @@ pub const GREY: Yuv = Yuv(110, 128, 128);
 pub const BLUE: Yuv = Yuv(32, 240, 118);
 pub const GREEN: Yuv = Yuv(173, 42, 26);
 pub const WHITE: Yuv = Yuv(235, 128, 128);
+pub const MAGENTA: Yuv = Yuv(78, 214, 230);
+pub const YELLOW: Yuv = Yuv(219, 16, 138);
 
 pub fn blank(w: u32, h: u32, c: &Yuv) -> Nv12Frame {
     let n = w as usize * h as usize;
@@ -259,6 +261,11 @@ pub fn inked(f: &Nv12Frame) -> f32 {
 pub fn green(f: &Nv12Frame) -> f32 {
     let n = f.uv.chunks_exact(2).filter(|p| p[0] < 75 && p[1] < 60).count();
     n as f32 / (f.uv.len() / 2) as f32
+}
+/// Share of the picture with this colour, dark or light. Each system's encoder moves it a little.
+pub fn share(f: &Nv12Frame, c: &Yuv) -> f32 {
+    let near = |p: &&[u8]| p[0].abs_diff(c.1) < 32 && p[1].abs_diff(c.2) < 32;
+    f.uv.chunks_exact(2).filter(near).count() as f32 / (f.uv.len() / 2) as f32
 }
 /// When the beeps start: energy at 3 kHz in windows of 2 ms.
 pub fn beeps(path: &std::path::Path) -> Vec<Us> {

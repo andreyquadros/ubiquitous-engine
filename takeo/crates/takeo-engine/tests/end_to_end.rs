@@ -12,8 +12,11 @@ use std::time::{Duration, Instant};
 use takeo_core::model::*;
 use takeo_core::time::{frame_count, frame_to_us, Us, MS, SEC};
 use takeo_core::timeline::TimelineMap;
-use takeo_engine::{auto_edit, thumbnail, AutoRequest, Error, ExportJob, Player, ProjectDir, Stage};
-use takeo_media::{probe, Nv12Frame};
+use takeo_engine::{
+    auto_edit, finish_recording, thumbnail, AutoRequest, Error, ExportJob, NewProject, Player, ProjectDir,
+    Stage,
+};
+use takeo_media::{audio, create_encoder, probe, EncoderConfig, Nv12Frame, VideoCodec};
 
 fn keep(path: &Path) {
     if let Some(to) = std::env::var_os("TAKEO_TEST_KEEP") {
@@ -487,6 +490,149 @@ fn what_the_computer_played_in_a_pause_is_heard_in_the_video() {
         .collect();
     takeo_media::audio::write_wav(&dir.resolve("take-1-system.wav"), &tone).unwrap();
     assert_eq!(lost(), 0);
+}
+
+/// Somebody who forgot the microphone and the camera, and turned them on with the recording already going.
+#[test]
+fn a_camera_and_a_voice_turned_on_late_come_in_where_they_began() {
+    const MIC: Us = 6 * SEC;
+    const CAMERA: Us = 8 * SEC;
+    /// Magenta until here, yellow afterwards.
+    const CHANGES: Us = 12 * SEC;
+    let go = AtomicBool::new(false);
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, p) = recording(tmp.path(), 1280, 720, LENGTH);
+    let late = |offset: Us, path: &str| {
+        Some(MediaRef {
+            offset,
+            ..MediaRef::new(path)
+        })
+    };
+    let mut take = p.takes[0].clone();
+    take.camera = late(CAMERA, "take-1-camera.mp4");
+    take.mic = late(MIC, "take-1-late.wav");
+    let words = &mut take.transcript.as_mut().unwrap().words;
+    words.retain(|w| w.start >= MIC);
+    let speaks = words[0].start;
+
+    let mut enc = create_encoder(&EncoderConfig {
+        path: dir.resolve("take-1-camera.mp4"),
+        width: 640,
+        height: 480,
+        fps: FPS,
+        codec: VideoCodec::H264,
+        bitrate: 2_000_000,
+        audio: false,
+    })
+    .unwrap();
+    for n in 0..frame_count(LENGTH - CAMERA, FPS) {
+        let pts = frame_to_us(n, FPS);
+        let colour = if pts < CHANGES - CAMERA { &MAGENTA } else { &YELLOW };
+        let mut f = blank(640, 480, colour);
+        f.pts = pts;
+        enc.push_video(&f).unwrap();
+    }
+    enc.finish().unwrap();
+    let mut whole = audio::open(&dir.resolve("take-1-mic.wav"), None, &go).unwrap();
+    let from = audio::us_to_frames(MIC);
+    let mut voice = vec![0f32; (whole.frames() as i64 - from) as usize * 2];
+    whole.read(from, &mut voice).unwrap();
+    audio::write_wav(&dir.resolve("take-1-late.wav"), &voice).unwrap();
+
+    let p = finish_recording(&dir, None, take, &NewProject::default()).unwrap();
+    let done = auto_edit(&dir, &p, &AutoRequest::default(), &mut |_, _| {}, &go).unwrap();
+    assert_eq!(done.warnings, [""; 0]);
+    let p = done.project;
+    let cuts = &p.clips[0].cuts;
+    assert!(
+        !cuts.is_empty() && cuts.iter().all(|c| c.range.start >= MIC),
+        "{cuts:?}"
+    );
+    let spans = &p.camera_spans;
+    assert!(spans.iter().all(|s| s.span.start >= CAMERA), "{spans:?}");
+
+    let s = ExportSettings {
+        resolution: 360,
+        ..small()
+    };
+    let out = export(&dir, &p, &s, "tarde.mp4");
+    keep(&out);
+    let map = TimelineMap::new(&p);
+    let place = |t: Us| map.source_to_timeline("t1", t)[0];
+    let all = pictures(&out);
+    let camera = |t: Us| {
+        let f = frame_at(&all, place(t), 30);
+        (share(f, &MAGENTA) > 0.01, share(f, &YELLOW) > 0.01)
+    };
+    let before = all.iter().take_while(|f| f.pts < place(CAMERA));
+    assert!(before.clone().count() > 60);
+    for f in before {
+        assert_eq!((share(f, &MAGENTA), share(f, &YELLOW)), (0.0, 0.0), "{}", f.pts);
+    }
+    assert_eq!(camera(4 * SEC), (false, false));
+    assert_eq!(camera(CAMERA + SEC), (true, false));
+    assert_eq!(camera(CHANGES - 100 * MS), (true, false));
+    assert_eq!(camera(CHANGES + 100 * MS), (false, true));
+
+    // The voice where it was heard, by its level, and what the computer played where it was from the start.
+    let mut sound = audio::open(&out, None, &go).unwrap();
+    let heard = audio::levels_track(&mut *sound, false, &go).unwrap();
+    let step = |t: Us| (t / heard.hop) as usize;
+    let nobody = &heard.db[..step(place(FLASHES[0]) - 50 * MS)];
+    assert!(nobody.iter().all(|d| *d < -80.0), "{nobody:?}");
+    let begins = heard.db[step(place(MIC))..].iter().position(|d| *d > -35.0);
+    let begins = place(MIC) + begins.unwrap() as Us * heard.hop;
+    println!("the voice begins at {begins}, expected at {}", place(speaks));
+    assert!((begins - place(speaks)).abs() <= 40 * MS);
+    let beeps = beeps(&out);
+    assert_eq!(beeps.len(), 3, "{beeps:?}");
+    for (b, f) in beeps.iter().zip(FLASHES) {
+        assert!((b - place(f)).abs() <= 5 * MS, "{b} {f}");
+    }
+}
+
+#[test]
+fn a_microphone_that_heard_nobody_is_told_and_tracks_after_the_end_do_no_harm() {
+    let go = AtomicBool::new(false);
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, mut p) = recording(tmp.path(), 320, 180, 5 * SEC);
+    let spoken = p.takes[0].transcript.take();
+    let mut noise = 1u32;
+    let room: Vec<f32> = (0..5 * audio::RATE)
+        .flat_map(|_| {
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            [(noise >> 16) as f32 / 65_536.0 * 0.004; 2]
+        })
+        .collect();
+    audio::write_wav(&dir.resolve("muted.wav"), &vec![0.0; room.len()]).unwrap();
+    audio::write_wav(&dir.resolve("noise.wav"), &room).unwrap();
+    let told = |p: &Project| {
+        let done = auto_edit(&dir, p, &AutoRequest::default(), &mut |_, _| {}, &go).unwrap();
+        done.warnings
+    };
+    p.takes[0].mic = Some(MediaRef::new("muted.wav"));
+    assert_eq!(
+        told(&p),
+        ["O microfone não captou nenhum som: ele podia estar mudo."]
+    );
+    p.takes[0].mic = Some(MediaRef::new("noise.wav"));
+    assert_eq!(
+        told(&p),
+        ["O microfone só captou ruído, nenhuma voz: talvez não fosse o microfone certo."]
+    );
+
+    let after = |path: &str| {
+        Some(MediaRef {
+            offset: 60 * SEC,
+            ..MediaRef::new(path)
+        })
+    };
+    let t = &mut p.takes[0];
+    (t.mic, t.system, t.transcript) = (after("muted.wav"), after("take-1-system.wav"), spoken);
+    t.camera = after("take-1-screen.mp4");
+    assert_eq!(told(&p), [""; 0]);
+    let out = export(&dir, &p, &small(), "depois.mp4");
+    assert_eq!(pictures(&out).len() as u64, frame_count(5 * SEC, 30));
 }
 
 #[test]
