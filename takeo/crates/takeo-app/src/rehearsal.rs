@@ -28,7 +28,7 @@ struct Step {
     then: fn(&Recorder),
 }
 const SOON: Duration = Duration::from_millis(1200);
-const STEPS: [Step; 8] = [
+const STEPS: [Step; 9] = [
     Step {
         name: "1-card",
         ready: |a, ctx| a.recorder.as_ref().is_some_and(|r| r.on_screen(ctx)),
@@ -45,10 +45,16 @@ const STEPS: [Step; 8] = [
         name: "3-recording",
         ready: |a, _| phase(a) == Some(Phase::Recording),
         still: Duration::from_secs(3),
+        then: |_| {},
+    },
+    Step {
+        name: "4-notice",
+        ready: |a, ctx| a.recorder.as_ref().is_some_and(|r| r.asking_at(ctx).is_some()),
+        still: SOON,
         then: |r| r.action(Action::Pause),
     },
     Step {
-        name: "4-paused",
+        name: "5-paused",
         ready: |a, _| {
             a.recorder
                 .as_ref()
@@ -61,7 +67,7 @@ const STEPS: [Step; 8] = [
         },
     },
     Step {
-        name: "5-start-over",
+        name: "6-start-over",
         ready: |a, _| {
             a.recorder
                 .as_ref()
@@ -74,7 +80,7 @@ const STEPS: [Step; 8] = [
         },
     },
     Step {
-        name: "6-pen",
+        name: "7-pen",
         ready: |a, _| a.recorder.as_ref().is_some_and(|r| r.shared.state().pen.drawing),
         still: SOON,
         then: |r| {
@@ -83,7 +89,7 @@ const STEPS: [Step; 8] = [
         },
     },
     Step {
-        name: "7-whiteboard",
+        name: "8-whiteboard",
         ready: |a, _| {
             a.recorder
                 .as_ref()
@@ -96,7 +102,7 @@ const STEPS: [Step; 8] = [
         },
     },
     Step {
-        name: "8-editor",
+        name: "9-editor",
         ready: |a, _| a.recorder.is_none() && a.editor.is_some(),
         still: SOON,
         then: |_| {},
@@ -184,7 +190,7 @@ impl Run {
             .take()
             .map(|p| p.join().expect("a photograph"))
             .transpose()?;
-        if let ("2-countdown" | "6-pen", Some(p)) = (step.name, &photo) {
+        if let ("2-countdown" | "7-pen", Some(p)) = (step.name, &photo) {
             // On Linux it takes a compositor, which a bare display has not.
             let (before, now) = (light(&self.before), light(p));
             println!("rehearsal: {}, light {now:.0} of {before:.0}", step.name);
@@ -204,8 +210,9 @@ impl Run {
             let alive = step.name != "3-recording" || now[0].1 >= 3;
             ensure!(alive, "the clock stands still");
         }
-        if step.name == "3-recording" {
-            self.look(photo.as_ref())?;
+        if matches!(step.name, "3-recording" | "4-notice") {
+            let notice = (step.name == "4-notice").then_some(ctx);
+            self.look(photo.as_ref(), notice)?;
         }
         if let Some(r) = &self.app.recorder {
             (step.then)(r);
@@ -214,14 +221,18 @@ impl Run {
         (self.asked, self.there) = (Instant::now(), None);
         Ok(false)
     }
-    /// Where our windows are, and that they are really on the screen.
-    fn look(&mut self, photo: Option<&Picture>) -> anyhow::Result<()> {
+    /// Where our windows are, and that they are really on the screen. The notice too, when it is time for it.
+    fn look(&mut self, photo: Option<&Picture>, notice: Option<&egui::Context>) -> anyhow::Result<()> {
         let r = self.app.recorder.as_ref().context("no recorder")?;
+        let notice = notice.map(|ctx| r.asking_at(ctx).context("no notice"));
         let s = r.shared.state();
         println!("rehearsal: {:?}, {:?}", s.parts, s.status);
         let d = s.on_display;
         let part = |r: Rect| Rect::new((r.x - d.x) / d.w, (r.y - d.y) / d.h, r.w / d.w, r.h / d.h);
         self.ours = vec![("the controls", part(s.bar.at)), ("the image", part(s.face.at))];
+        if let Some(at) = notice {
+            self.ours.push(("the notice", part(at?)));
+        }
         for (name, at) in &self.ours {
             ensure!(
                 at.x >= 0.0 && at.y >= 0.0 && at.x + at.w <= 1.001 && at.y + at.h <= 1.001,
@@ -359,6 +370,8 @@ pub fn run(options: eframe::NativeOptions, folder: Option<PathBuf>) -> i32 {
     let record = RecordPrefs {
         camera_on: true,
         mic_on: film.permission(Permission::Microphone) == PermissionState::Granted,
+        // What is said comes later, when the camera is covered.
+        no_mic_is_fine: true,
         countdown: 3,
         ..Default::default()
     };

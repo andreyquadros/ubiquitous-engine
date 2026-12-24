@@ -1015,6 +1015,10 @@ impl Recorder {
     pub fn on_screen(&self, ctx: &egui::Context) -> bool {
         exists(ctx, card_id())
     }
+    /// Where the notice with buttons is on the desktop, while there is one.
+    pub fn asking_at(&self, ctx: &egui::Context) -> Option<Rect> {
+        notice::asking_at(ctx, &self.shared.state())
+    }
     /// How many times each window was drawn. The first ones are the controls.
     pub fn drawn(&self, ctx: &egui::Context) -> [(&'static str, u64); 5] {
         let all = [

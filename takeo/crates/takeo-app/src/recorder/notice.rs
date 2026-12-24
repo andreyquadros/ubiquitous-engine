@@ -207,6 +207,11 @@ fn placed(ctx: &egui::Context, s: &State) -> Option<(Notice, geom::Rect, f32)> {
     let at = position(s, n.size(ctx), k, None);
     Some((n, at, k))
 }
+/// Where one with buttons is, on the desktop.
+pub fn asking_at(ctx: &egui::Context, s: &State) -> Option<geom::Rect> {
+    let (n, at, _) = placed(ctx, s).filter(|_| wanted(s))?;
+    (!n.acts.is_empty()).then_some(at)
+}
 pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> Option<egui::ViewportId> {
     let builder = {
         let s = sh.state();

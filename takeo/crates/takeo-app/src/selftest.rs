@@ -11,10 +11,11 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_capture::{
-    CameraView, CaptureError, DeviceInfo, Extra, InkEvent, Permission, PermissionState, RecordConfig,
-    RecordStatus, Recording,
+    CameraView, CaptureError, DeviceInfo, Extra, InkEvent, Missing, Permission, PermissionState,
+    RecordConfig, RecordStatus, Recording,
 };
 use takeo_core::model::{Project, Take};
+use takeo_core::time::SEC;
 use takeo_engine::ProjectDir;
 
 /// The real one, without writing settings and without asking the system for passwords.
@@ -120,7 +121,12 @@ impl Recording for Filmed {
     }
     fn status(&self) -> RecordStatus {
         let mut s = self.real.status();
-        s.parts.camera |= self.film.is_some();
+        if self.film.is_some() {
+            s.parts.camera = true;
+            // After a while somebody covers it, for there to be something to say.
+            s.missing
+                .extend((s.elapsed > 5 * SEC && !s.paused).then_some(Missing::Dark));
+        }
         s
     }
     fn stop(self: Box<Self>) -> Result<Take, CaptureError> {
