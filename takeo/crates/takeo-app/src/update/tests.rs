@@ -194,6 +194,10 @@ fn without_automatic_updates_the_person_decides_everything() {
     assert!(h.query_by_label_contains("49 MB").is_some());
     h.get_by_label("Baixar").click();
     until(&mut h, "ready", is_ready);
+    // Closing and opening again is not enough here, so nothing may sound as if it were.
+    h.run_steps(2);
+    let help = "Ela entra quando você clicar em Reiniciar para atualizar.";
+    assert!(h.query_by_label_contains(help).is_some());
     h.state_mut().on_exit();
     assert!(fake.versions.installed.lock().is_empty());
     h.run_steps(2);

@@ -31,7 +31,7 @@ crate::messages! {
     GettingHelp: "Você pode continuar trabalhando.", "You can go on working.";
     Ready: "A versão {v} está pronta", "Version {v} is ready";
     ReadyHelp: "Reinicie agora, ou ela entra sozinha quando você fechar o Takeo.", "Restart now, or it takes over by itself when you close Takeo.";
-    ReadyByHand: "Reinicie o Takeo quando quiser usar a versão nova.", "Restart Takeo when you want to use the new version.";
+    ReadyByHand: "Ela entra quando você clicar em Reiniciar para atualizar.", "It takes over when you click Restart to update.";
     Restart: "Reiniciar para atualizar", "Restart to update";
     Later: "Depois", "Later";
     Stuck: "Há uma versão nova do Takeo", "There is a new version of Takeo";
