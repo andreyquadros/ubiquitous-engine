@@ -5,7 +5,7 @@
 
 use super::{AutoEditOptions, LevelTrack, TakeAnalysis};
 use crate::geom::Vec2;
-use crate::model::{Clip, CutReason, Take, Word};
+use crate::model::{Clip, CutReason, MediaRef, Take, Word};
 use crate::telemetry::{Click, CursorSample, Telemetry};
 use crate::time::{merge_ranges, TimeRange, Us, MS, SEC};
 use std::cmp::Ordering;
@@ -36,7 +36,7 @@ const IDLE_MARGIN: Us = 500 * MS;
 pub(super) struct TakePlan {
     /// Sorted and disjoint.
     pub cuts: Vec<(TimeRange, CutReason)>,
-    /// Silent but busy: worth seeing, not worth waiting for.
+    /// Silent but busy: worth seeing, not worth waiting for. Also the waits of before the microphone.
     pub busy: Vec<TimeRange>,
     /// Pauses as a whole (clicks and the computer's sound excluded), fast-forwarded when they are not cut.
     pub quiet: Vec<TimeRange>,
@@ -47,6 +47,8 @@ pub(super) struct TakePlan {
     pub activity: Activity,
     pub telemetry: Telemetry,
     pub warning: Option<&'static str>,
+    /// Until when there was no microphone: what was said, and whether anything was, is not known.
+    pub unheard: Us,
 }
 
 pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePlan {
@@ -67,6 +69,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         activity,
         telemetry,
         warning: None,
+        unheard: take.mic.as_ref().map_or(0, MediaRef::late).min(duration),
     };
     let words = spoken_words(take, duration);
     let lang = take.transcript.as_ref().map_or("", |t| t.lang.as_str());
@@ -81,7 +84,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         None => vec![],
         Some(l) => match voiced(l, offset, whole) {
             Some(v) if words.is_empty() && l.voice.len() != l.db.len() => {
-                only_voice(v, &plan.telemetry, duration)
+                only_voice(v, &plan.telemetry, duration - plan.unheard)
             }
             Some(v) => v,
             None => {
@@ -103,6 +106,9 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         plan.quiet = idle_stretches(&plan.activity, &playing, whole);
         return plan;
     }
+    // Nobody to be heard yet is not a pause: until then it is a recording without microphone.
+    let unheard = TimeRange::new(0, plan.unheard);
+    plan.busy = idle_stretches(&plan.activity, &playing, unheard);
 
     // ---- words to drop, unless a click happens on them
     let mut drop = words_to_drop(&words, &lang, o);
@@ -175,7 +181,10 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
     let mut raw: Vec<(TimeRange, CutReason)> = vec![];
     for i in 0..=keep.len() {
         let gap = TimeRange::new(
-            i.checked_sub(1).and_then(|i| keep.get(i)).map_or(0, |r| r.end),
+            i.checked_sub(1)
+                .and_then(|i| keep.get(i))
+                .map_or(0, |r| r.end)
+                .max(plan.unheard),
             keep.get(i).map_or(duration, |r| r.start),
         );
         if gap.is_empty() {
@@ -187,7 +196,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
             .take_while(|d| d.0.start < gap.end)
             .copied()
             .collect();
-        let (head, tail) = (i == 0, i == keep.len());
+        let (head, tail) = (i == 0 && plan.unheard == 0, i == keep.len());
         let long = gap.len()
             >= if head || tail {
                 HEAD_KEEP + TAIL_KEEP

@@ -417,6 +417,262 @@ fn strange_audio_gives_finite_levels() {
         auto_edit(&mut p, &with(None, Some(l)), &AutoEditOptions::default());
     }
 }
+
+/// A camera, a microphone or the sound of the computer that began in the middle of the recording.
+mod turned_on_late {
+    use super::*;
+
+    fn from(t: f64, path: &str) -> Option<MediaRef> {
+        Some(MediaRef {
+            offset: secs(t),
+            ..MediaRef::new(path)
+        })
+    }
+    fn spans(v: &[TimeRange]) -> Vec<(f64, f64)> {
+        v.iter()
+            .map(|r| (r.start as f64 / 1e6, r.end as f64 / 1e6))
+            .collect()
+    }
+    fn hurried(p: &Project) -> Vec<(f64, f64)> {
+        spans(&p.clips[0].speeds.iter().map(|s| s.range).collect::<Vec<_>>())
+    }
+
+    /// A minute of somebody who works for 40 seconds and only then turns the microphone on.
+    fn demo(mic: bool, said: &[(&str, f64)], f: impl Fn(&mut Project, &mut TakeAnalysis)) -> Project {
+        let mut p = project(if mic { "pt" } else { "" }, talk(said), 60.0);
+        let clicks = [2.0, 12.0, 30.0, 39.5].map(|t| click(t, 0.5, 0.5));
+        let mut a = with(Some(hand(clicks.to_vec())), None);
+        let analysis = a.get_mut("t").unwrap();
+        if mic {
+            p.takes[0].mic = from(40.0, "mic.wav");
+            let voice = said.iter().map(|(s, at)| {
+                let end = say(s, *at).last().unwrap().end as f64 / 1e6;
+                (at - 40.0, end - 40.0)
+            });
+            let pcm = super::voice(16000, 20.0, &voice.collect::<Vec<_>>(), 0.001);
+            analysis.levels = Some(levels_from_pcm(&pcm, 16000));
+        }
+        f(&mut p, analysis);
+        auto_edit(&mut p, &a, &only_cuts());
+        p
+    }
+
+    #[test]
+    fn before_the_microphone_nobody_speaks_and_nobody_is_silent() {
+        let said = [
+            ("Agora sim, já dá para ouvir.", 43.0),
+            ("Esta aqui é a tela de vendas.", 46.5),
+            ("Vamos continuar daqui então.", 55.0),
+        ];
+        let p = demo(true, &said, |_, _| {});
+        // What was said is cut as always, from the moment there is something to listen to.
+        let gone = cuts(&p);
+        assert_eq!(gone.len(), 4, "{gone:?}");
+        assert!(
+            gone[0].0 > 40.4 && gone[0].1 > 42.7 && gone[0].1 < 43.0,
+            "{gone:?}"
+        );
+        // Until then what goes faster is what does in a recording without microphone.
+        let without = demo(false, &[], |_, _| {});
+        assert_eq!(hurried(&p), hurried(&without)[..3]);
+        // The same without knowing the words, and when nobody says a word.
+        let deaf = demo(true, &said, |p, _| p.takes[0].transcript = None);
+        assert_eq!(hurried(&deaf), hurried(&p));
+        assert_eq!(cuts(&deaf).len(), 4);
+        for (a, b) in cuts(&deaf).iter().zip(&gone) {
+            assert!(
+                a.0 > 40.0 && (a.0 - b.0).abs() < 0.3 && (a.1 - b.1).abs() < 0.3,
+                "{a:?} {b:?}"
+            );
+        }
+        let nobody = demo(true, &[], |_, _| {});
+        assert_eq!((cuts(&nobody), hurried(&nobody)), (vec![], hurried(&without)));
+
+        // What the computer was playing meanwhile is not hurried.
+        let film = |p: &mut Project, a: &mut TakeAnalysis| {
+            p.takes[0].system = Some(MediaRef::new("system.wav"));
+            a.system = Some(playing(60.0, &[(14.0, 24.0)]));
+        };
+        let p = demo(true, &said, film);
+        assert_eq!(hurried(&p), hurried(&demo(false, &[], film))[..3]);
+        assert!(hurried(&p).iter().all(|r| r.1 < 14.0 || r.0 > 24.0));
+    }
+
+    #[test]
+    fn whoever_is_already_talking_is_not_interrupted() {
+        // The first word is half a second later, or was cut in two by the start.
+        for first in [40.0, 40.5] {
+            let p = demo(true, &[("Este é o painel de vendas.", first)], |p, _| {
+                p.takes[0].duration = secs(42.5);
+                p.clips[0].range.end = secs(42.5);
+            });
+            assert_eq!(cuts(&p), [], "{first}");
+        }
+    }
+
+    #[test]
+    fn a_share_of_what_was_heard_is_what_counts() {
+        // Of the 20 seconds with a microphone 90% would go: likelier an error than a pause.
+        let p = demo(true, &[("Pronto.", 50.0)], |_, _| {});
+        assert_eq!(cuts(&p), []);
+    }
+
+    #[test]
+    fn before_its_sound_the_computer_is_one_that_is_not_recorded() {
+        let edited = |system: bool| {
+            let words = talk(&[
+                ("Vamos ver um vídeo.", 1.0),
+                ("Ele mostra tudo de perto.", 4.0),
+                ("É bem curto mesmo.", 7.0),
+                ("Prestem muita atenção nele.", 10.0),
+                ("Muito bom não é.", 30.0),
+            ]);
+            let mut p = project("pt", words, 34.0);
+            let mut a = with(Some(hand(vec![click(3.0, 0.5, 0.5)])), None);
+            if system {
+                p.takes[0].system = from(18.0, "system.wav");
+                a.get_mut("t").unwrap().system = Some(playing(16.0, &[(0.0, 6.0)]));
+            }
+            auto_edit(&mut p, &a, &only_cuts());
+            cuts(&p)
+        };
+        // What it plays from 18 to 24 seconds stays; nothing else is different.
+        let mut expected = edited(false);
+        let long = expected
+            .iter_mut()
+            .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)));
+        let long = long.unwrap();
+        assert!(long.0 < 14.0 && long.1 > 29.0, "{long:?}");
+        let end = std::mem::replace(&mut long.1, 17.8);
+        let at = expected.partition_point(|c| c.0 < 18.0);
+        expected.insert(at, (24.2, end, CutReason::Silence));
+        assert_eq!(edited(true), expected);
+    }
+
+    /// Somebody who talks for 40 seconds and does something at these moments, with a camera from a moment on.
+    fn lecture(camera: Option<f64>, clicks: Vec<Click>) -> Project {
+        let words = (0..16).flat_map(|i| say("e assim seguimos falando.", i as f64 * 2.5));
+        let mut p = project("pt", words.collect(), 40.0);
+        p.takes[0].screen = MediaRef::new("screen.mp4");
+        p.takes[0].camera = camera.and_then(|t| from(t, "camera.mp4"));
+        // The same sentence every time would be a restart.
+        let o = AutoEditOptions {
+            remove_retakes: false,
+            talk_full: false,
+            ..Default::default()
+        };
+        let a = with(Some(hand(clicks)), None);
+        auto_edit(&mut p, &a, &o);
+        let once = p.clone();
+        auto_edit(&mut p, &a, &o);
+        assert_eq!(p, once, "ids included");
+        p
+    }
+    fn moments(p: &Project, full: bool) -> Vec<(f64, f64)> {
+        let of = |s: &&CameraSpan| (s.layout == CameraLayout::Full) == full;
+        let v = p.camera_spans.iter().filter(of).map(|s| s.span.range());
+        spans(&v.collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn the_camera_has_no_moment_before_its_first_picture() {
+        let clicks = || vec![click(18.0, 0.4, 0.4), click(20.0, 0.4, 0.4)];
+        let of = |at: f64| moments(&lecture(Some(at), clicks()), true);
+        let usual = of(0.0);
+        let [hello, bye] = usual[..] else {
+            panic!("{usual:?}")
+        };
+        assert!(hello.0 == 0.0 && hello.1 > 10.0 && bye.0 > 20.0 && bye.1 == 40.0);
+        // A fraction of a second is what every camera takes.
+        assert_eq!(of(0.3), usual);
+        assert_eq!(of(4.0), [(4.0, hello.1), bye]);
+        assert_eq!(of(hello.1 - 1.0), [bye]);
+        assert_eq!(of(30.0), [(30.0, 40.0)]);
+        assert_eq!(of(39.0), []);
+        assert_eq!(of(100.0), []);
+
+        // A picture that is not there takes no room from the zooms, before nor after the clicks.
+        let zooms = |p: &Project| {
+            let v = p.zooms.iter().map(|z| z.span.range()).collect::<Vec<_>>();
+            spans(&v)
+        };
+        let early = || vec![click(12.0, 0.4, 0.4), click(26.0, 0.7, 0.4)];
+        let never = lecture(None, early());
+        assert_eq!(zooms(&never).len(), 2);
+        assert_eq!(zooms(&lecture(Some(100.0), early())), zooms(&never));
+        // One that begins with the greeting half said does not hold them back either.
+        assert_eq!(
+            zooms(&lecture(Some(4.0), early())),
+            zooms(&lecture(Some(0.0), early()))
+        );
+    }
+
+    #[test]
+    fn a_camera_that_is_not_there_does_not_step_aside() {
+        let clicks = [10.0, 38.0].map(|t| click(t, 0.93, 0.9));
+        let of = |at: f64| moments(&lecture(Some(at), clicks.to_vec()), false);
+        let [first, last] = of(0.0)[..] else {
+            panic!("{:?}", of(0.0))
+        };
+        assert!(first.0 < 10.0 && first.1 > 10.0 && last.0 < 37.0 && last.1 > 38.0);
+        assert_eq!(of(18.0), [last]);
+        // It comes in already out of the way.
+        assert_eq!(of(37.0), [(37.0, last.1)]);
+        assert_eq!(of(100.0), []);
+    }
+
+    #[test]
+    fn whatever_the_moments_nothing_is_made_up_before_them() {
+        let mut rng = Rng(41);
+        let (mut cut, mut filmed) = (0, 0);
+        for round in 0..400 {
+            let at = |r: &mut Rng| r.below(60) as f64 + r.below(100) as f64 / 100.0;
+            let mut words = vec![];
+            let mic = [0.0, 0.4, at(&mut rng), 90.0][rng.below(4) as usize];
+            let mut t = mic + rng.below(30) as f64 / 10.0;
+            while t < 55.0 {
+                words.extend(say(["bem", "agora vamos ver isto."][rng.below(2) as usize], t));
+                t += 2.0 + rng.below(90) as f64 / 10.0;
+            }
+            let mut p = project("pt", words, 60.0);
+            let camera = [0.0, 0.4, at(&mut rng), 90.0][rng.below(4) as usize];
+            p.takes[0].mic = from(mic, "mic.wav");
+            p.takes[0].camera = from(camera, "camera.mp4");
+            p.takes[0].system = from(at(&mut rng), "system.wav");
+            if rng.below(2) == 0 {
+                p.clips = vec![
+                    Clip::take("t", secs(30.0), secs(60.0)),
+                    Clip::take("t", 0, secs(30.0)),
+                ];
+            }
+            let mut times: Vec<f64> = (0..rng.below(6)).map(|_| at(&mut rng)).collect();
+            times.sort_by(f64::total_cmp);
+            let clicks = times
+                .iter()
+                .map(|t| click(*t, rng.below(100) as f32 / 100.0, 0.9));
+            let mut a = with(Some(hand(clicks.collect())), None);
+            a.get_mut("t").unwrap().system = Some(playing(20.0, &[(0.0, 5.0)]));
+            let told = auto_edit(&mut p, &a, &AutoEditOptions::default()).warnings;
+            let once = p.clone();
+            auto_edit(&mut p, &a, &AutoEditOptions::default());
+            assert_eq!(p, once, "round {round}");
+            assert_eq!(crate::ops::validate(&p), [""; 0], "round {round}");
+            // Of a clip in which nothing was heard yet, nothing would go.
+            assert!(mic < 60.0 || told.is_empty(), "round {round}: {told:?}");
+
+            let late = |m: &Option<MediaRef>| m.as_ref().unwrap().late();
+            for c in p.clips.iter().flat_map(|c| &c.cuts) {
+                assert!(c.range.start >= late(&p.takes[0].mic), "round {round}: {c:?}");
+                cut += 1;
+            }
+            for s in &p.camera_spans {
+                assert!(s.span.start >= late(&p.takes[0].camera), "round {round}: {s:?}");
+                filmed += 1;
+            }
+        }
+        assert!(cut > 300 && filmed > 25, "{cut} {filmed}");
+    }
+}
 #[test]
 fn it_refuses_to_throw_almost_everything_away() {
     let words = talk(&[("Vou deixar rodando aqui.", 0.2)]);

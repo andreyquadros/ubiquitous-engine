@@ -1196,6 +1196,26 @@ mod tests {
         assert!(rms(part(&o, 2.2, 3.8)) < rms(part(&o, 5.0, 7.0)) * 0.3);
     }
     #[test]
+    fn a_voice_that_began_late_lowers_the_music_only_where_it_speaks() {
+        // It speaks in the first two seconds of every six of its own, and was turned on after four.
+        let mut l = Lab::new(14, talk);
+        l.file("music.wav", 14.0, tone(2000.0, 0.5));
+        l.p.takes[0].mic.as_mut().unwrap().offset = 4 * SEC;
+        l.p.audio.mic_volume = 1e-6;
+        l.p.music = vec![MusicTrack {
+            path: "music.wav".into(),
+            span: Span::timeline(0, 14 * SEC),
+            fade_in: 0,
+            fade_out: 0,
+            ..Default::default()
+        }];
+        let o = l.mix();
+        let open = rms(part(&o, 0.5, 3.0));
+        assert!(rms(part(&o, 4.2, 5.8)) < open * 0.5);
+        assert!((rms(part(&o, 7.5, 9.0)) - open).abs() < open * 0.05);
+        assert!(rms(part(&o, 10.2, 11.8)) < open * 0.5);
+    }
+    #[test]
     fn blocks_of_any_size_and_order_give_the_same_samples() {
         let mut l = Lab::new(14, talk);
         l.p.audio.denoise = true;

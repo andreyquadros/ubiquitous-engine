@@ -160,11 +160,11 @@ pub fn auto_edit(
     let map = TimelineMap::new(project);
     keep_music(&mut project.music, before, map.duration);
     let runs = runs(project, &map);
-    let mut layouts = camera_layouts(project, &map, &runs, &plans, opts);
+    let mut layouts = once_filmed(project, &map, camera_layouts(project, &map, &runs, &plans, opts));
     let zooms = zoom::plan(project, &map, &runs, &plans, &layouts, opts);
     let full = full_spans(project, analyses, opts);
     let aside = steps_aside(project, &map, &runs, &plans, (&layouts, &zooms, &full), opts);
-    layouts.extend(aside);
+    layouts.extend(once_filmed(project, &map, aside));
     let music = music_bed(project, &map, opts);
     report.edited = runs.iter().map(|r| r.out.len()).sum();
     report.zooms = zooms.len();
@@ -301,7 +301,9 @@ fn edit_clip(clip: &mut Clip, plan: &TakePlan, o: &AutoEditOptions, report: &mut
         })
         .filter(|(r, why)| r.len() >= speech::least(*why) && covered(&gone, *r) < r.len())
         .collect();
-    let left = whole.len() - covered(&gone, whole);
+    // Nothing goes from before the microphone, so that is not a part of it.
+    let heard = TimeRange::new(whole.start.max(plan.unheard).min(whole.end), whole.end);
+    let left = heard.len() - covered(&gone, heard);
     let removed: Us = cuts.iter().map(|(r, _)| r.len() - covered(&gone, *r)).sum();
     let refused = removed * 100 > left * MAX_CUT_PERCENT;
     if refused {
@@ -808,4 +810,28 @@ fn music_bed(p: &Project, map: &TimelineMap, o: &AutoEditOptions) -> Vec<MusicTr
         origin: Origin::Auto,
         ..Default::default()
     }]
+}
+
+// ------------------------------------------------------------------------------------- a camera turned on late
+
+/// What was planned for the camera, whoever planned it, without what comes before its first picture.
+fn once_filmed(p: &Project, map: &TimelineMap, mut spans: Vec<CameraSpan>) -> Vec<CameraSpan> {
+    spans.retain_mut(|s| {
+        let Anchor::Take { take } = &s.span.anchor else {
+            return true;
+        };
+        let camera = p.take(take).and_then(|t| t.camera.as_ref());
+        let late = camera.map_or(0, MediaRef::late);
+        if s.span.start >= late {
+            return true;
+        }
+        s.span.start = late;
+        let least = if s.layout == CameraLayout::Full {
+            MIN_FULL
+        } else {
+            1
+        };
+        map.resolve(&s.span).iter().any(|r| r.len() >= least)
+    });
+    spans
 }
