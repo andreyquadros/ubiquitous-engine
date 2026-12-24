@@ -1,6 +1,7 @@
 //! Every provider against a local server that records what it receives and plays a script.
 
 use super::*;
+use crate::director::UNSEEN;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 use takeo_core::model::*;
 use takeo_core::ops::OpError;
 use takeo_core::telemetry::{Button, Click};
-use takeo_core::time::{subtract_ranges, TimeRange, MS, SEC};
+use takeo_core::time::{subtract_ranges, TimeRange, Us, MS, SEC};
 use takeo_core::timeline::TimelineMap;
 
 const KEY: &str = "sk-segredo-123456";
@@ -289,12 +290,19 @@ fn fake_by(p: &mut Project, op: &EditOp, by: Origin) -> Result<(), OpError> {
             p.chapters.retain(|z| z.id != chapter.id);
             p.chapters.push(chapter);
         }
+        EditOp::PutCameraSpan { span } => {
+            p.camera_spans.retain(|z| z.id != span.id);
+            p.camera_spans.push(span);
+        }
         EditOp::Remove { id } => {
-            let n = p.zooms.len() + p.overlays.len() + p.chapters.len();
+            let count =
+                |p: &Project| p.zooms.len() + p.overlays.len() + p.chapters.len() + p.camera_spans.len();
+            let n = count(p);
             p.zooms.retain(|z| z.id != id);
             p.overlays.retain(|z| z.id != id);
             p.chapters.retain(|z| z.id != id);
-            if n == p.zooms.len() + p.overlays.len() + p.chapters.len() {
+            p.camera_spans.retain(|z| z.id != id);
+            if n == count(p) {
                 return Err(missing());
             }
         }
@@ -367,6 +375,15 @@ fn project() -> Project {
         ..Default::default()
     };
     Project::from_take("projeto da fulana", take)
+}
+/// The camera fills the picture between these seconds.
+fn full_camera(id: &str, start: i64, end: i64, origin: Origin) -> CameraSpan {
+    CameraSpan {
+        id: id.into(),
+        span: Span::take("take-interno", start * SEC, end * SEC),
+        layout: CameraLayout::Full,
+        origin,
+    }
 }
 fn telemetry() -> HashMap<String, Telemetry> {
     let click = |t: i64, x: f32| Click {
@@ -563,7 +580,9 @@ fn schemas_fit_the_strict_modes() {
         instructions: "um fiorde no fundo".into(),
         ..Default::default()
     };
-    run(&ai, &project(), &all).unwrap();
+    let mut p = project();
+    p.camera_spans.push(full_camera("câmera", 0, 9, Origin::Auto));
+    run(&ai, &p, &all).unwrap();
     ai.motion("um texto", 1.0, &calm()).unwrap();
     for r in s.seen() {
         let mut unions = 0;
@@ -767,6 +786,155 @@ fn director_changes_the_background_only_when_asked() {
     };
     assert_eq!(direct("um fiorde atrás da gravação"), (true, fjord, 0));
     assert_eq!(direct(" "), (false, Background::default(), 1));
+}
+
+/// While the person only talks the camera fills the picture, and the director may think otherwise.
+fn director_moves_the_moments_of_the_camera(apply: Edit) {
+    let s = Server::new(vec![
+        say(plan(json!([
+            {"op": "zoom", "click": "", "sentence": "s13", "scale": 1.5, "hold_s": 3},
+            {"op": "callout", "sentence": "s13", "click": "c2", "text": "Aqui"},
+            {"op": "callout", "sentence": "s13", "click": "", "text": "Alguns minutos"},
+            {"op": "full_camera", "moment": "f1", "from_sentence": "", "to_sentence": ""},
+            {"op": "full_camera", "moment": "f2", "from_sentence": "s4", "to_sentence": "s5"},
+            {"op": "full_camera", "moment": "f3", "from_sentence": "", "to_sentence": ""},
+            {"op": "full_camera", "moment": "f9", "from_sentence": "s1", "to_sentence": "s1"},
+        ]))),
+        // Too short, already where the author wants to be seen, and right.
+        say(plan(json!([
+            {"op": "full_camera", "moment": "f2", "from_sentence": "s14", "to_sentence": "s14"},
+            {"op": "full_camera", "moment": "f2", "from_sentence": "s13", "to_sentence": "s14"},
+            {"op": "full_camera", "moment": "f2", "from_sentence": "s11", "to_sentence": "s12"},
+        ]))),
+        say(plan(json!([]))),
+    ]);
+    let ai = s.ai(Provider::Anthropic);
+    let mut p = project();
+    p.camera_spans = vec![
+        full_camera("a", 0, 9, Origin::Auto),
+        CameraSpan {
+            layout: CameraLayout::Corner {
+                corner: Corner::TopLeft,
+            },
+            ..full_camera("canto", 20, 24, Origin::Auto)
+        },
+        full_camera("b", 30, 40, Origin::Auto),
+        full_camera("c", 60, 64, Origin::Manual),
+    ];
+    let d = run_by(&ai, &p, &DirectorOptions::default(), apply).unwrap();
+    let seen = s.seen();
+    assert_eq!(
+        seen[0].input()["full_camera"],
+        json!([
+            {"id": "f1", "take": "t1", "start": 0.0, "end": 9.0, "by_author": false},
+            {"id": "f2", "take": "t1", "start": 30.0, "end": 40.0, "by_author": false},
+            {"id": "f3", "take": "t1", "start": 60.0, "end": 64.0, "by_author": true},
+        ])
+    );
+    // A click that has to be seen, and a moment that does not exist, had a second chance.
+    let again = seen[1].input()["rejected"].to_string();
+    assert!(
+        again.contains("c1 happens there") && again.contains("unknown moment"),
+        "{again}"
+    );
+    assert_eq!(seen[1].input()["rejected"].as_array().unwrap().len(), 2);
+    let why = d.rejected.join("\n");
+    assert_eq!(d.rejected.len(), 5, "{why}");
+    assert_eq!(why.matches(UNSEEN).count(), 2, "{why}");
+    assert!(why.contains("the author placed") && why.contains("too short"));
+
+    let q = after_by(&p, &d.ops, apply);
+    assert_eq!((q.zooms.len(), q.overlays.len()), (0, 1));
+    let mut left = q.camera_spans.clone();
+    left.sort_by_key(|s| s.span.start);
+    let ids: Vec<&str> = left.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["canto", "b", "c"]);
+    // From the first word of s11 to the last of s12.
+    let words = |a: Us, b: Us| Span::take("take-interno", a, b);
+    assert_eq!(left[1].span, words(50_100 * MS, 57_000 * MS));
+    assert_eq!(
+        (&left[1].layout, left[1].origin),
+        (&CameraLayout::Full, Origin::Ai)
+    );
+    // Without such moments nobody mentions them.
+    run_by(&ai, &project(), &DirectorOptions::default(), apply).unwrap();
+    let raw = String::from_utf8(s.seen()[2].raw.clone()).unwrap();
+    assert!(!raw.contains("full_camera\\\":") && !raw.contains("the viewer sees only the person"));
+}
+#[test]
+fn director_moves_the_moments_of_the_camera_alone() {
+    director_moves_the_moments_of_the_camera(fake_apply_ai);
+}
+#[test]
+fn director_moves_the_moments_of_the_camera_with_the_real_operations() {
+    director_moves_the_moments_of_the_camera(ops::apply_ai);
+}
+
+#[test]
+fn a_moment_of_the_camera_never_goes_over_what_is_done() {
+    // The model does not see the typing.
+    let s = Server::new(vec![
+        say(plan(json!([
+            {"op": "full_camera", "moment": "f1", "from_sentence": "s11", "to_sentence": "s12"},
+        ]))),
+        say(plan(json!([
+            {"op": "full_camera", "moment": "f1", "from_sentence": "s13", "to_sentence": "s14"},
+        ]))),
+    ]);
+    let mut p = project();
+    p.camera_spans = vec![full_camera("a", 30, 40, Origin::Auto)];
+    let mut hand = telemetry();
+    for t in hand.values_mut() {
+        t.typing = (0..20).map(|i| 52 * SEC + i * 200 * MS).collect();
+    }
+    let done = s.ai(Provider::Anthropic).direct_with(
+        &p,
+        &AutoEditReport::default(),
+        &hand,
+        &DirectorOptions::default(),
+        &mut ops::apply_ai,
+        &calm(),
+    );
+    let d = done.unwrap();
+    assert_eq!(d.rejected, [""; 0]);
+    let q = after_by(&p, &d.ops, ops::apply_ai);
+    let at = Span::take("take-interno", 60_100 * MS, 66_500 * MS);
+    assert_eq!(q.camera_spans[0].span, at);
+}
+
+/// Where somebody's face is in the picture is nobody's business but the computer's that looked for it.
+#[test]
+fn where_the_face_is_stays_here() {
+    let mut p = project();
+    p.camera_spans.push(full_camera("a", 0, 9, Origin::Auto));
+    p.takes[0].camera = Some(MediaRef::new("camera.mp4"));
+    p.takes[0].faces = Some(vec![FaceAt {
+        t: 7_654_321,
+        at: takeo_core::geom::Rect::new(0.2718, 0.3141, 0.1732, 0.2236),
+    }]);
+    let look = [
+        tool("a", "list_elements", json!({})),
+        tool("b", "get_transcript", json!({})),
+        tool("c", "update_element", json!({"id": "a", "start_s": 1})),
+    ];
+    let s = Server::new(vec![
+        say(plan(json!([]))),
+        stream("tool_use", &look),
+        say(json!("Pronto.")),
+        say(json!({"title": "Aula", "description": "", "tags": []})),
+    ]);
+    let ai = s.ai(Provider::Anthropic);
+    run(&ai, &p, &DirectorOptions::default()).unwrap();
+    let r = ask_by(&ai, &p, &[(true, "onde está o meu rosto?")], ops::apply).unwrap();
+    assert_eq!(r.ops.len(), 1);
+    ai.metadata(&p, &calm()).unwrap();
+    assert_eq!(s.seen().len(), 4);
+    for r in s.seen() {
+        let raw = String::from_utf8(r.raw).unwrap();
+        for private in ["faces", "2718", "3141", "1732", "2236", "654321", "7.65"] {
+            assert!(!raw.contains(private), "{private}");
+        }
+    }
 }
 
 #[test]
@@ -1494,6 +1662,10 @@ fn every_tool_does_what_it_says(apply: Edit) {
         origin: Origin::Auto,
         ..Default::default()
     });
+    p.camera_spans = vec![
+        full_camera("f", 60, 70, Origin::Auto),
+        full_camera("g", 75, 80, Origin::Auto),
+    ];
     let round = |calls: &[(&str, Value)]| {
         let blocks: Vec<Value> = calls
             .iter()
@@ -1512,6 +1684,8 @@ fn every_tool_does_what_it_says(apply: Edit) {
             ("restore_cut", json!({"cut": "k"})),
             ("set_speed", json!({"start_s": 80, "end_s": 85, "speed": "2"})),
             ("update_element", json!({"id": "z", "start_s": 26, "scale": 3})),
+            ("update_element", json!({"id": "f", "end_s": 60})),
+            ("remove_element", json!({"id": "g"})),
             (
                 "add_text",
                 json!({"start_s": 1, "text": "Fulana", "style": "lower_third", "subtitle": "Professora"}),
@@ -1564,6 +1738,9 @@ fn every_tool_does_what_it_says(apply: Edit) {
         "{}",
         one[0].1
     );
+    assert!(one[0]
+        .1
+        .contains("\"start_s\":55.0,\"end_s\":65.0,\"text\":\"the camera fills the picture"));
     assert!(
         one[1].1.contains("Deixa eu ver se está gravando.") && one[1].1.contains("\"at_s\":5.0"),
         "{}",
@@ -1573,7 +1750,7 @@ fn every_tool_does_what_it_says(apply: Edit) {
     let done: Vec<bool> = results(2).iter().map(|r| r.0).collect();
     let refused: Vec<usize> = done.iter().enumerate().filter(|d| !d.1).map(|d| d.0).collect();
     // A text after the end, music that does not exist and a cut that leaves nothing.
-    assert_eq!(refused, [4, 10, 12], "{:#?}", results(2));
+    assert_eq!(refused, [6, 12, 14], "{:#?}", results(2));
 
     let q = after_by(&p, &r.ops, apply);
     assert!(q.clips[0].cuts[0].dismissed && q.clips[0].cuts.len() == 1);
@@ -1581,6 +1758,8 @@ fn every_tool_does_what_it_says(apply: Edit) {
     // 26 s of the video the model saw were 31 s of the recording; its length did not change.
     assert_eq!(q.zooms[0].span, Span::take("take-interno", 31 * SEC, 34 * SEC));
     assert_eq!((q.zooms[0].scale, q.zooms[0].origin), (3.0, Origin::Manual));
+    // The end alone, from 65 s of the recording.
+    assert_eq!(q.camera_spans, [full_camera("f", 60, 65, Origin::Manual)]);
     assert!(matches!(&q.overlays[0].kind, OverlayKind::LowerThird { title, .. } if title == "Fulana"));
     assert!(matches!(&q.overlays[1].kind, OverlayKind::Redact { rect, .. } if rect.right() <= 1.0));
     assert_eq!(q.overlays[1].span, Span::take("take-interno", 15 * SEC, 17 * SEC));

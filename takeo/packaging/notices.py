@@ -27,6 +27,12 @@ Inter (Copyright 2016 The Inter Project Authors), Sora (Copyright 2019 The Sora 
 (Copyright 2020 The JetBrains Mono Project Authors), under the SIL Open Font License 1.1. The texts are in
 `crates/takeo-render/fonts`.
 
+## Face detection
+
+The model that finds faces is the frontal detector of SeetaFace (Copyright (c) 2016, Visual Information Processing and
+Learning (VIPL) group, Institute of Computing Technology, Chinese Academy of Sciences, Beijing, China), used by the
+rustface crate, under the BSD 2-Clause License. The text is in `crates/takeo-engine/assets`.
+
 """
 OPEN = """## Speech recognition
 

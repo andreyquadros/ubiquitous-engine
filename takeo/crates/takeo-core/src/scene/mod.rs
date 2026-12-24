@@ -50,6 +50,9 @@ use view::View;
 use xform::Canvas;
 use zoom::{Follow, Watch, ZoomIn, ZoomPath};
 
+/// How long the camera and the screen take to change places.
+pub(crate) const LAYOUT_CHANGE: Us = Schedule::<Look>::MOVE;
+
 /// Everything that is worth computing once per edit instead of once per frame: the timeline map, the smoothed
 /// cursor, the camera path (a spring simulated over the whole timeline, so that seeking gives the same picture
 /// as playing) and the caption cues. Building it for a 30-minute project must take well under 100 ms.
@@ -292,9 +295,9 @@ impl SceneContext {
         }
         let (w, h) = p.output_size(1080);
         let cv = Canvas::new(w, h);
+        let mut faces: HashMap<usize, Option<FacePath>> = HashMap::new();
         for c in &mut clips {
             let ClipKind::Take(take) = c.kind else { continue };
-            c.faces = FacePath::new(&p.takes[take]);
             let crop = p.takes[take].crop;
             let shown = |q: Vec2| {
                 Vec2::new(
@@ -304,6 +307,9 @@ impl SceneContext {
             };
             let (first, last) = c.segs;
             let segs = &self.map.segments[first..=last];
+            let pieces = merge_ranges(segs.iter().map(|s| s.src).collect(), 0);
+            let found = faces.entry(take).or_insert_with(|| FacePath::new(&p.takes[take]));
+            c.faces = found.clone().map(|f| f.cut_to(&pieces));
             let pointer = |t: Us| {
                 let t = t.clamp(c.out.start, c.out.end - 1);
                 let j = segs.partition_point(|s| s.out.end <= t).min(segs.len() - 1);

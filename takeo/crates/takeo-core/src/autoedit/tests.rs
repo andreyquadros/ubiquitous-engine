@@ -1,6 +1,7 @@
 use super::*;
 use crate::captions;
 use crate::geom::{Rect, Vec2};
+use crate::ink::{BoardSpan, BoardStyle, InkPoint, InkStroke};
 use crate::telemetry::{Button, Click, CursorSample, KeyPress, Scroll};
 use crate::time::{secs, subtract_ranges};
 
@@ -975,8 +976,15 @@ fn cards_say_only_what_was_written() {
 
 #[test]
 fn the_camera_opens_and_closes_the_video() {
+    opens_and_closes(&AutoEditOptions::default());
+    opens_and_closes(&AutoEditOptions {
+        talk_full: false,
+        ..Default::default()
+    });
+}
+fn opens_and_closes(o: &AutoEditOptions) {
     let (mut p, a) = rich();
-    auto_edit(&mut p, &a, &AutoEditOptions::default());
+    auto_edit(&mut p, &a, o);
     let map = TimelineMap::new(&p);
     let [hello, bye] = &p.camera_spans[..] else {
         panic!("{:?}", p.camera_spans)
@@ -1000,7 +1008,9 @@ fn the_camera_opens_and_closes_the_video() {
     let spans = |edit: &dyn Fn(&mut Project, &mut HashMap<String, TakeAnalysis>)| {
         let (mut p, mut a) = rich();
         edit(&mut p, &mut a);
-        auto_edit(&mut p, &a, &AutoEditOptions::default());
+        let r = auto_edit(&mut p, &a, o);
+        let auto = p.camera_spans.iter().filter(|s| s.origin == Origin::Auto).count();
+        assert_eq!(r.camera, auto);
         p.camera_spans.len()
     };
     assert_eq!(spans(&|p, _| p.takes[0].camera = None), 0);
@@ -1125,7 +1135,6 @@ fn typing_is_framed_where_the_person_clicked() {
 }
 #[test]
 fn a_whiteboard_opens_on_the_whole_picture() {
-    use crate::ink::{BoardSpan, BoardStyle};
     let go = |clicks: &[f64], marks: &[f64]| {
         let mut t = hand(clicks.iter().map(|t| click(*t, 0.3, 0.4)).collect());
         t.marks = marks.iter().map(|t| secs(*t)).collect();
@@ -1351,6 +1360,26 @@ fn hostile_input_cannot_break_the_document() {
                 .collect(),
             marks: (0..rng.below(3)).map(|_| time(&mut rng)).collect(),
             typing: (0..rng.below(40)).map(|_| time(&mut rng)).collect(),
+            boards: (0..rng.below(8).saturating_sub(5))
+                .map(|_| BoardSpan {
+                    start: time(&mut rng),
+                    end: time(&mut rng),
+                    style: BoardStyle::Grid,
+                })
+                .collect(),
+            ink: (0..rng.below(8).saturating_sub(5))
+                .map(|_| InkStroke {
+                    points: (0..rng.below(5))
+                        .map(|_| InkPoint {
+                            t: time(&mut rng),
+                            x: coord(&mut rng),
+                            y: coord(&mut rng),
+                        })
+                        .collect(),
+                    erased: (rng.below(2) == 0).then(|| time(&mut rng)),
+                    ..Default::default()
+                })
+                .collect(),
             ..Default::default()
         });
         let levels = (rng.below(3) == 0).then(|| {
@@ -1379,10 +1408,15 @@ fn hostile_input_cannot_break_the_document() {
             zoom_scale: [1.8, f32::NAN, 0.0, 1e30, 1.07][rng.below(5) as usize],
             closing_card: rng.below(2) == 0,
             music: rng.below(2) == 0,
+            talk_full: rng.below(4) > 0,
+            talk_after: [8 * SEC, 0, i64::MIN, i64::MAX][rng.below(4) as usize],
             ..Default::default()
         };
         let before = p.clone();
-        let a = with(telemetry.clone(), levels);
+        let mut a = with(telemetry.clone(), levels);
+        a.get_mut("t").unwrap().moving = (0..rng.below(8).saturating_sub(5))
+            .map(|_| TimeRange::new(time(&mut rng), time(&mut rng)))
+            .collect();
         let r = auto_edit(&mut p, &a, &o);
         let map = TimelineMap::new(&p);
         cut_some += usize::from(r.silences_cut + r.fillers_cut + r.retakes_cut > 0);
@@ -1566,7 +1600,6 @@ fn one_hour_is_quick() {
 
 #[test]
 fn a_slide_show_takes_the_whole_canvas_and_drawings_become_elements() {
-    use crate::ink::{BoardSpan, BoardStyle, InkPoint, InkStroke};
     use crate::telemetry::FullscreenChange;
     let change = |t: f64, on| FullscreenChange { t: secs(t), on };
     let stroke = |a: f64, b: f64| InkStroke {
@@ -1639,7 +1672,6 @@ fn a_slide_show_takes_the_whole_canvas_and_drawings_become_elements() {
 
 #[test]
 fn a_drawing_made_in_silence_is_not_cut() {
-    use crate::ink::{InkPoint, InkStroke};
     let mut words = say("vou desenhar aqui o caminho que o pedido faz", 1.0);
     words.extend(say("e agora continuamos daqui com a segunda parte da aula", 10.0));
     let mut tel = hand(vec![]);
@@ -1764,23 +1796,26 @@ fn the_greeting_does_not_cover_the_slides() {
         p.camera_spans.iter().map(|s| s.span.range()).collect::<Vec<_>>()
     };
     // The same sentence every time would be a restart.
-    let o = AutoEditOptions {
-        remove_retakes: false,
-        ..Default::default()
-    };
-    assert_eq!(spans(&[], &o).len(), 2);
-    assert_eq!(spans(&[(0.0, true)], &o), []);
-    // also when the slides stay inside their window
-    let framed = AutoEditOptions {
-        full_screen: false,
-        ..o.clone()
-    };
-    assert_eq!(spans(&[(0.0, true)], &framed), []);
-    // hello, the slides, goodbye
-    let v = spans(&[(8.0, true), (32.0, false)], &o);
-    let [hello, bye] = v[..] else { panic!("{v:?}") };
-    assert!(hello.start == 0 && hello.end <= secs(8.0), "{hello:?}");
-    assert!(bye.start >= secs(32.0) && bye.end == secs(40.0), "{bye:?}");
+    for talk_full in [true, false] {
+        let o = AutoEditOptions {
+            remove_retakes: false,
+            talk_full,
+            ..Default::default()
+        };
+        assert_eq!(spans(&[], &o).len(), 2);
+        assert_eq!(spans(&[(0.0, true)], &o), []);
+        // also when the slides stay inside their window
+        let framed = AutoEditOptions {
+            full_screen: false,
+            ..o.clone()
+        };
+        assert_eq!(spans(&[(0.0, true)], &framed), []);
+        // hello, the slides, goodbye
+        let v = spans(&[(8.0, true), (32.0, false)], &o);
+        let [hello, bye] = v[..] else { panic!("{v:?}") };
+        assert!(hello.start == 0 && hello.end <= secs(8.0), "{hello:?}");
+        assert!(bye.start >= secs(32.0) && bye.end == secs(40.0), "{bye:?}");
+    }
 }
 #[test]
 fn slides_shown_for_a_moment_are_not_covered_either() {
@@ -1793,18 +1828,22 @@ fn slides_shown_for_a_moment_are_not_covered_either() {
     let change = |t: f64, on| FullscreenChange { t: secs(t), on };
     t.fullscreen = vec![change(9.0, true), change(11.2, false)];
     t.cursor.push(CursorSample { t: 1, x: 0.5, y: 0.5 });
-    let o = AutoEditOptions {
-        remove_retakes: false,
-        ..Default::default()
-    };
-    auto_edit(&mut p, &with(Some(t), None), &o);
-    let slides = TimeRange::new(secs(9.0), secs(11.2));
-    assert!(!p.camera_spans.is_empty());
-    assert!(
-        p.camera_spans.iter().all(|s| !s.span.range().overlaps(&slides)),
-        "{:?}",
-        p.camera_spans
-    );
+    let a = with(Some(t), None);
+    for talk_full in [true, false] {
+        let o = AutoEditOptions {
+            remove_retakes: false,
+            talk_full,
+            ..Default::default()
+        };
+        auto_edit(&mut p, &a, &o);
+        let slides = TimeRange::new(secs(9.0), secs(11.2));
+        assert!(!p.camera_spans.is_empty());
+        assert!(
+            p.camera_spans.iter().all(|s| !s.span.range().overlaps(&slides)),
+            "{:?}",
+            p.camera_spans
+        );
+    }
 }
 #[test]
 fn the_camera_leaves_the_corner_where_something_is_clicked() {
@@ -1926,4 +1965,607 @@ fn a_recording_that_was_added_does_not_redo_the_others() {
         (p.captions, p.music, p.overlays),
         (before.captions, before.music, before.overlays)
     );
+}
+
+// -------------------------------------------------------------------------------------- only talking
+
+/// Someone who talks from one instant to the other: sentences of 2.75 s, one every 3 s.
+fn lecture(from: f64, to: f64) -> Vec<Word> {
+    (0..((to - from) / 3.0) as usize)
+        .flat_map(|i| {
+            say(
+                "e assim seguimos falando mais deste mesmo assunto.",
+                from + i as f64 * 3.0,
+            )
+        })
+        .collect()
+}
+fn talking() -> AutoEditOptions {
+    AutoEditOptions {
+        // The same sentence every time would be a restart.
+        remove_retakes: false,
+        opening_card: false,
+        ..Default::default()
+    }
+}
+/// When the camera has the whole picture by itself, in seconds of the recording.
+fn full(p: &Project) -> Vec<(f64, f64)> {
+    let auto = p.camera_spans.iter();
+    auto.filter(|s| s.origin == Origin::Auto && s.layout == CameraLayout::Full)
+        .map(|s| (s.span.start as f64 / 1e6, s.span.end as f64 / 1e6))
+        .collect()
+}
+/// A minute of talk with a click at 10 s and another at 40 s.
+fn lesson() -> (Project, Telemetry) {
+    let clicks = vec![click(10.0, 0.3, 0.3), click(40.0, 0.7, 0.6)];
+    (project("pt", lecture(0.0, 60.0), 60.0), hand(clicks))
+}
+
+#[test]
+fn the_camera_comes_while_the_person_only_talks() {
+    let (mut p, t) = lesson();
+    let a = with(Some(t), None);
+    let r = auto_edit(&mut p, &a, &talking());
+    // Until just before the pointer leaves for the click; then from the start of a sentence to the end of another.
+    // The screen stays long enough to be looked at.
+    assert_eq!(full(&p), [(0.0, 8.4), (15.0, 35.75), (42.0, 60.0)]);
+    assert_eq!(r.camera, 3);
+    // Each click still has its zoom, on a screen that is all there.
+    let zooms: Vec<TimeRange> = p.zooms.iter().map(|z| z.span.range()).collect();
+    assert_eq!(zooms.len(), 2, "{zooms:?}");
+    for (z, at) in zooms.iter().zip([10.0, 40.0]) {
+        assert!(z.contains(secs(at)));
+        for (from, to) in full(&p) {
+            assert!(z.end <= secs(from) || z.start >= secs(to) + 700 * MS, "{z:?}");
+        }
+    }
+    let once = p.clone();
+    auto_edit(&mut p, &a, &talking());
+    assert_eq!(p, once, "ids included");
+    // It is an option of the camera's changes of place.
+    for o in [
+        AutoEditOptions {
+            camera_layouts: false,
+            ..talking()
+        },
+        AutoEditOptions {
+            talk_full: false,
+            ..talking()
+        },
+    ] {
+        auto_edit(&mut p, &a, &o);
+        assert!(
+            full(&p).iter().all(|(from, to)| *from == 0.0 || *to == 60.0),
+            "{:?}",
+            full(&p)
+        );
+    }
+}
+#[test]
+fn where_to_look_for_a_screen_that_moves_by_itself() {
+    let (p, t) = lesson();
+    let a = TakeAnalysis {
+        telemetry: Some(t),
+        ..Default::default()
+    };
+    let look = |a: &TakeAnalysis, o: &AutoEditOptions| still_stretches(&p.takes[0], a, o);
+    let at = |a, b| TimeRange::new(secs(a), secs(b));
+    assert_eq!(
+        look(&a, &talking()),
+        [at(0.0, 9.6), at(10.98, 39.6), at(40.98, 60.0)]
+    );
+    let longer = AutoEditOptions {
+        talk_after: secs(20.0),
+        ..talking()
+    };
+    assert_eq!(look(&a, &longer).len(), 3, "the ends deserve the camera for less");
+    for off in [
+        AutoEditOptions {
+            camera_layouts: false,
+            ..talking()
+        },
+        AutoEditOptions {
+            talk_full: false,
+            ..talking()
+        },
+    ] {
+        assert_eq!(look(&a, &off), []);
+    }
+    assert_eq!(
+        look(&TakeAnalysis::default(), &talking()),
+        [],
+        "nobody knows what was done"
+    );
+}
+#[test]
+fn it_stays_for_as_long_as_the_person_only_talks() {
+    let (mut p, _) = lesson();
+    let a = with(Some(hand(vec![click(130.0, 0.5, 0.5)])), None);
+    p.takes[0].transcript.as_mut().unwrap().words = lecture(0.0, 180.0);
+    p.takes[0].duration = secs(180.0);
+    p.clips[0].range.end = secs(180.0);
+    auto_edit(&mut p, &a, &talking());
+    assert_eq!(full(&p), [(0.0, 125.75), (132.0, 180.0)]);
+    let greeting_only = AutoEditOptions {
+        talk_full: false,
+        ..talking()
+    };
+    auto_edit(&mut p, &a, &greeting_only);
+    let v = full(&p);
+    assert!(v.len() == 2 && v[0].1 <= 15.0 && v[1].0 >= 165.0, "{v:?}");
+}
+#[test]
+fn a_moment_is_measured_in_the_finished_video() {
+    let edit = |words: Vec<Word>, clicks: &[f64], after: f64| {
+        let mut p = project("pt", words, 60.0);
+        let t = hand(clicks.iter().map(|t| click(*t, *t as f32 / 60.0, 0.5)).collect());
+        let o = AutoEditOptions {
+            talk_after: secs(after),
+            ..talking()
+        };
+        auto_edit(&mut p, &with(Some(t), None), &o);
+        full(&p)
+    };
+    // Something is done every 12 s.
+    let often = [3.0, 15.0, 27.0, 39.0, 51.0, 58.0];
+    assert_eq!(edit(lecture(0.0, 60.0), &often, 11.0), []);
+    assert_eq!(edit(lecture(0.0, 60.0), &often, 8.0).len(), 4);
+    // 33 s without touching anything, of which the cuts leave 15.
+    let words = [lecture(0.0, 15.0), lecture(33.0, 60.0)].concat();
+    let v = edit(words.clone(), &[6.0, 40.0], 17.0);
+    assert!(v.len() == 2 && v[0].1 < 6.0 && v[1].0 > 40.0, "{v:?}");
+    let v = edit(words, &[6.0, 40.0], 13.0);
+    assert!(v.len() == 3 && v[1].0 < 12.5 && v[1].1 > 35.0, "{v:?}");
+}
+#[test]
+fn a_nudge_of_the_pointer_does_not_end_a_moment() {
+    // There and back.
+    let edit = |moves: &[(f64, f64, f32)]| {
+        let (mut p, mut t) = lesson();
+        for (from, to, far) in moves {
+            t.cursor.extend((0..=20).map(|i| CursorSample {
+                t: secs(from + (to - from) * i as f64 / 20.0),
+                x: 0.3 + far * (std::f32::consts::PI * i as f32 / 20.0).sin(),
+                y: 0.3,
+            }));
+        }
+        t.cursor.sort_by_key(|c| c.t);
+        auto_edit(&mut p, &with(Some(t), None), &talking());
+        full(&p)
+    };
+    let whole = [(0.0, 8.4), (15.0, 35.75), (42.0, 60.0)];
+    assert_eq!(edit(&[(22.0, 22.4, 0.04)]), whole);
+    assert_eq!(edit(&[(21.0, 21.4, 0.03), (23.0, 23.5, 0.05)]), whole);
+    // Across the screen, or a hand that does not rest.
+    let v = edit(&[(22.0, 22.4, 0.5)]);
+    assert_eq!(v, [(0.0, 8.4), (15.0, 20.75), (27.0, 35.75), (42.0, 60.0)]);
+    let fidgets: Vec<_> = (0..5).map(|i| (21.0 + i as f64, 21.3 + i as f64, 0.04)).collect();
+    let v = edit(&fidgets);
+    assert_eq!(v, [(0.0, 8.4), (15.0, 19.75), (27.0, 35.75), (42.0, 60.0)]);
+    // With no time to rest between one and the next, the pointer is what the person is busy with.
+    let always: Vec<_> = (0..8)
+        .map(|i| (11.0 + 3.5 * i as f64, 11.3 + 3.5 * i as f64, 0.04))
+        .collect();
+    assert_eq!(edit(&always), [(0.0, 8.4), (42.0, 60.0)]);
+}
+#[test]
+fn what_has_to_be_seen_is_not_hidden() {
+    use crate::telemetry::FullscreenChange;
+    type Edit<'a> = &'a dyn Fn(&mut Project, &mut Telemetry, &mut TakeAnalysis);
+    let edit = |change: Edit| {
+        let (mut p, mut t) = lesson();
+        let mut a = TakeAnalysis::default();
+        change(&mut p, &mut t, &mut a);
+        a.telemetry = Some(t);
+        auto_edit(&mut p, &HashMap::from([("t".to_string(), a)]), &talking());
+        full(&p)
+    };
+    let whole = [(0.0, 8.4), (15.0, 35.75), (42.0, 60.0)];
+    let span = || Span::take("t", secs(21.0), secs(25.0));
+    let by_hand = |layout| CameraSpan {
+        id: "mine".into(),
+        span: span(),
+        layout,
+        origin: Origin::Manual,
+    };
+    let arrow = |space, origin| Overlay {
+        span: span(),
+        space,
+        origin,
+        ..Default::default()
+    };
+    let shown: [(&str, Edit); 10] = [
+        ("sound", &|p, _, a| {
+            p.takes[0].system = Some(MediaRef::new("system.wav"));
+            a.system = Some(playing(60.0, &[(21.0, 25.0)]));
+        }),
+        ("a picture that changes", &|_, _, a| {
+            a.moving = vec![TimeRange::new(secs(21.0), secs(25.0))]
+        }),
+        ("slides", &|_, t, _| {
+            let change = |t, on| FullscreenChange { t: secs(t), on };
+            t.fullscreen = vec![change(21.0, true), change(25.0, false)];
+        }),
+        ("the whiteboard", &|_, t, _| {
+            t.boards = vec![BoardSpan {
+                start: secs(21.0),
+                end: secs(25.0),
+                style: BoardStyle::White,
+            }]
+        }),
+        ("a drawing that was not erased yet", &|_, t, _| {
+            let point = |t, x| InkPoint {
+                t: secs(t),
+                x,
+                y: 0.5,
+            };
+            t.ink = vec![InkStroke {
+                points: vec![point(21.0, 0.2), point(21.5, 0.4)],
+                erased: Some(secs(25.0)),
+                ..Default::default()
+            }]
+        }),
+        ("a zoom asked for while recording", &|_, t, _| {
+            t.marks = vec![secs(23.0)]
+        }),
+        ("a zoom made by hand", &|p, _, _| {
+            p.zooms = vec![Zoom {
+                span: span(),
+                ..Default::default()
+            }]
+        }),
+        ("something an AI put on the screen", &|p, _, _| {
+            p.overlays = vec![arrow(Space::Screen, Origin::Ai)]
+        }),
+        ("another place for the camera", &|p, _, _| {
+            p.camera_spans = vec![by_hand(CameraLayout::Hidden)]
+        }),
+        ("the words", &|p, _, _| {
+            let words = &mut p.takes[0].transcript.as_mut().unwrap().words;
+            for (w, new) in words
+                .iter_mut()
+                .filter(|w| w.start >= secs(21.0))
+                .zip(["como", "podem", "ver"])
+            {
+                w.text = new.into();
+            }
+        }),
+    ];
+    for (what, change) in shown {
+        let v = edit(change);
+        assert_eq!((v.len(), v[0], v[3]), (4, whole[0], whole[2]), "{what}: {v:?}");
+        // The screen is all there when it starts and until it ends.
+        assert!(v[1].1 + 0.7 <= 23.0 && v[2].0 >= 25.0, "{what}: {v:?}");
+        assert!(
+            what.contains("zoom asked") || v[1].1 + 0.7 <= 21.0,
+            "{what}: {v:?}"
+        );
+    }
+    // Neither the beep of a message nor a title over the picture, and what is blurred is not there to be seen.
+    let nothing: [(&str, Edit); 3] = [
+        ("a beep", &|p, _, a| {
+            p.takes[0].system = Some(MediaRef::new("system.wav"));
+            a.system = Some(playing(60.0, &[(22.0, 22.6)]));
+        }),
+        ("a title", &|p, _, _| {
+            p.overlays = vec![arrow(Space::Canvas, Origin::Ai)]
+        }),
+        ("a blur", &|p, _, _| {
+            p.overlays = vec![Overlay {
+                kind: OverlayKind::Redact {
+                    rect: Rect::new(0.1, 0.1, 0.2, 0.1),
+                    mode: RedactMode::Blur,
+                },
+                ..arrow(Space::Screen, Origin::Manual)
+            }]
+        }),
+    ];
+    for (what, change) in nothing {
+        assert_eq!(edit(change), whole, "{what}");
+    }
+    // What the person did with the camera there is their answer for the whole moment.
+    let v = edit(&|p, _, _| p.camera_spans = vec![by_hand(CameraLayout::Full)]);
+    assert_eq!(v, [whole[0], whole[2]]);
+}
+#[test]
+fn words_that_point_at_the_screen() {
+    let points = |text: &str| {
+        let p = project("pt", say(text, 1.0), 30.0);
+        !speech::plan(&p.takes[0], &TakeAnalysis::default(), &talking())
+            .to_see
+            .is_empty()
+    };
+    for text in [
+        "E, como vocês podem ver, ele abriu.",
+        "Aqui na tela aparece o nome.",
+        "Repare que o preço mudou.",
+        "Agora olhem a segunda linha.",
+        "Nesse gráfico o azul é o ano passado.",
+        "Aqui temos três opções.",
+        "Dá pra ver a diferença?",
+        "O botão fica no canto superior direito.",
+        "A gente pode ver que subiu.",
+        "Isso aqui é o núcleo da célula.",
+        "No mapa, o rio passa pelo norte.",
+        "Essas imagens são de 1930.",
+        "Dá uma olhada no total.",
+        "O nome aparece aqui.",
+        "Aqui em cima fica o título.",
+        "Nessa coluna estão os valores.",
+        "As you can see, it works.",
+        "Now look at the second line.",
+        "This chart shows the sales.",
+        "It is in the top right corner.",
+        "The total is right here.",
+        "Como pueden ver, ya está abierto.",
+        "Miren esta línea.",
+        "En la pantalla aparece el nombre.",
+        "En esta columna están los valores.",
+    ] {
+        assert!(points(text), "{text}");
+    }
+    for text in [
+        "Olá pessoal, eu estou aqui para falar de história.",
+        "Olha só, gente, hoje o assunto é outro.",
+        "Neste vídeo eu vou contar como tudo começou.",
+        "Deixe o seu comentário aqui embaixo e se inscreva.",
+        "Se você está vendo este vídeo, bem vindo.",
+        "A gente se vê na próxima aula.",
+        "Isso aqui eu aprendi com a minha avó.",
+        "Até aqui, tudo bem.",
+        "O código penal diz outra coisa.",
+        "No texto de hoje eu falo de amor.",
+        "Hello everyone, I am here to talk about history.",
+        "See you in the next lesson.",
+        "Hola a todos, aquí empieza la historia.",
+    ] {
+        assert!(!points(text), "{text}");
+    }
+    // For the sentence and a little after it, not for the rest of what is said.
+    let words = [
+        lecture(0.0, 9.0),
+        say("como vocês podem ver.", 9.0),
+        lecture(12.0, 30.0),
+    ]
+    .concat();
+    let p = project("pt", words, 30.0);
+    let plan = speech::plan(&p.takes[0], &TakeAnalysis::default(), &talking());
+    assert_eq!(plan.to_see, [TimeRange::new(secs(9.0), secs(12.35))]);
+}
+#[test]
+fn the_camera_goes_straight_from_the_whole_picture_to_the_other_corner() {
+    let (mut p, mut t) = lesson();
+    p.takes[0].screen = MediaRef::new("screen.mp4");
+    p.zooms.clear();
+    t.clicks[0] = click(10.0, 0.93, 0.9);
+    let o = AutoEditOptions {
+        zooms: false,
+        ..talking()
+    };
+    auto_edit(&mut p, &with(Some(hand(t.clicks)), None), &o);
+    let mut v: Vec<_> = p
+        .camera_spans
+        .iter()
+        .map(|s| (s.span.start, s.span.end, s.layout))
+        .collect();
+    v.sort_by_key(|s| s.0);
+    let aside = CameraLayout::Corner {
+        corner: Corner::BottomLeft,
+    };
+    let at = |a, b, l| (secs(a), secs(b), l);
+    assert_eq!(
+        v,
+        [
+            at(0.0, 8.4, CameraLayout::Full),
+            at(8.4, 15.0, aside),
+            at(15.0, 35.75, CameraLayout::Full),
+            at(42.0, 60.0, CameraLayout::Full),
+        ]
+    );
+}
+/// Whatever was recorded, a moment hides nothing that is done, stops in no word and lasts.
+#[test]
+fn a_moment_never_hides_what_is_done() {
+    let mut rng = Rng(5);
+    let mut found = 0;
+    for round in 0..400 {
+        let dur = 30.0 + rng.below(150) as f64;
+        let (stops, mut words, mut at) = (rng.below(2) == 0, vec![], rng.below(30) as f64 / 10.0);
+        while at < dur - 1.0 {
+            let n = rng.below(14) + 1;
+            for i in 0..n {
+                let end = at + 0.1 + rng.below(50) as f64 / 100.0;
+                let last = stops && i + 1 == n;
+                words.push(w(if last { "assunto." } else { "assunto" }, at, end.min(dur)));
+                at = end + rng.below(10) as f64 / 100.0;
+            }
+            at += rng.below(25) as f64 / 10.0;
+        }
+        words.retain(|w| w.end > w.start);
+        let last_word = words.last().unwrap().end;
+
+        // What is done, and when exactly.
+        let mut t = hand(vec![]);
+        let mut a = TakeAnalysis::default();
+        let mut seen: Vec<TimeRange> = vec![];
+        for _ in 0..rng.below(9) {
+            let at = secs(rng.below((dur * 100.0) as u64 - 300) as f64 / 100.0);
+            let r = TimeRange::new(at, at + 1 + rng.below(3000) as Us * MS);
+            match rng.below(6) {
+                0 => t
+                    .typing
+                    .extend((0..=(r.len() / (200 * MS))).map(|i| at + i * 200 * MS)),
+                1 => t.scrolls.push(Scroll { t: at, dy: 1.0 }),
+                2 => a.moving.push(r),
+                3 => t.cursor.extend((0..=10).map(|i| CursorSample {
+                    t: at + r.len() * i / 10,
+                    x: 0.2 + 0.06 * i as f32,
+                    y: 0.5,
+                })),
+                _ => t.clicks.push(click(at as f64 / 1e6, 0.4, 0.5)),
+            }
+            let instant = !matches!(a.moving.last(), Some(m) if *m == r);
+            seen.push(if instant { TimeRange::new(at, at + 1) } else { r });
+        }
+        a.moving.sort_by_key(|r| r.start);
+        t.cursor.sort_by_key(|c| c.t);
+        a.telemetry = Some(t);
+        let mut p = project("pt", words.clone(), dur);
+        if rng.below(3) == 0 {
+            // Taken out by hand, between two words.
+            let gone = words[words.len() / 2].start;
+            let on = words[words.len() * 3 / 4].start;
+            p.clips = vec![Clip::take("t", 0, gone), Clip::take("t", on, secs(dur))];
+        }
+        let o = AutoEditOptions {
+            cut_silences: rng.below(4) > 0,
+            talk_after: secs(3.0 + rng.below(10) as f64),
+            ..talking()
+        };
+        let a = HashMap::from([("t".to_string(), a)]);
+        auto_edit(&mut p, &a, &o);
+        let map = TimelineMap::new(&p);
+        let spans: Vec<TimeRange> = full(&p)
+            .iter()
+            .map(|(a, b)| TimeRange::new(secs(*a), secs(*b)))
+            .collect();
+        found += spans.len();
+        // At a cut made by hand, and at the end, the picture changes at once.
+        let clips = map.segments.chunk_by(|a, b| a.clip == b.clip);
+        let ends: Vec<Us> = clips.map(|c| c[c.len() - 1].out.end).collect();
+        let shown: Vec<TimeRange> = p
+            .camera_spans
+            .iter()
+            .filter(|s| s.layout == CameraLayout::Full)
+            .flat_map(|s| map.resolve(&s.span))
+            .collect();
+        for m in &shown {
+            assert!(m.len() >= MIN_FULL, "round {round}: {m:?}");
+            for s in seen.iter().filter(|s| s.start < last_word) {
+                // On the timeline, with the time that the picture takes to change.
+                let left = map.resolve(&Span::take("t", s.start, s.end));
+                let at_once = ends.contains(&m.end);
+                let back = TimeRange::new(m.start, m.end + if at_once { 0 } else { 700 * MS });
+                // What the cuts left of it may be nothing to speak of.
+                let kept: Us = left.iter().map(|l| l.len()).sum();
+                let hidden = left.iter().any(|l| l.overlaps(&back)) && kept >= s.len().min(250 * MS);
+                assert!(!hidden, "round {round}: {s:?} is under {m:?}");
+            }
+        }
+        for s in shown.windows(2) {
+            let apart = s[1].start - s[0].end;
+            assert!(
+                apart >= 5 * SEC || apart == 0 && ends.contains(&s[0].end),
+                "round {round}: {shown:?}"
+            );
+        }
+        for (s, w) in spans.iter().flat_map(|s| words.iter().map(move |w| (s, w))) {
+            let inside = |t: Us| w.start < t && t < w.end && t != 0 && t != secs(dur);
+            assert!(
+                !inside(s.start) && !inside(s.end),
+                "round {round}: {s:?} cuts {w:?}"
+            );
+        }
+        let once = p.clone();
+        auto_edit(&mut p, &a, &o);
+        assert_eq!(p, once, "round {round}");
+    }
+    assert!(found > 400, "{found}");
+}
+/// When the camera has the whole picture, on the timeline.
+fn alone(p: &Project) -> Vec<TimeRange> {
+    let map = TimelineMap::new(p);
+    let full = p.camera_spans.iter().filter(|s| s.layout == CameraLayout::Full);
+    let v: Vec<_> = full.flat_map(|s| map.resolve(&s.span)).collect();
+    merge_ranges(v, 0)
+}
+#[test]
+fn it_does_not_come_and_go_from_one_piece_to_the_next() {
+    // Two recordings. In each the hand goes to the button that stops it, right after the last word.
+    let mut p = project("pt", lecture(0.0, 60.0), 62.0);
+    let mut t = hand(vec![]);
+    t.cursor.extend((0..=20).map(|i| CursorSample {
+        t: secs(59.9 + 0.05 * i as f64),
+        x: 0.5 + 0.02 * i as f32,
+        y: 0.5 - 0.02 * i as f32,
+    }));
+    let mut a = with(Some(t), None);
+    a.insert("u".into(), a["t"].clone());
+    let second = Take {
+        id: "u".into(),
+        ..p.takes[0].clone()
+    };
+    p.clips.push(Clip::take("u", 0, second.duration));
+    p.takes.push(second);
+    auto_edit(&mut p, &a, &talking());
+    assert_eq!(alone(&p), [TimeRange::new(0, TimelineMap::new(&p).duration)]);
+    // Nor on both sides of a title between them.
+    p.clips.insert(1, Clip::card(Card::default(), secs(3.0)));
+    auto_edit(&mut p, &a, &talking());
+    let map = TimelineMap::new(&p);
+    let title = map.segments.iter().find(|s| s.take.is_none()).unwrap().out;
+    let around = [
+        TimeRange::new(0, title.start),
+        TimeRange::new(title.end, map.duration),
+    ];
+    assert_eq!(alone(&p), around);
+
+    // Ten seconds taken out by hand, and a click right after or right before them.
+    for at in [31.0, 19.0] {
+        let mut p = project("pt", lecture(0.0, 60.0), 60.0);
+        p.clips = vec![
+            Clip::take("t", 0, secs(20.0)),
+            Clip::take("t", secs(30.0), secs(60.0)),
+        ];
+        auto_edit(
+            &mut p,
+            &with(Some(hand(vec![click(at, 0.4, 0.4)])), None),
+            &talking(),
+        );
+        let [a, b] = alone(&p)[..] else {
+            panic!("{:?}", alone(&p))
+        };
+        assert!(b.start - a.end >= 5 * SEC, "{a:?} {b:?}");
+    }
+}
+#[test]
+fn what_is_shown_in_silence_after_the_last_word_is_seen() {
+    let edit = |clicks: &[f64]| {
+        let mut p = project("pt", lecture(0.0, 42.0), 60.0);
+        let t = hand(clicks.iter().map(|t| click(*t, *t as f32 / 60.0, 0.5)).collect());
+        auto_edit(&mut p, &with(Some(t), None), &talking());
+        full(&p)
+    };
+    // The hand that goes to the button that stops the recording, and nothing else.
+    assert_eq!(edit(&[59.5]), [(0.0, 60.0)]);
+    let v = edit(&[45.0, 57.0]);
+    assert!(v.len() == 1 && v[0].1 <= 44.0, "{v:?}");
+}
+#[test]
+fn who_keeps_pointing_at_the_screen_is_explaining_it() {
+    let words = |at: &[f64]| {
+        let mut v = lecture(0.0, 90.0);
+        for at in at {
+            v.retain(|w| w.end <= secs(*at) || w.start >= secs(at + 3.0));
+            v.extend(say("como vocês podem ver.", *at));
+        }
+        v.sort_by_key(|w| w.start);
+        v
+    };
+    let edit = |at: &[f64]| {
+        let mut p = project("pt", words(at), 90.0);
+        auto_edit(
+            &mut p,
+            &with(Some(hand(vec![click(5.0, 0.5, 0.5)])), None),
+            &talking(),
+        );
+        full(&p)
+    };
+    // Every 12 s: the camera waits for the end of the explanation.
+    let v = edit(&[9.0, 21.0, 33.0, 45.0]);
+    assert!(v.last().unwrap().0 >= 47.0, "{v:?}");
+    assert!(v.iter().all(|(from, to)| *to < 9.0 || *from >= 47.0), "{v:?}");
+    // Once, and again much later.
+    let v = edit(&[9.0, 69.0]);
+    assert!(v.iter().any(|(from, to)| *from < 20.0 && *to > 60.0), "{v:?}");
 }

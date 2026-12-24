@@ -211,6 +211,15 @@ fn seeking_gives_the_same_picture_as_playing() {
     }
 }
 
+/// Somebody who sits at the left of the camera's picture and changes to the right at `t`.
+fn changes_place(p: &mut Project, t: Us) {
+    let at = |t: Us, x: f32| FaceAt {
+        t,
+        at: Rect::from_center(Vec2::new(x, 0.5), 0.17, 0.3),
+    };
+    p.takes[0].faces = Some(vec![at(0, 0.36), at(t, 0.64)]);
+}
+
 /// Moments where the picture may change at once.
 fn cuts(ctx: &SceneContext) -> Vec<Us> {
     ctx.map.segments.iter().map(|s| s.out.start).collect()
@@ -233,6 +242,7 @@ fn nothing_jumps_except_at_cuts() {
             p.canvas.fit = fit;
             // Transitions move everything on purpose.
             p.clips.iter_mut().for_each(|c| c.transition = None);
+            changes_place(&mut p, 27 * SEC);
             let ctx = context_with(p, &tel);
             let cuts = cuts(&ctx);
             let step = SEC / 240;
@@ -782,6 +792,85 @@ fn a_full_camera_replaces_the_page_and_layouts_change_smoothly() {
         .unwrap()
         .rect;
     assert!(mid.w > 300.0 && mid.w < 1900.0);
+}
+
+#[test]
+fn the_face_is_in_the_middle_of_the_camera_wherever_it_is() {
+    for (aspect, w, h) in SIZES {
+        for mirror in [true, false] {
+            for layout in [CameraLayout::Full, CameraLayout::Split { camera_first: true }] {
+                let ctx = plain(|p| {
+                    changes_place(p, 20 * SEC);
+                    p.canvas.aspect = aspect;
+                    p.camera.mirror = mirror;
+                    p.camera_spans = vec![CameraSpan {
+                        id: "x".into(),
+                        span: Span::timeline(10 * SEC, 30 * SEC),
+                        layout,
+                        origin: Origin::Manual,
+                    }];
+                });
+                let face = |t: Us| {
+                    let v = video(&ctx.frame(t, w, h, false), CAMERA).unwrap();
+                    assert!(v.uv.x >= 0.0 && v.uv.y >= 0.0 && v.uv.right() <= 1.00001);
+                    let x = if t < 20 * SEC { 0.36 } else { 0.64 };
+                    ((x - v.uv.x) / v.uv.w, (0.5 - v.uv.y) / v.uv.h, v.rect.w)
+                };
+                let bubble = face(5 * SEC).2;
+                for t in [5, 15, 25, 35] {
+                    let (x, y, width) = face(t * SEC);
+                    assert!((x - 0.5).abs() < 0.001 && (0.4..=0.501).contains(&y), "{x} {y}");
+                    assert_eq!((10..30).contains(&t), width > bubble);
+                }
+            }
+        }
+    }
+    // Whoever prefers the camera's picture as it is has it.
+    let ctx = plain(|p| {
+        changes_place(p, 20 * SEC);
+        p.camera.center_face = false;
+        p.camera.layout = CameraLayout::Full;
+    });
+    let v = video(&ctx.frame(5 * SEC, 1920, 1080, false), CAMERA).unwrap();
+    assert_eq!(v.uv, Rect::UNIT);
+}
+
+#[test]
+fn a_cut_does_not_make_the_camera_glide() {
+    // They change place in what was taken out, or a moment before being seen elsewhere.
+    for cut in [(18.0, 22.0), (19.0, 19.5), (20.3, 21.0)] {
+        let ctx = plain(|p| {
+            changes_place(p, 20 * SEC);
+            p.camera.layout = CameraLayout::Full;
+            p.clips[0].cuts = vec![Cut::new(secs(cut.0), secs(cut.1), CutReason::Silence)];
+        });
+        let uv = |t: Us| video(&ctx.frame(t, 1920, 1080, false), CAMERA).unwrap().uv;
+        let joint = secs(cut.0);
+        let (before, after) = (uv(joint - 1), uv(joint));
+        assert!((after.center().x - before.center().x) > 0.2);
+        for i in 0..200 {
+            assert_eq!(uv(joint - 1 - i * 50 * MS), before);
+            assert_eq!(uv(joint + i * 50 * MS), after);
+        }
+    }
+    // Without a cut there it is a glide, whatever the clips are divided into.
+    let whole = plain(|p| {
+        changes_place(p, 20 * SEC);
+        p.camera.layout = CameraLayout::Full;
+    });
+    let split = plain(|p| {
+        changes_place(p, 20 * SEC);
+        p.camera.layout = CameraLayout::Full;
+        p.clips = vec![
+            Clip::take(RECORDED, 0, 15 * SEC),
+            Clip::take(RECORDED, 15 * SEC, 40 * SEC),
+        ];
+    });
+    for i in 0..400 {
+        let t = i * 100 * MS;
+        let uv = |c: &SceneContext| video(&c.frame(t, 1920, 1080, false), CAMERA).unwrap().uv;
+        assert_eq!(uv(&whole), uv(&split), "{t}");
+    }
 }
 
 #[test]
@@ -1766,6 +1855,12 @@ fn long() -> (Project, TelemetryMap) {
     let mut p = demo::project();
     p.takes[0].duration = len;
     p.takes[0].transcript = None;
+    // Somebody restless in front of the camera.
+    let faces = (0..1800).map(|i| FaceAt {
+        t: i * SEC,
+        at: Rect::new(0.2 + (i / 10 % 3) as f32 * 0.2, 0.3, 0.17, 0.3),
+    });
+    p.takes[0].faces = Some(faces.collect());
     let mut clip = Clip::take(RECORDED, 0, len);
     clip.cuts = (0..200)
         .map(|i| Cut::new(i * 9 * SEC + 4 * SEC, i * 9 * SEC + 5 * SEC, CutReason::Silence))

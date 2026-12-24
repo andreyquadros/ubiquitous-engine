@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::AtomicBool;
-use takeo_core::autoedit::AutoEditReport;
+use takeo_core::autoedit::{still_stretches, AutoEditOptions, AutoEditReport, TakeAnalysis, MIN_FULL};
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::model::*;
 use takeo_core::ops::{EditOp, OpError};
@@ -39,6 +39,7 @@ const ZOOM_EVERY: Us = 6 * SEC;
 const TEXT_EVERY: Us = 5 * SEC;
 const CHAPTER_EVERY: Us = 10 * SEC;
 const CHAPTERS_FROM: Us = 60 * SEC;
+pub(crate) const UNSEEN: &str = "the camera fills the picture at that moment, and the screen is not seen";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -82,6 +83,11 @@ enum PlanOp {
         scale: f64,
         hold_s: f64,
     },
+    FullCamera {
+        moment: String,
+        from_sentence: Option<String>,
+        to_sentence: Option<String>,
+    },
     FixText {
         sentence: String,
         wrong: String,
@@ -98,7 +104,8 @@ impl PlanOp {
             PlanOp::RestoreCut { .. } => 0,
             PlanOp::CutSpeech { .. } => 1,
             PlanOp::Speed { .. } => 2,
-            _ => 3,
+            PlanOp::FullCamera { .. } => 3,
+            _ => 4,
         }
     }
 }
@@ -112,7 +119,8 @@ pub(crate) fn landscapes() -> Vec<&'static str> {
     takeo_scenery::ALL.iter().map(|s| s.slug).collect()
 }
 
-fn schema(o: &DirectorOptions) -> Value {
+/// `cameras`: there are moments at which the camera fills the picture.
+fn schema(o: &DirectorOptions, cameras: bool) -> Value {
     use json::*;
     let op = |name: &str, fields: &[(&str, Value)]| {
         let mut all = vec![("op", json!({"type": "string", "enum": [name]}))];
@@ -221,6 +229,22 @@ fn schema(o: &DirectorOptions) -> Value {
     if may_restyle(o) {
         ops.push(op("background", &[("landscape", one_of(&landscapes(), ""))]));
     }
+    if cameras {
+        ops.push(op(
+            "full_camera",
+            &[
+                ("moment", string("Id from full_camera.")),
+                (
+                    "from_sentence",
+                    string("The first sentence of its new place, or empty to show the screen instead."),
+                ),
+                (
+                    "to_sentence",
+                    string("The last sentence of its new place, or empty."),
+                ),
+            ],
+        ));
+    }
     object(&[
         (
             "summary",
@@ -239,7 +263,7 @@ fn schema(o: &DirectorOptions) -> Value {
     ])
 }
 
-fn system_prompt(o: &DirectorOptions) -> String {
+fn system_prompt(o: &DirectorOptions, cameras: bool) -> String {
     let mut s = String::from(
         "You are the editor of a screen recording. You receive the project as one JSON object and answer with one \
          edit plan.\nThe app has already removed pauses, hesitations and immediate repetitions, and has zoomed on \
@@ -281,6 +305,13 @@ fn system_prompt(o: &DirectorOptions) -> String {
             "- background: only when `author_request` asks for a landscape or a place behind the recording.\n",
         );
     }
+    if cameras {
+        s.push_str(
+            "- full_camera: during the moments of that list the viewer sees only the person, who just talks, and \
+             not the screen: nothing can be zoomed or pointed at there. When they talk about something on the \
+             screen, show the screen instead, or move the moment to sentences that do not need it.\n",
+        );
+    }
     s.push_str(
         "- fix_text: names and terms the speech recogniser misheard, when the context makes the right word \
          certain. It changes the captions, not the voice.\nUse only the ids of the JSON. Copy quotes verbatim. \
@@ -312,9 +343,11 @@ pub(crate) fn direct(
     input["already_done"] = json!({
         "original_s": json::r1(report.original), "silences_cut": report.silences_cut,
         "hesitations_cut": report.fillers_cut, "repetitions_cut": report.retakes_cut, "zooms": report.zooms,
+        "full_camera_moments": report.camera,
     });
     input["author_request"] = clean_lines(&o.instructions, 2000).into();
-    let (system, schema) = (system_prompt(o), schema(o));
+    let cameras = !snap.cameras.is_empty();
+    let (system, schema) = (system_prompt(o, cameras), schema(o, cameras));
     let mut turns = vec![Turn::User(input.to_string())];
     let ask = |turns: &[Turn]| {
         client.ask_json(
@@ -331,7 +364,7 @@ pub(crate) fn direct(
             "o plano de edição veio sem a lista de edições".into(),
         ));
     }
-    let mut board = Board::new(&snap, o, apply);
+    let mut board = Board::new(&snap, telemetry, o, apply);
     let (mut fixable, mut rejected) = board.run(&plan);
     if !fixable.is_empty() {
         // One chance to correct wrong ids and inexact quotes. What was accepted stays whatever happens here.
@@ -391,6 +424,7 @@ enum Family {
 
 struct Board<'a> {
     snap: &'a Snapshot<'a>,
+    telemetry: &'a HashMap<String, Telemetry>,
     options: &'a DirectorOptions,
     apply: Apply<'a>,
     doc: Project,
@@ -406,7 +440,12 @@ struct Board<'a> {
 }
 
 impl<'a> Board<'a> {
-    fn new(snap: &'a Snapshot<'a>, options: &'a DirectorOptions, apply: Apply<'a>) -> Self {
+    fn new(
+        snap: &'a Snapshot<'a>,
+        telemetry: &'a HashMap<String, Telemetry>,
+        options: &'a DirectorOptions,
+        apply: Apply<'a>,
+    ) -> Self {
         let p = snap.project;
         let mut doc = p.clone();
         let mut clips = p.clips.clone();
@@ -455,6 +494,7 @@ impl<'a> Board<'a> {
         }
         Self {
             snap,
+            telemetry,
             options,
             apply,
             map: TimelineMap::new(&doc),
@@ -546,7 +586,7 @@ impl<'a> Board<'a> {
             PlanOp::LowerThird { .. } | PlanOp::Callout { .. } => o.overlays,
             PlanOp::Zoom { .. } => o.zooms,
             PlanOp::Background { .. } => may_restyle(o),
-            PlanOp::FixText { .. } => true,
+            PlanOp::FullCamera { .. } | PlanOp::FixText { .. } => true,
         };
         if !allowed {
             return Err(no("the author switched this kind of edit off"));
@@ -683,6 +723,11 @@ impl<'a> Board<'a> {
                 scale,
                 hold_s,
             } => self.zoom(filled(click), filled(sentence), scale, hold_s),
+            PlanOp::FullCamera {
+                moment,
+                from_sentence,
+                to_sentence,
+            } => self.full_camera(&moment, filled(from_sentence), filled(to_sentence)),
             PlanOp::FixText {
                 sentence,
                 wrong: w,
@@ -918,6 +963,9 @@ impl<'a> Board<'a> {
         let Some(at) = start(&span) else {
             return Err(no("that moment is not in the video"));
         };
+        if space == Space::Screen && self.unseen(&self.map.resolve(&span)) {
+            return Err(no(UNSEEN));
+        }
         let texts = |k: &OverlayKind| {
             matches!(
                 k,
@@ -993,6 +1041,9 @@ impl<'a> Board<'a> {
         else {
             return Err(no("that moment is cut from the video, or too short to zoom"));
         };
+        if self.unseen(&shown) {
+            return Err(no(UNSEEN));
+        }
         let busy = self
             .doc
             .zooms
@@ -1010,6 +1061,88 @@ impl<'a> Board<'a> {
             ..Default::default()
         };
         self.emit_new(Family::Zooms, EditOp::PutZoom { zoom })
+    }
+
+    /// Whether the camera hides the screen at any of these stretches of the video.
+    fn unseen(&self, shown: &[TimeRange]) -> bool {
+        let full = self.doc.camera_spans.iter();
+        full.filter(|s| s.layout == CameraLayout::Full)
+            .flat_map(|s| self.map.resolve(&s.span))
+            .any(|r| shown.iter().any(|x| x.overlaps(&r)))
+    }
+
+    /// Nothing is done on the screen of a take, nor shown or pointed at: most of that is not in the JSON.
+    fn is_still(&self, take: &str, at: TimeRange) -> bool {
+        let Some(t) = self.snap.project.take(take) else {
+            return false;
+        };
+        let known = TakeAnalysis {
+            telemetry: self.telemetry.get(take).cloned(),
+            ..Default::default()
+        };
+        let any = AutoEditOptions {
+            talk_after: 0,
+            ..Default::default()
+        };
+        // The screen takes a moment to come back.
+        let at = TimeRange::new(at.start, (at.end + SEC).min(t.duration));
+        let still = still_stretches(t, &known, &any);
+        still.iter().any(|s| s.intersect(&at) == Some(at))
+    }
+
+    /// Moves a moment at which the camera fills the picture, or gives the screen back when there is no `from`.
+    fn full_camera(&mut self, moment: &str, from: Option<String>, to: Option<String>) -> Result<(), Refusal> {
+        let id = moment.trim().to_lowercase();
+        let old = self.snap.cameras.iter().find(|c| c.0 == id);
+        let (_, old) = old.ok_or_else(|| wrong(format!("unknown moment {id:?}")))?;
+        if old.origin == Origin::Manual {
+            return Err(no("the author placed that one"));
+        }
+        let Some(from) = from else {
+            return self.emit(vec![EditOp::Remove { id: old.id.clone() }], |_| Ok(()));
+        };
+        let (a, b) = (self.heard(&from)?, self.heard(to.as_ref().unwrap_or(&from))?);
+        if a.clip != b.clip || b.at.end < a.at.end {
+            return Err(wrong("from_sentence comes before to_sentence, in the same clip"));
+        }
+        let at = TimeRange::new(a.at.start, b.at.end);
+        if let Some(c) = self
+            .snap
+            .clicks
+            .iter()
+            .find(|c| c.2 == a.take && at.contains(c.3.t))
+        {
+            return Err(wrong(format!("{} happens there, and has to be seen", c.0)));
+        }
+        if !self.is_still(&a.take, at) {
+            return Err(wrong(
+                "something is done or shown on the screen there; choose other sentences",
+            ));
+        }
+        let span = Span::take(&a.take, at.start, at.end);
+        let shown = self.map.resolve(&span);
+        if shown.iter().map(TimeRange::len).sum::<Us>() < MIN_FULL {
+            return Err(wrong("too short; include more sentences"));
+        }
+        let there = |s: &Span| {
+            let r = self.map.resolve(s);
+            r.iter().any(|r| shown.iter().any(|x| x.overlaps(r)))
+        };
+        let doc = &self.doc;
+        if doc.zooms.iter().any(|z| there(&z.span))
+            || doc.full_spans.iter().any(|f| there(&f.span))
+            || doc.camera_spans.iter().any(|c| c.id != old.id && there(&c.span))
+        {
+            return Err(no(
+                "a zoom, a presentation or another place of the camera is there",
+            ));
+        }
+        let span = CameraSpan {
+            span,
+            origin: Origin::Ai,
+            ..old.clone()
+        };
+        self.emit(vec![EditOp::PutCameraSpan { span }], |_| Ok(()))
     }
 
     fn fix(&mut self, sentence: &str, was: &str, right: &str) -> Result<(), Refusal> {
