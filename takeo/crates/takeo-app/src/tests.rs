@@ -461,6 +461,31 @@ fn changes_are_written_once_after_they_settle() {
 }
 
 #[test]
+fn the_settings_say_when_the_camera_takes_the_screen() {
+    use crate::prefs::{t, K};
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        let mut h = app(Arc::default(), settings(lang), vec2(1360.0, 1500.0), 1.0);
+        h.state_mut().screen = Screen::Settings;
+        h.state_mut().prefs.tab = Tab::Auto;
+        h.run_steps(3);
+        let auto = |h: &Harness<App>| h.state().shell.settings.auto.clone();
+        assert!(auto(&h).talk_full);
+        h.get_by_label(&format!("{}: 15 s", t(K::MouseStill))).click();
+        h.run_steps(3);
+        assert_eq!(auto(&h).talk_after, 15 * SEC);
+        h.get_by_role_and_label(Role::Switch, t(K::Talk)).click();
+        h.run_steps(3);
+        assert!(!auto(&h).talk_full);
+        assert!(h.query_by_label(t(K::MouseStill)).is_none());
+        // It is one of the ways of moving the camera.
+        h.get_by_role_and_label(Role::Switch, t(K::Layouts)).click();
+        h.run_steps(3);
+        assert!(h.query_by_role_and_label(Role::Switch, t(K::Talk)).is_none());
+    }
+}
+
+#[test]
 fn a_dropped_video_becomes_a_project() {
     let _turn = speak(Lang::PtBr);
     let t = tempfile::tempdir().unwrap();

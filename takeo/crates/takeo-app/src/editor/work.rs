@@ -20,7 +20,8 @@ use takeo_core::geom::Rect;
 use takeo_core::model::*;
 use takeo_core::motion::MotionScene;
 use takeo_core::ops::EditOp;
-use takeo_core::time::SEC;
+use takeo_core::time::{Us, SEC};
+use takeo_engine::CameraMoments;
 
 enum Done {
     Background(String),
@@ -32,6 +33,8 @@ enum Done {
     Take(Box<Take>),
     Zooms(Vec<Zoom>),
     Faces(HashMap<Id, Vec<FaceAt>>),
+    /// With how long the mouse had to be still.
+    Talk(CameraMoments, Us),
     Translated(Vec<(Id, Translation)>),
     Meta(Metadata),
     Motion(MotionScene),
@@ -222,6 +225,34 @@ impl Work {
         })
         .face = true;
     }
+    /// The camera of the automatic edit alone, over the cuts as they are.
+    pub fn talk(
+        &mut self,
+        ctx: &egui::Context,
+        d: &Desk,
+        engine: &Arc<dyn Engine>,
+        options: &AutoEditOptions,
+    ) {
+        // It finds the face on the way, and asking twice is asking again.
+        self.jobs.retain(|j| {
+            if j.face {
+                j.cancel.store(true, Relaxed);
+            }
+            !j.face
+        });
+        self.looked.extend(d.p().takes.iter().map(|t| t.id.clone()));
+        let options = AutoEditOptions {
+            camera_layouts: true,
+            talk_full: true,
+            ..options.clone()
+        };
+        let (engine, dir, p) = (engine.clone(), d.doc.dir.clone(), d.doc.p().clone());
+        self.run(ctx, t(K::FindingTalk).into(), move |stop| {
+            let moments = engine.camera_moments(&dir, &p, &options, stop)?;
+            Ok(Done::Talk(moments, options.talk_after))
+        })
+        .face = true;
+    }
 
     pub fn ask(&mut self, ctx: &egui::Context, d: &Desk, engine: &Arc<dyn Engine>, cfg: AiConfig, what: Ask) {
         let (engine, p) = (engine.clone(), d.doc.p().clone());
@@ -400,6 +431,23 @@ fn finish(d: &mut Desk, done: Done) {
             keep_faces(&mut p, found);
             d.doc.replace(p);
             d.say(t(if seen { K::FaceFound } else { K::NoFace }), seen);
+        }
+        Done::Talk(moments, still) => {
+            let n = moments.spans.len();
+            let mut p = d.p().clone();
+            keep_faces(&mut p, moments.faces);
+            let before = p.camera_spans.len();
+            p.camera_spans.retain(|s| s.origin != Origin::Auto);
+            let gone = p.camera_spans.len() < before;
+            // Where two meet the last one wins, and that is the one made by hand.
+            p.camera_spans.splice(0..0, moments.spans);
+            d.doc.replace(p);
+            d.tidy();
+            match n {
+                0 => d.say(tf(K::NoTalkFound, &[("n", &(still / SEC))]), gone),
+                1 => d.say(t(K::DidCamera), true),
+                _ => d.say(tf(K::DidCameras, &[("n", &n)]), true),
+            }
         }
         Done::Translated(list) => {
             let mut captions = d.p().captions.clone();

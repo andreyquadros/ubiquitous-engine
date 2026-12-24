@@ -12,17 +12,18 @@ use egui::{pos2, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use parking_lot::{Mutex, MutexGuard};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use takeo_ai::{AssistantReply, ChatMessage};
-use takeo_core::autoedit::AutoEditReport;
+use takeo_core::autoedit::{AutoEditOptions, AutoEditReport};
 use takeo_core::geom::Rect as R;
 use takeo_core::motion::MotionScene;
 use takeo_core::scene::{Frame as Shot, SceneContext};
 use takeo_core::telemetry::Telemetry;
 use takeo_core::time::TimeRange;
-use takeo_engine::{AutoOutcome, ExportProgress, Stage};
+use takeo_engine::{AutoOutcome, CameraMoments, ExportProgress, Stage};
 
 mod camera;
 
@@ -298,7 +299,7 @@ impl Engine for Fake {
                 retakes_cut: 1,
                 sped_up: 3,
                 zooms: 9,
-                camera: 0,
+                camera: 4,
                 warnings: vec![],
             },
             summary: "Dei um título a cada parte e destaquei o botão de exportar.".into(),
@@ -313,6 +314,32 @@ impl Engine for Fake {
             std::thread::sleep(Duration::from_millis(3));
         }
         Ok(self.faces.lock().clone())
+    }
+    fn camera_moments(
+        &self,
+        _: &ProjectDir,
+        p: &Project,
+        options: &AutoEditOptions,
+        cancel: &AtomicBool,
+    ) -> Result<CameraMoments> {
+        while self.search.load(Relaxed) && !cancel.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        assert!(options.camera_layouts && options.talk_full, "it was asked for");
+        // The longer the mouse has to be still, the fewer there are.
+        let count = (30 * SEC - options.talk_after) / (7 * SEC);
+        let take = &p.takes[0].id;
+        Ok(CameraMoments {
+            spans: (0..count)
+                .map(|n| CameraSpan {
+                    id: new_id("cam"),
+                    span: Span::take(take, (4 + 9 * n) * SEC, (9 + 9 * n) * SEC),
+                    layout: CameraLayout::Full,
+                    origin: Origin::Auto,
+                })
+                .collect(),
+            faces: HashMap::from([(take.clone(), self.faces.lock().clone())]),
+        })
     }
     fn export(
         &self,

@@ -355,6 +355,15 @@ pub fn wide(ui: &mut Ui, text: &str) -> Response {
         egui::Button::new(RichText::new(text).size(13.0)).fill(Tokens::BG2),
     )
 }
+/// It stands out among those: what Takeo does by itself.
+pub fn automatic(ui: &mut Ui, text: &str) -> Response {
+    ui.add_sized(
+        [ui.available_width(), 36.0],
+        egui::Button::new(text)
+            .fill(Tokens::BG3)
+            .wrap_mode(egui::TextWrapMode::Extend),
+    )
+}
 /// The confirming button of a step that is not *the* action of the screen: coral stays for that one.
 pub fn strong(ui: &mut Ui, text: &str) -> Response {
     ui.add(

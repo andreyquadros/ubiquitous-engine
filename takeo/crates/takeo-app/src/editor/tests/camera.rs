@@ -375,8 +375,173 @@ fn turning_the_centre_on_looks_for_the_face() {
     assert_eq!(r.looked(), [RECORDED]);
 }
 
+// ------------------------------------------------------------------------- the camera takes the screen
+
+fn autos(p: &Project) -> Vec<&CameraSpan> {
+    p.camera_spans
+        .iter()
+        .filter(|s| s.origin == Origin::Auto)
+        .collect()
+}
+
 #[test]
-fn without_a_camera_there_is_nothing_to_dress() {
+fn the_camera_takes_the_screen_where_the_person_just_talks() {
+    let mut p = demo();
+    // Made by hand and by an automatic edit of before.
+    let mut old = p.camera_spans[0].clone();
+    (old.id, old.origin) = ("old".into(), Origin::Auto);
+    p.camera_spans.push(old);
+    let manual: Vec<CameraSpan> = p.camera_spans[..3].to_vec();
+    assert!(manual.iter().all(|s| s.origin == Origin::Manual));
+
+    let mut r = rig_with(Lang::PtBr, TALL, 1.0, p, Fake::default(), false);
+    *r.fake.faces.lock() = face();
+    r.d().tab = Tab::Camera;
+    r.settle();
+    r.finished();
+    r.key(Modifiers::COMMAND, Key::Z);
+    let before = r.p().clone();
+    r.click(t(K::TalkCut));
+    r.finished();
+    r.h.get_by_label("Sua câmera ocupa a tela em 3 momentos");
+    assert_eq!(autos(r.p()).len(), 3);
+    assert!(r.p().camera_spans.iter().all(|s| s.id != "old"));
+    // The scene obeys the last one, which is always one made by hand.
+    assert_eq!(r.p().camera_spans[3..], manual);
+    assert_eq!(r.p().take(RECORDED).unwrap().faces, Some(face()));
+    r.shot("camera-moments");
+    r.undone(&before);
+
+    // The time that was chosen is the one used, here and in the next automatic edit.
+    r.click(&format!("{}: 15 s", t(K::MouseStill)));
+    assert_eq!(r.h.state().shell.settings.auto.talk_after, 15 * SEC);
+    r.click(t(K::TalkCut));
+    r.finished();
+    assert_eq!(autos(r.p()).len(), 2);
+    r.click(&format!("{}: 30 s", t(K::MouseStill)));
+    r.click(t(K::TalkCut));
+    r.finished();
+    r.h.get_by_label("Não achei nenhum trecho só de fala com o mouse parado por 30 s");
+    assert_eq!(r.p().camera_spans, manual, "none is as true as three");
+}
+
+#[test]
+fn the_number_of_moments_is_said_in_both_languages() {
+    for (lang, one, none) in [
+        (
+            Lang::PtBr,
+            "Sua câmera ocupa a tela em 1 momento",
+            "Não achei nenhum trecho só de fala com o mouse parado por 30 s",
+        ),
+        (
+            Lang::En,
+            "Your camera fills the screen in 1 moment",
+            "I found no stretch where you just talk with the mouse still for 30 s",
+        ),
+    ] {
+        let mut r = panel(lang, TALL);
+        r.h.state_mut().shell.settings.auto.talk_after = 20 * SEC;
+        r.settle();
+        r.click(t(K::TalkCut));
+        r.finished();
+        r.h.get_by_label(one);
+        r.click(&format!("{}: 30 s", t(K::MouseStill)));
+        r.click(t(K::TalkCut));
+        r.finished();
+        r.h.get_by_label(none);
+    }
+}
+
+#[test]
+fn moments_found_late_or_cancelled_respect_what_was_done() {
+    let mut r = panel(Lang::PtBr, TALL);
+    let before = r.p().clone();
+    r.fake.search.store(true, Relaxed);
+    r.click(t(K::TalkCut));
+    r.h.get_by_label(t(K::FindingTalk));
+    r.click(t(K::Cancel));
+    r.finished();
+    assert_eq!(*r.p(), before);
+
+    // Asked for twice, only one of them counts.
+    r.click(t(K::TalkCut));
+    r.click(t(K::TalkCut));
+    r.click(t(K::LookCoral));
+    let mine = r.p().clone();
+    r.fake.search.store(false, Relaxed);
+    r.finished();
+    assert_eq!(autos(r.p()).len(), 3);
+    assert_eq!(r.p().camera, mine.camera);
+    r.undone(&mine);
+}
+
+#[test]
+fn an_automatic_moment_is_moved_stretched_and_deleted_like_any_other() {
+    let mut p = demo();
+    p.takes.iter_mut().for_each(|t| t.faces = Some(vec![]));
+    p.camera_spans = vec![CameraSpan {
+        id: "talk".into(),
+        span: Span::take(RECORDED, 5 * SEC, 15 * SEC),
+        layout: CameraLayout::Full,
+        origin: Origin::Auto,
+    }];
+    let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, p, Fake::default(), false);
+    let before = r.p().clone();
+    let place = |r: &Rig| {
+        let s = r.p().camera_spans[0].span.clone();
+        r.h.state().e.desk.doc.map().resolve(&s)[0]
+    };
+    let was = place(&r);
+    let b = r.item("Câmera: Câmera cheia");
+    let per_second = b.width() / (was.len() as f32 / SEC as f32);
+    r.drag(b.center(), b.center() + vec2(per_second * 3.0, 0.0));
+    let now = place(&r);
+    assert!(
+        (now.start - was.start - 3 * SEC).abs() < SEC / 2,
+        "{was:?} {now:?}"
+    );
+    // From now on it belongs to the person: another search leaves it.
+    assert_eq!(r.p().camera_spans[0].origin, Origin::Manual);
+    r.undone(&before);
+    let edge = r.item("Câmera: Câmera cheia").right_center() - vec2(3.0, 0.0);
+    r.drag(edge, edge - vec2(per_second * 2.0, 0.0));
+    assert!((was.end - place(&r).end - 2 * SEC).abs() < SEC / 2);
+    r.undone(&before);
+    r.d().select(Sel::Camera("talk".into()));
+    r.settle();
+    r.key(Modifiers::NONE, Key::Delete);
+    assert!(r.p().camera_spans.is_empty());
+    r.undone(&before);
+}
+
+#[test]
+fn the_automatic_edit_asks_when_the_camera_takes_the_screen() {
+    for (lang, tag) in [(Lang::PtBr, "pt"), (Lang::En, "en")] {
+        let mut r = rig_with(lang, (960.0, 600.0), 1.0, demo(), Fake::default(), false);
+        let auto = |r: &Rig| r.h.state().shell.settings.auto.clone();
+        r.d().ask = Some(Ask::AutoEdit);
+        r.settle();
+        r.shot(&format!("auto-talk-{tag}"));
+        assert!(auto(&r).talk_full && r.chosen(t(K::OptTalk)));
+        r.click(&format!("{}: 15 s", t(K::MouseStill)));
+        assert_eq!(auto(&r).talk_after, 15 * SEC);
+        r.click(t(K::OptTalk));
+        assert!(!auto(&r).talk_full);
+        assert!(r.h.query_by_label(t(K::MouseStill)).is_none());
+        // Without the camera there is nothing to choose about it.
+        r.click(t(K::OptCamera));
+        assert!(r.h.query_by_label(t(K::OptTalk)).is_none());
+        r.click(t(K::OptCamera));
+        r.click(t(K::OptTalk));
+        r.click(t(K::AutoBegin));
+        r.finished();
+        r.h.get_by_label(&tf(K::DidCameras, &[("n", &4)]));
+        r.shot(&format!("auto-talk-done-{tag}"));
+    }
+}
+
+#[test]
+fn without_a_camera_there_is_nothing_to_dress_nor_to_cut_to() {
     let mut p = demo();
     p.takes.iter_mut().for_each(|t| t.camera = None);
     let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, p, Fake::default(), false);
@@ -385,4 +550,7 @@ fn without_a_camera_there_is_nothing_to_dress() {
     r.h.get_by_label(t(K::NoCamera));
     assert!(r.h.query_by_label(t(K::LooksTitle)).is_none());
     assert!(r.looked().is_empty() && !r.face_job());
+    r.d().ask = Some(Ask::AutoEdit);
+    r.settle();
+    assert!(r.h.query_by_label(t(K::OptTalk)).is_none());
 }

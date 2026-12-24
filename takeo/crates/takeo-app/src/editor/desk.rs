@@ -105,6 +105,8 @@ pub enum Ask {
     AutoZoom(f32),
     /// Looks for the person's face again.
     Face,
+    /// The camera takes the screen where the person just talks.
+    Talk,
     Translate(String),
     Metadata,
     Motion(String),

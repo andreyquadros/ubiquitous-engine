@@ -12,8 +12,8 @@ use egui::{Align, Layout, RichText, Ui};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
-use takeo_core::autoedit::AutoEditReport;
-use takeo_core::time::MS;
+use takeo_core::autoedit::{AutoEditOptions, AutoEditReport};
+use takeo_core::time::{Us, MS, SEC};
 use takeo_engine::{AutoOutcome, AutoRequest, Stage, Transcriber};
 
 enum News {
@@ -149,7 +149,7 @@ impl Auto {
         &mut self,
         ctx: &egui::Context,
         d: &mut Desk,
-        options: &mut takeo_core::autoedit::AutoEditOptions,
+        options: &mut AutoEditOptions,
         ai: bool,
     ) -> Option<String> {
         let state = self.state.as_mut()?;
@@ -163,7 +163,8 @@ impl Auto {
                 match state {
                     State::Options { note } => {
                         head(ui, ic::MAGIC_WAND, t(K::AutoEdit), t(K::AutoIntro));
-                        choices(ui, options);
+                        let camera = d.p().takes.iter().any(|t| t.camera.is_some());
+                        choices(ui, options, camera);
                         if ai {
                             kit::caption(ui, t(K::AutoNote));
                             ui.add(
@@ -238,7 +239,16 @@ fn head(ui: &mut Ui, icon: &str, title: &str, text: &str) {
     ui.add_space(4.0);
 }
 
-fn choices(ui: &mut Ui, o: &mut takeo_core::autoedit::AutoEditOptions) {
+/// How long the mouse has to be still for the camera to take the screen of whoever just talks.
+pub fn stillness(ui: &mut Ui, still: &mut Us) {
+    kit::caption(ui, t(K::MouseStill));
+    let all = [5, 8, 15, 30].map(|n| (n * SEC, tf(K::SecondsN, &[("n", &n)])));
+    let all = all.each_ref().map(|(v, name)| (*v, name.as_str()));
+    kit::segments(ui, t(K::MouseStill), still, &all);
+}
+
+/// `camera`: whether the person was filmed.
+fn choices(ui: &mut Ui, o: &mut AutoEditOptions, camera: bool) {
     kit::halves(ui, |c| {
         let ui = &mut c[0];
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -275,6 +285,13 @@ fn choices(ui: &mut Ui, o: &mut takeo_core::autoedit::AutoEditOptions) {
         ) {
             (o.min_silence, o.padding) =
                 [(1200 * MS, 250 * MS), (700 * MS, 140 * MS), (400 * MS, 90 * MS)][pace];
+        }
+    }
+    if camera && o.camera_layouts {
+        ui.add_space(4.0);
+        kit::switch(ui, t(K::OptTalk), &mut o.talk_full);
+        if o.talk_full {
+            stillness(ui, &mut o.talk_after);
         }
     }
 }
@@ -354,6 +371,7 @@ fn summary(ui: &mut Ui, r: &AutoEditReport, said: &str, warnings: &[String]) {
         ),
         (r.sped_up, K::DidFast, K::DidFasts, ic::GAUGE),
         (r.zooms, K::DidZoom, K::DidZooms, ic::MAGNIFYING_GLASS_PLUS),
+        (r.camera, K::DidCamera, K::DidCameras, ic::USER_RECTANGLE),
     ];
     for (n, one, many, icon) in facts.into_iter().filter(|f| f.0 > 0) {
         ui.horizontal(|ui| {

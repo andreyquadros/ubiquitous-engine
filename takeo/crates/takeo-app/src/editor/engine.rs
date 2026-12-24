@@ -5,12 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use takeo_ai::{AiConfig, AssistantReply, ChatMessage};
+use takeo_core::autoedit::AutoEditOptions;
 use takeo_core::model::{ExportSettings, FaceAt, Metadata, Project, Take, TextCue};
 use takeo_core::motion::MotionScene;
 use takeo_core::scene::Frame;
 use takeo_core::telemetry::Telemetry;
 use takeo_core::time::Us;
-use takeo_engine::{AutoOutcome, AutoRequest, ExportJob, ExportProgress, Player, ProjectDir, Stage};
+use takeo_engine::{
+    AutoOutcome, AutoRequest, CameraMoments, ExportJob, ExportProgress, Player, ProjectDir, Stage,
+};
 use takeo_render::{Gpu, Renderer, RendererOptions};
 
 pub type Result<T> = anyhow::Result<T>;
@@ -56,6 +59,14 @@ pub trait Engine: Send + Sync + 'static {
     ) -> Result<AutoOutcome>;
     /// Where the person's face is along a take; empty when nobody is seen.
     fn find_faces(&self, dir: &ProjectDir, take: &Take, cancel: &AtomicBool) -> Result<Vec<FaceAt>>;
+    /// What the automatic edit does with the camera, over the project as it is.
+    fn camera_moments(
+        &self,
+        dir: &ProjectDir,
+        p: &Project,
+        options: &AutoEditOptions,
+        cancel: &AtomicBool,
+    ) -> Result<CameraMoments>;
     fn export(
         &self,
         dir: &ProjectDir,
@@ -167,6 +178,15 @@ impl Engine for Native {
     }
     fn find_faces(&self, dir: &ProjectDir, take: &Take, cancel: &AtomicBool) -> Result<Vec<FaceAt>> {
         takeo_engine::find_faces(dir, take, &mut |_| {}, cancel)
+    }
+    fn camera_moments(
+        &self,
+        dir: &ProjectDir,
+        p: &Project,
+        options: &AutoEditOptions,
+        cancel: &AtomicBool,
+    ) -> Result<CameraMoments> {
+        takeo_engine::camera_moments(dir, p, options, &mut |_| {}, cancel)
     }
     fn export(
         &self,

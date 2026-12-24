@@ -24,7 +24,7 @@ use std::sync::Arc;
 use takeo_ai::{AiConfig, AiError, Provider};
 use takeo_core::geom::Color;
 use takeo_core::model::FontFamily;
-use takeo_core::time::MS;
+use takeo_core::time::{MS, SEC};
 
 crate::messages! {
     Back: "Voltar", "Back";
@@ -76,6 +76,9 @@ crate::messages! {
     FullHelp: "Slides e vídeos em tela cheia ocupam o quadro inteiro.", "Slides and full screen videos fill the whole frame.";
     Layouts: "Trocar a posição da câmera", "Change the camera position";
     LayoutsHelp: "Você em destaque quando explica, no canto quando mostra a tela.", "You take the frame when you explain, and a corner when you show the screen.";
+    Talk: "Câmera em tela cheia quando eu só falo", "Full-screen camera when I just talk";
+    TalkHelp: "Enquanto o mouse fica parado, o seu rosto ocupa o vídeo todo.", "While the mouse is still, your face takes the whole video.";
+    MouseStill: "Mouse parado por", "Mouse still for";
     Finish: "Acabamento", "Finish";
     Captions: "Legendas", "Captions";
     CaptionsHelp: "Feitas a partir da sua voz.", "Made from your voice.";
@@ -830,6 +833,16 @@ fn auto(ui: &mut Ui, shell: &mut Shell) {
     }
     toggle(ui, &mut a.full_screen, K::Full, Some(K::FullHelp));
     toggle(ui, &mut a.camera_layouts, K::Layouts, Some(K::LayoutsHelp));
+    if a.camera_layouts {
+        toggle(ui, &mut a.talk_full, K::Talk, Some(K::TalkHelp));
+    }
+    if a.camera_layouts && a.talk_full {
+        row(ui, t(K::MouseStill), "", |ui| {
+            let all = [5, 8, 15, 30].map(|n| (n * SEC, tf(K::PauseS, &[("n", &n)])));
+            let all = all.each_ref().map(|(v, name)| (*v, name.as_str()));
+            segmented(ui, t(K::MouseStill), &mut a.talk_after, &all);
+        });
+    }
     ui.add_space(26.0);
     heading(ui, t(K::Cuts));
     toggle(ui, &mut a.cut_silences, K::Silences, Some(K::SilencesHelp));

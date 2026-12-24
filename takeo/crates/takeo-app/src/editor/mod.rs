@@ -39,6 +39,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use takeo_ai::AiConfig;
+use takeo_core::autoedit::AutoEditOptions;
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
 use takeo_core::time::{Us, SEC};
@@ -285,7 +286,7 @@ impl Editor {
         let later = std::mem::take(&mut self.work.later);
         self.bring(&ctx, later);
         if let Some(a) = self.desk.ask.take() {
-            self.attend(&ctx, frame, a, ai, &mut go);
+            self.attend(&ctx, frame, a, ai, &shell.settings.auto, &mut go);
         }
         if let Some(e) = self.desk.doc.error.take() {
             self.desk.complain(e);
@@ -649,6 +650,7 @@ impl Editor {
         frame: &eframe::Frame,
         ask: Ask,
         ai: Option<AiConfig>,
+        auto: &AutoEditOptions,
         go: &mut Option<Go>,
     ) {
         let d = &mut self.desk;
@@ -663,6 +665,7 @@ impl Editor {
             Ask::AutoEdit => self.auto.ask(),
             Ask::AutoZoom(scale) => self.work.zooms(ctx, d, &self.engine, scale),
             Ask::Face => self.work.face(ctx, d, &self.engine, true),
+            Ask::Talk => self.work.talk(ctx, d, &self.engine, auto),
             Ask::Pen => match self.stage.pen.take() {
                 Some(pen) => {
                     pen.commit(d);

@@ -275,6 +275,15 @@ crate::messages! {
     TonePurple: "Roxo", "Purple";
     TonePink: "Rosa", "Pink";
     ToneOther: "Outra cor", "Another color";
+    TalkCut: "Cortar para mim quando eu só falo", "Cut to me when I just talk";
+    TalkHint: "Onde você só fala, com o mouse parado, a sua câmera ocupa a tela.", "Where you just talk, with the mouse still, your camera fills the screen.";
+    MouseStill: "Mouse parado por", "Mouse still for";
+    SecondsN: "{n} s", "{n} s";
+    FindingTalk: "Procurando onde você só fala…", "Finding where you just talk…";
+    DidCamera: "Sua câmera ocupa a tela em 1 momento", "Your camera fills the screen in 1 moment";
+    DidCameras: "Sua câmera ocupa a tela em {n} momentos", "Your camera fills the screen in {n} moments";
+    NoTalkFound: "Não achei nenhum trecho só de fala com o mouse parado por {n} s", "I found no stretch where you just talk with the mouse still for {n} s";
+    CameraFull: "Câmera cheia", "Full camera";
     FaceTitle: "Seu rosto", "Your face";
     CenterFace: "Centralizar o rosto", "Center my face";
     CenterFaceHint: "Mantém você no meio, mesmo quando se mexe.", "Keeps you in the middle, even when you move.";
@@ -504,6 +513,7 @@ crate::messages! {
     OptZooms: "Zooms automáticos", "Automatic zooms";
     OptFull: "Tela cheia ao apresentar", "Full screen to present";
     OptCamera: "Mover a câmera", "Move the camera";
+    OptTalk: "Câmera em tela cheia quando eu só falo", "Full-screen camera when I just talk";
     OptOpening: "Cartela de abertura", "Opening title";
     OptRhythm: "Ritmo dos cortes", "Rhythm of the cuts";
     AutoNote: "Algum pedido especial?", "Any special request?";

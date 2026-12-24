@@ -2,6 +2,7 @@
 
 use super::portrait::{self, CORAL, VIOLET};
 use super::tune;
+use crate::editor::auto;
 use crate::editor::desk::{Ask, Desk, Sel};
 use crate::editor::doc::number;
 use crate::editor::geometry::active;
@@ -181,6 +182,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
     shadow(ui, d, &tones);
     place(ui, d);
     face(ui, d);
+    talk(ui, d, settings);
     ui.add_space(14.0);
     change(d, |c| {
         kit::switch(ui, t(K::Mirror), &mut c.mirror);
@@ -372,6 +374,23 @@ fn face(ui: &mut Ui, d: &mut Desk) {
     } else if faces.all(|f| f.as_ref().is_some_and(|f| f.is_empty())) {
         kit::note(ui, t(K::NoFace));
     }
+}
+
+/// The part of the automatic edit that gives the screen to the person, alone.
+fn talk(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
+    // A camera that is not in a corner has nowhere to come from.
+    if !matches!(
+        d.p().camera.layout,
+        CameraLayout::Corner { .. } | CameraLayout::Free { .. }
+    ) {
+        return;
+    }
+    kit::title(ui, t(K::LayoutFull));
+    auto::stillness(ui, &mut settings.auto.talk_after);
+    if kit::automatic(ui, t(K::TalkCut)).clicked() {
+        d.ask = Some(Ask::Talk);
+    }
+    kit::note(ui, t(K::TalkHint));
 }
 
 /// The look of this camera as that of the next recordings.
