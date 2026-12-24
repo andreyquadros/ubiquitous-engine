@@ -133,7 +133,7 @@ pub(crate) fn watch(
     progress: &mut dyn FnMut(f32),
     cancel: &AtomicBool,
 ) -> Result<Seen, Error> {
-    let takes = p.takes.iter().filter(|t| t.camera.is_some());
+    let takes = p.takes.iter().filter(|t| p.camera.enabled && t.camera.is_some());
     let takes: Vec<(&Take, &TakeAnalysis)> = takes.filter_map(|t| Some((t, analyses.get(&t.id)?))).collect();
     // Seconds to look at: the screen every other one, where it stands still, and the camera all along.
     let still = takes
@@ -142,7 +142,7 @@ pub(crate) fn watch(
     let still: Vec<Vec<TimeRange>> = still.collect();
     let screen = |i: usize| still[i].iter().map(|r| r.len()).sum::<Us>() / 2;
     let camera = |i: usize| {
-        if takes[i].0.faces.is_none() {
+        if p.camera.center_face && takes[i].0.faces.is_none() {
             takes[i].0.duration
         } else {
             0
@@ -174,7 +174,7 @@ pub(crate) fn watch(
                 }
                 Err(_) if cancel.load(Ordering::Relaxed) => return Err(Error::Cancelled),
                 Err(e) => seen.warnings.push(format!(
-                    "O rosto em “{}” não pôde ser procurado: {e:#}.",
+                    "A câmera de “{}” não pôde ser centralizada no rosto: {e:#}.",
                     label(t)
                 )),
             }

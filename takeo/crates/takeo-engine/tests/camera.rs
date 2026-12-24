@@ -344,6 +344,13 @@ fn a_camera_that_cannot_be_read_stops_nothing() {
     let done = edit(&dir, &p, &AutoRequest::default());
     assert_eq!(done.project.takes[0].faces, None);
     assert_eq!(done.warnings.len(), 1, "{:?}", done.warnings);
-    assert!(done.warnings[0].starts_with("O rosto em “Gravação 1” não pôde ser procurado: "));
+    assert!(done.warnings[0].starts_with("A câmera de “Gravação 1” não pôde ser centralizada no rosto: "));
     assert!(!done.project.zooms.is_empty());
+    // It takes minutes, and nobody waits for what will not be used.
+    let unused: [fn(&mut CameraStyle); 2] = [|c| c.enabled = false, |c| c.center_face = false];
+    for change in unused {
+        let mut p = p.clone();
+        change(&mut p.camera);
+        assert_eq!(edit(&dir, &p, &AutoRequest::default()).warnings, [""; 0]);
+    }
 }
