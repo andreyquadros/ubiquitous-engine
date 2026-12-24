@@ -1,7 +1,7 @@
 //! Widgets of the editor. All of them have a name for screen readers, show the focus and work with the keyboard.
 
 use crate::theme::{mono, semibold, Tokens};
-use crate::widgets::color_button;
+use crate::widgets::{color_button, mixer};
 use egui::{
     pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers,
     Painter, Rect, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2,
@@ -475,6 +475,85 @@ pub fn color_row(ui: &mut Ui, label: &str, v: &mut Color, presets: &[Color]) -> 
         }
         changed
     })
+}
+/// Samples of colour always in sight: `None` is no colour at all, and the last one opens every other.
+pub fn swatches(
+    ui: &mut Ui,
+    label: &str,
+    other: &str,
+    now: Option<Color>,
+    items: &[(Option<Color>, &str)],
+) -> Option<Option<Color>> {
+    const CELL: f32 = 24.0;
+    const COLUMNS: usize = 8;
+    let rows = (items.len() + 1).div_ceil(COLUMNS) as f32;
+    let size = vec2(ui.available_width(), rows * (CELL + 6.0) - 6.0);
+    let (all, _) = ui.allocate_exact_size(size, Sense::hover());
+    let step = (all.width() - CELL) / (COLUMNS - 1) as f32;
+    let base = ui.scope_id().with(label);
+    let sample = |i: usize, on: bool, name: &str| {
+        let at = vec2((i % COLUMNS) as f32 * step, (i / COLUMNS) as f32 * (CELL + 6.0));
+        let r = Rect::from_min_size(all.min + at, Vec2::splat(CELL));
+        let resp = ui.interact(r, base.with(i), Sense::click());
+        let full = format!("{label}: {name}");
+        resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, ui.is_enabled(), on, &full));
+        if on || resp.hovered() || resp.has_focus() {
+            let c = if on || resp.has_focus() {
+                Tokens::FOCUS
+            } else {
+                Tokens::TEXT3
+            };
+            ui.painter().circle_stroke(r.center(), 11.5, Stroke::new(1.5, c));
+        }
+        resp.on_hover_text(name)
+    };
+    let mut chosen = None;
+    for (i, (c, name)) in items.iter().enumerate() {
+        let resp = sample(i, now == *c, name);
+        let (p, at) = (ui.painter(), resp.rect.center());
+        let edge = Stroke::new(1.0, Color32::from_white_alpha(50));
+        match c {
+            Some(c) => {
+                p.circle(at, 9.0, col(*c), edge);
+            }
+            None => {
+                p.circle(at, 9.0, Tokens::BG2, Stroke::new(1.0, Tokens::TEXT3));
+                let d = vec2(5.0, -5.0);
+                p.line_segment([at - d, at + d], Stroke::new(1.5, Tokens::DANGER));
+            }
+        }
+        if resp.clicked() {
+            chosen = Some(*c);
+        }
+    }
+    let own = now.filter(|_| items.iter().all(|i| i.0 != now));
+    let resp = sample(items.len(), own.is_some(), other);
+    rainbow(ui.painter(), resp.rect.center(), 9.0);
+    if let Some(c) = own {
+        ui.painter()
+            .circle(resp.rect.center(), 5.5, col(c), Stroke::new(1.5, Tokens::BG1));
+    }
+    let mut c = col(now.unwrap_or(Color::WHITE));
+    if mixer(&resp, &mut c) {
+        chosen = Some(Some(color(c)));
+    }
+    chosen
+}
+/// Every hue around a white middle.
+fn rainbow(p: &Painter, c: egui::Pos2, r: f32) {
+    let mut m = egui::Mesh::default();
+    m.colored_vertex(c, Color32::WHITE);
+    for i in 0..=24 {
+        let k = i as f32 / 24.0;
+        let hue = egui::ecolor::Hsva::new(k, 0.85, 1.0, 1.0);
+        m.colored_vertex(c + Vec2::angled(k * std::f32::consts::TAU) * r, hue.into());
+    }
+    for i in 1..=24 {
+        m.add_triangle(0, i, i + 1);
+    }
+    p.add(m);
+    // A mesh has a hard edge.
+    p.circle_stroke(c, r, Stroke::new(1.5, Tokens::BG1));
 }
 /// A round sample of a colour.
 pub fn dot(ui: &mut Ui, c: Color, on: bool, label: &str) -> Response {

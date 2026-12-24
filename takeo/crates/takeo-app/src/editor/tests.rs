@@ -24,6 +24,8 @@ use takeo_core::telemetry::Telemetry;
 use takeo_core::time::TimeRange;
 use takeo_engine::{AutoOutcome, ExportProgress, Stage};
 
+mod camera;
+
 // ------------------------------------------------------------------------------------------ stand-in
 
 #[derive(Default)]

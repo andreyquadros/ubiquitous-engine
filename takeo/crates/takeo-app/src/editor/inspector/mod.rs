@@ -7,6 +7,7 @@ mod clip;
 mod elements;
 mod look;
 mod pointer;
+pub mod portrait;
 mod publish;
 mod sound;
 mod zoom;
