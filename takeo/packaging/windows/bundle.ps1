@@ -40,8 +40,9 @@ if ($env:CI) {
   $shown = (Get-Item "$dir\Takeo.exe").VersionInfo.ProductVersion
   if ($shown -ne $Version) { throw "Takeo.exe says it is version '$shown'" }
   # The signature is of a key of the test: the program under test runs the installer that the test has checked.
+  # With `--workspace` it is the test that the workflow has already compiled.
   $env:TAKEO_PACKAGED = $out
-  cargo test --locked -p takeo-update --test change
+  cargo test --locked --workspace --test change
   if ($LASTEXITCODE) { throw "update of the installed Takeo: $LASTEXITCODE" }
 }
 Write-Output $out

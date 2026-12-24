@@ -8,5 +8,6 @@ APP="${RUNNER_TEMP:-/tmp}/Takeo.app"
 "$APP/Contents/MacOS/Takeo" --self-test
 if [[ -n "${CI:-}" ]]; then
   # The signature is of a key of the test: the program under test puts in place what the test has checked and prepared.
-  TAKEO_PACKAGED="$(echo "$PWD"/dist/Takeo-*.app.tar.gz)" cargo test --locked -p takeo-update --test change
+  # With `--workspace` it is the test that the workflow has already compiled.
+  TAKEO_PACKAGED="$(echo "$PWD"/dist/Takeo-*.app.tar.gz)" cargo test --locked --workspace --test change
 fi
