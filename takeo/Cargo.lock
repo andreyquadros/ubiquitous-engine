@@ -5028,6 +5028,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "takeo-scenery"
+version = "0.1.0"
+dependencies = [
+ "image",
+]
+
+[[package]]
 name = "takeo-speech"
 version = "0.1.0"
 dependencies = [

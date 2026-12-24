@@ -45,6 +45,7 @@ packaging/windows/bundle.ps1  # instalador (PowerShell)
 | `takeo-capture` | Gravação (ScreenCaptureKit, Windows Graphics Capture) |
 | `takeo-media` | Codificação e leitura de vídeo e áudio (AVFoundation, Media Foundation) |
 | `takeo-render` | Compositor em wgpu, o mesmo na prévia e na exportação |
+| `takeo-scenery` | As paisagens que vêm com o Takeo, para o fundo dos vídeos |
 | `takeo-speech` | Reconhecimento de voz local |
 | `takeo-ai` | Provedores de IA, diretor e assistente |
 | `takeo-engine` | Projeto, processo automático, prévia e exportação |

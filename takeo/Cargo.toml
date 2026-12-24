@@ -20,6 +20,7 @@ takeo-render = { path = "crates/takeo-render" }
 takeo-engine = { path = "crates/takeo-engine" }
 takeo-ai = { path = "crates/takeo-ai" }
 takeo-speech = { path = "crates/takeo-speech" }
+takeo-scenery = { path = "crates/takeo-scenery" }
 
 anyhow = "1.0"
 bytemuck = { version = "1.21", features = ["derive"] }
