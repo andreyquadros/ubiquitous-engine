@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::AtomicBool;
-use takeo_core::autoedit::{AutoEditReport, MIN_FULL};
+use takeo_core::autoedit::{still_stretches, AutoEditOptions, AutoEditReport, TakeAnalysis, MIN_FULL};
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::model::*;
 use takeo_core::ops::{EditOp, OpError};
@@ -344,7 +344,7 @@ pub(crate) fn direct(
             "o plano de edição veio sem a lista de edições".into(),
         ));
     }
-    let mut board = Board::new(&snap, o, apply);
+    let mut board = Board::new(&snap, telemetry, o, apply);
     let (mut fixable, mut rejected) = board.run(&plan);
     if !fixable.is_empty() {
         // One chance to correct wrong ids and inexact quotes. What was accepted stays whatever happens here.
@@ -404,6 +404,7 @@ enum Family {
 
 struct Board<'a> {
     snap: &'a Snapshot<'a>,
+    telemetry: &'a HashMap<String, Telemetry>,
     options: &'a DirectorOptions,
     apply: Apply<'a>,
     doc: Project,
@@ -419,7 +420,12 @@ struct Board<'a> {
 }
 
 impl<'a> Board<'a> {
-    fn new(snap: &'a Snapshot<'a>, options: &'a DirectorOptions, apply: Apply<'a>) -> Self {
+    fn new(
+        snap: &'a Snapshot<'a>,
+        telemetry: &'a HashMap<String, Telemetry>,
+        options: &'a DirectorOptions,
+        apply: Apply<'a>,
+    ) -> Self {
         let p = snap.project;
         let mut doc = p.clone();
         let mut clips = p.clips.clone();
@@ -468,6 +474,7 @@ impl<'a> Board<'a> {
         }
         Self {
             snap,
+            telemetry,
             options,
             apply,
             map: TimelineMap::new(&doc),
@@ -1036,6 +1043,25 @@ impl<'a> Board<'a> {
             .any(|r| shown.iter().any(|x| x.overlaps(&r)))
     }
 
+    /// Nothing is done on the screen of a take, nor shown or pointed at: most of that is not in the JSON.
+    fn is_still(&self, take: &str, at: TimeRange) -> bool {
+        let Some(t) = self.snap.project.take(take) else {
+            return false;
+        };
+        let known = TakeAnalysis {
+            telemetry: self.telemetry.get(take).cloned(),
+            ..Default::default()
+        };
+        let any = AutoEditOptions {
+            talk_after: 0,
+            ..Default::default()
+        };
+        // The screen takes a moment to come back.
+        let at = TimeRange::new(at.start, (at.end + SEC).min(t.duration));
+        let still = still_stretches(t, &known, &any);
+        still.iter().any(|s| s.intersect(&at) == Some(at))
+    }
+
     /// Moves a moment at which the camera fills the picture, or gives the screen back when there is no `from`.
     fn full_camera(&mut self, moment: &str, from: Option<String>, to: Option<String>) -> Result<(), Refusal> {
         let id = moment.trim().to_lowercase();
@@ -1059,6 +1085,11 @@ impl<'a> Board<'a> {
             .find(|c| c.2 == a.take && at.contains(c.3.t))
         {
             return Err(wrong(format!("{} happens there, and has to be seen", c.0)));
+        }
+        if !self.is_still(&a.take, at) {
+            return Err(wrong(
+                "something is done or shown on the screen there; choose other sentences",
+            ));
         }
         let span = Span::take(&a.take, at.start, at.end);
         let shown = self.map.resolve(&span);

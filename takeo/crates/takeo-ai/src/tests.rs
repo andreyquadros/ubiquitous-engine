@@ -839,6 +839,38 @@ fn director_moves_the_moments_of_the_camera_with_the_real_operations() {
     director_moves_the_moments_of_the_camera(ops::apply_ai);
 }
 
+#[test]
+fn a_moment_of_the_camera_never_goes_over_what_is_done() {
+    // The model does not see the typing.
+    let s = Server::new(vec![
+        say(plan(json!([
+            {"op": "full_camera", "moment": "f1", "from_sentence": "s11", "to_sentence": "s12"},
+        ]))),
+        say(plan(json!([
+            {"op": "full_camera", "moment": "f1", "from_sentence": "s13", "to_sentence": "s14"},
+        ]))),
+    ]);
+    let mut p = project();
+    p.camera_spans = vec![full_camera("a", 30, 40, Origin::Auto)];
+    let mut hand = telemetry();
+    for t in hand.values_mut() {
+        t.typing = (0..20).map(|i| 52 * SEC + i * 200 * MS).collect();
+    }
+    let done = s.ai(Provider::Anthropic).direct_with(
+        &p,
+        &AutoEditReport::default(),
+        &hand,
+        &DirectorOptions::default(),
+        &mut ops::apply_ai,
+        &calm(),
+    );
+    let d = done.unwrap();
+    assert_eq!(d.rejected, [""; 0]);
+    let q = after_by(&p, &d.ops, ops::apply_ai);
+    let at = Span::take("take-interno", 60_100 * MS, 66_500 * MS);
+    assert_eq!(q.camera_spans[0].span, at);
+}
+
 /// Where somebody's face is in the picture is nobody's business but the computer's that looked for it.
 #[test]
 fn where_the_face_is_stays_here() {
