@@ -1344,11 +1344,16 @@ impl Recording for Session {
         *part(&mut self.starting.lock()) = true;
         let (devices, starting) = (self.devices.clone(), self.starting.clone());
         let health = self.shared.health.clone();
+        let view = self.cfg.view.clone().filter(|_| matches!(what, Extra::Camera(_)));
         std::thread::Builder::new()
             .name("takeo-turn-on".into())
             .spawn(move || {
                 if let Err(e) = devices.turn_on(what) {
                     tracing::warn!("{name}: {e}");
+                    // A picture that is still there would be of a camera that films no more.
+                    if let Some(v) = view {
+                        v.clear();
+                    }
                     health.did_not_turn_on(name, e);
                 }
                 *part(&mut starting.lock()) = false;
@@ -1378,12 +1383,14 @@ impl Recording for Session {
             // The time of the take stands still during a pause, and the microphone goes on from where it was. What
             // played or was dark before it may be over after it: that is found out again.
             let view = self.cfg.view.as_ref().filter(|_| parts.camera && !paused);
+            // A camera that is on and sends nothing shows nothing, which is not the same as not knowing.
+            let picture = view.map(|v| v.latest().unwrap_or_default());
             let said = watch.see(
                 elapsed,
                 Now {
                     mic: (parts.mic && same).then_some(mic_level),
                     system: self.ears.level().filter(|_| !parts.system && !paused),
-                    camera: view.and_then(|v| v.latest()).as_deref(),
+                    camera: picture.as_deref(),
                 },
             );
             if paused {
@@ -1824,17 +1831,18 @@ mod tests {
             assert!(matches!(e, CaptureError::Permission(p) if p == needs));
         }
         fake.denied.store(false, Relaxed);
+        let view = s.cfg.view.clone().unwrap();
         let mut warnings = vec![];
         for (what, e, said) in [
             (
                 Extra::Camera("c".into()),
-                CaptureError::Device("câmera: não está conectado".into()),
-                "a câmera não ligou: não está conectado",
+                CaptureError::Device("câmera: o dispositivo não está conectado".into()),
+                "a câmera não ligou: o dispositivo não está conectado",
             ),
             (
                 Extra::Camera("c".into()),
-                CaptureError::Device("câmera: não está conectado".into()),
-                "a câmera não ligou: não está conectado",
+                CaptureError::Device("câmera: o dispositivo não está conectado".into()),
+                "a câmera não ligou: o dispositivo não está conectado",
             ),
             (
                 MIC("a"),
@@ -1847,12 +1855,19 @@ mod tests {
                 "o som do sistema não ligou: o sistema não respondeu (início da captura)",
             ),
         ] {
+            let camera = matches!(what, Extra::Camera(_));
             s.add(what).unwrap();
+            view.show(8, 8, vec![200; 256]);
             answer.send(Err(e)).unwrap();
             warnings.push(said.to_string());
             soon(said, || s.status().warnings == warnings);
             soon("over", || *s.starting.lock() == Parts::default());
             assert_eq!(s.status().parts, Parts::default());
+            assert_eq!(
+                view.latest().is_none(),
+                camera,
+                "a face that nobody films any more"
+            );
         }
         // Now it is there.
         s.add(Extra::Camera("c".into())).unwrap();
@@ -1876,7 +1891,9 @@ mod tests {
             }
             let answer = answer.send(match works {
                 true => Ok(()),
-                false => Err(CaptureError::Device("microfone: não está conectado".into())),
+                false => Err(CaptureError::Device(
+                    "microfone: o dispositivo não está conectado".into(),
+                )),
             });
             answer.unwrap();
             soon("the answer", || *s.starting.lock() == Parts::default());
@@ -1968,6 +1985,11 @@ mod tests {
         s.add(Extra::Camera("c".into())).unwrap();
         answer.send(Ok(())).unwrap();
         soon("the camera", || s.status().parts.camera);
+        assert_eq!(look(&s, 4.0, None), [Missing::NoVoice, Missing::Dark]);
+        view.show(8, 8, vec![200; 256]);
+        assert_eq!(look(&s, 1.0, None), [Missing::NoVoice]);
+        // Its cable came loose: whoever shows the pictures takes away the last one.
+        view.clear();
         assert_eq!(look(&s, 4.0, None), [Missing::NoVoice, Missing::Dark]);
         s.finish().unwrap();
     }

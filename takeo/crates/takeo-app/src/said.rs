@@ -438,7 +438,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("nenhuma imagem em 10 s", "no picture in 10 s"),
     ("ffmpeg não conseguiu retirar as pausas", "ffmpeg could not take out the pauses"),
     ("formato de tela não suportado", "screen format not supported"),
-    ("não está conectado", "it is not connected"),
+    ("o dispositivo não está conectado", "the device is not connected"),
     ("não é um dispositivo desse tipo", "it is not a device of that kind"),
     ("o sistema recusou o dispositivo", "the system refused the device"),
     ("não começou a funcionar; talvez outro programa esteja usando", "it did not start working; perhaps another program is using it"),
@@ -478,6 +478,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("a câmera não pode ser mostrada", "the camera cannot be shown"),
     ("o som do computador não pode ser ouvido", "the sound of the computer cannot be heard"),
     ("a câmera não envia imagens", "the camera sends no pictures"),
+    ("a imagem da câmera não pode ser gravada", "the picture of the camera cannot be recorded"),
     ("a câmera parou durante a gravação", "the camera stopped during the recording"),
     ("a gravação da câmera foi interrompida", "the recording of the camera was interrupted"),
     ("o vídeo da câmera pode estar incompleto", "the video of the camera may be incomplete"),
@@ -617,8 +618,8 @@ mod tests {
             ("o som do sistema", "the system sound"),
         ] {
             assert_eq!(
-                en(&format!("{pt} não ligou: não está conectado")),
-                format!("{name} did not turn on: it is not connected")
+                en(&format!("{pt} não ligou: o dispositivo não está conectado")),
+                format!("{name} did not turn on: the device is not connected")
             );
         }
         // The system and the services speak for themselves.

@@ -168,8 +168,8 @@ fn words(m: Missing) -> [&'static str; 2] {
             "o computador tocou som na maior parte da gravação, e ele não foi gravado",
         ],
         Missing::Dark => [
-            "a câmera só mostra preto; veja se ela está tampada, ou escolha outra com --camera",
-            "a câmera ficou preta na maior parte da gravação",
+            "a câmera não mostra nada; veja se ela está tampada ou com o cabo solto, ou escolha outra com --camera",
+            "a câmera não mostrou nada na maior parte da gravação",
         ],
     }
 }

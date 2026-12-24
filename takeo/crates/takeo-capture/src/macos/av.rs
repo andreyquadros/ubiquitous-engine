@@ -176,7 +176,7 @@ impl Device {
         // documented types; the delegate outlives the session (see `Device`), and its queue is serial.
         unsafe {
             let device = AVCaptureDevice::deviceWithUniqueID(&NSString::from_str(id))
-                .ok_or_else(|| fail("não está conectado".into()))?;
+                .ok_or_else(|| fail("o dispositivo não está conectado".into()))?;
             if !device.hasMediaType(media(kind)) {
                 return Err(fail("não é um dispositivo desse tipo".into()));
             }
