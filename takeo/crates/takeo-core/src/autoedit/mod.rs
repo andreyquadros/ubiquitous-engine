@@ -95,8 +95,8 @@ pub struct TakeAnalysis {
     pub levels: Option<LevelTrack>,
     /// Level of what the computer was playing (`Take::system`), `offset` not applied either.
     pub system: Option<LevelTrack>,
-    /// When the picture of the screen changed with nobody touching anything (a video, an animation, a program at
-    /// work): there is something to see. In take time, in order.
+    /// When there was something new to see on the screen although nobody touched anything (a page that has just come,
+    /// a video, a program at work, a text being written). In take time, in order.
     pub moving: Vec<TimeRange>,
 }
 

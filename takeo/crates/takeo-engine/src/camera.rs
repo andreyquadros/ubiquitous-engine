@@ -188,8 +188,8 @@ pub(crate) fn watch(
 /// Longest side of a picture that is only compared with the next one.
 const SMALL: u32 = 160;
 
-/// When what `film` shows changes by itself in the `still` stretches, in which nobody touches anything: a video that
-/// plays, a program at work.
+/// What there is to see in the `still` stretches of what `film` shows, although nobody touches anything: a page that
+/// has just come, a video that plays, a program at work, a text that is being written.
 fn moving(
     film: &mut dyn FnMut(Us) -> Result<Option<Arc<Nv12Frame>>>,
     still: &[TimeRange],
@@ -198,18 +198,31 @@ fn moving(
 ) -> Result<Vec<TimeRange>> {
     const EVERY: Us = 2 * SEC;
     /// Pictures of a take, whatever its length.
-    const MOST: usize = 800;
-    // Each stretch needs two. When there are too many it is the longest that matter.
+    const MOST: usize = 1000;
+    /// The page that a click opens was not there this long before the hand stopped.
+    const JUST: Us = 3 * SEC;
+    /// What is new stays for this long, to be read.
+    const READ: Us = 6 * SEC;
+    /// With something new in as many pictures in a row a text is being written, however little that is.
+    const WRITTEN: usize = 3;
+    // Each stretch needs three. When there are too many it is the longest that matter.
     let mut still = still.to_vec();
     still.sort_by_key(|r| -r.len());
-    still.truncate(MOST / 4);
+    still.truncate(MOST / 5);
     still.sort_by_key(|r| r.start);
     let all: Us = still.iter().map(|r| r.len()).sum();
-    let every = EVERY.max(all / (MOST / 2) as Us);
-    let (mut found, mut done) = (vec![], 0);
+    let every = EVERY.max(all / (MOST * 2 / 5) as Us);
+    let (mut found, mut done, mut last) = (vec![], 0, 0);
     for r in still {
         let steps = (r.len() / every).max(1);
-        let mut before: Option<(Us, Vec<u8>)> = None;
+        let Some(f) = film((r.start - JUST).max(last))? else {
+            return Ok(found);
+        };
+        let mut before = small(&f);
+        // Where something changed already: a caret, a clock and an animation do it there again and again, while a
+        // letter that is written is beside the one before.
+        let mut known = vec![false; before.len()];
+        let (mut news, mut since) = (0, r.start);
         for n in 0..=steps {
             if cancel.load(Ordering::Relaxed) {
                 return Err(Error::Cancelled.into());
@@ -217,23 +230,38 @@ fn moving(
             progress((done as f32 + (r.len() * n / steps) as f32) / all as f32);
             let t = r.start + r.len() * n / steps;
             let Some(f) = film(t)? else { return Ok(found) };
-            let k = (SMALL as f32 / f.width.max(f.height) as f32).min(1.0);
-            let to = |v: u32| ((v as f32 * k) as u32).max(1);
-            let now = face::shrink(&f, [0, 0, f.width, f.height], (to(f.width), to(f.height)));
-            if before.as_ref().is_some_and(|(_, b)| changed(b, &now)) {
-                found.push(TimeRange::new(before.map_or(t, |b| b.0), t));
+            let now = small(&f);
+            let changed: Vec<usize> = (0..now.len().min(before.len()))
+                .filter(|i| now[*i].abs_diff(before[*i]) > 8)
+                .collect();
+            // More than a fortieth of the picture: a notice in the corner and what the codec does to a still picture
+            // are less.
+            if changed.len() * 40 > now.len() {
+                found.push(TimeRange::new(last.max(r.start), (t + READ).min(r.end)));
+                known.fill(false);
+                (news, since) = (0, t);
+            } else if n > 0 {
+                let new = |i: &&usize| !std::mem::replace(&mut known[**i], true);
+                if changed.iter().filter(new).count() * 5000 > now.len() {
+                    news += 1;
+                } else {
+                    (news, since) = (0, t);
+                }
+                if news >= WRITTEN {
+                    found.push(TimeRange::new(since, (t + READ).min(r.end)));
+                }
             }
-            before = Some((t, now));
+            (last, before) = (t, now);
         }
         done += r.len();
     }
     Ok(merge_ranges(found, 0))
 }
-/// More than a fortieth of the picture: a clock, a blinking caret, a notice in the corner and what the codec does
-/// to a still picture are less.
-fn changed(a: &[u8], b: &[u8]) -> bool {
-    let different = a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 8).count();
-    different * 40 > a.len()
+/// A picture to be compared with another: so few pixels that a blinking caret is not seen in them.
+fn small(f: &Nv12Frame) -> Vec<u8> {
+    let k = (SMALL as f32 / f.width.max(f.height) as f32).min(1.0);
+    let to = |v: u32| ((v as f32 * k) as u32).max(1);
+    face::shrink(f, [0, 0, f.width, f.height], (to(f.width), to(f.height)))
 }
 
 #[cfg(test)]
@@ -317,7 +345,8 @@ mod tests {
                 });
             }
         };
-        assert_eq!(look(&[secs(0, 60)], video), [secs(20, 42)]);
+        // What it leaves behind stays for a while too.
+        assert_eq!(look(&[secs(0, 60)], video), [secs(20, 48)]);
         // Only where it was asked, and one stretch says nothing about the next.
         assert_eq!(
             look(&[secs(0, 20), secs(30, 38), secs(44, 60)], video),
@@ -338,6 +367,45 @@ mod tests {
     }
 
     #[test]
+    fn a_page_that_has_just_come_can_be_read() {
+        // At 10 s a click opens another page.
+        let page = |t: Us, y: &mut [u8]| {
+            if t >= 10 * SEC {
+                fill(y, [80, 60, 380, 230], |x, y| {
+                    match y % 18 < 9 && random(x / 3, y, 7) > 120 {
+                        true => 90,
+                        false => 235,
+                    }
+                });
+            }
+        };
+        assert_eq!(look(&[secs(0, 9), secs(11, 40)], page), [secs(11, 17)]);
+        // It was there while the pointer still moved, or it only came after a while.
+        assert_eq!(look(&[secs(14, 40)], page), []);
+        assert_eq!(look(&[secs(2, 40)], page), [secs(8, 16)]);
+    }
+
+    #[test]
+    fn what_is_written_little_by_little_is_found() {
+        // Five letters per second in the last lines of the window: a program that answers, or somebody who types on a
+        // Mac that does not let the keyboard be seen.
+        let text = |until: Us| {
+            move |t: Us, y: &mut [u8]| {
+                for n in 0..((t - 20 * SEC).clamp(0, until - 20 * SEC) * 5 / SEC) as u32 {
+                    fill(y, [84 + n % 70 * 5, 293 + n / 70 * 11, 3, 7], |_, _| 40);
+                }
+                // The clock, and an animation in a corner.
+                let s = (t / SEC) as u32;
+                fill(y, [570, 4, 60, 12], |x, y| random(x / 3, y / 3, s));
+                fill(y, [560, 300, 60, 40], |x, y| random(x / 6, y / 6, s));
+            }
+        };
+        assert_eq!(look(&[secs(0, 60)], text(36 * SEC)), [secs(20, 42)]);
+        // Of a word or two there is nothing to follow.
+        assert_eq!(look(&[secs(0, 60)], text(23 * SEC)), []);
+    }
+
+    #[test]
     fn a_long_take_costs_no_more_than_a_short_one() {
         let count = |still: Vec<TimeRange>| {
             let (mut n, mut last, mut told) = (0, 0, 0.0);
@@ -355,7 +423,7 @@ mod tests {
             assert!(told > 0.9);
             n
         };
-        assert_eq!(count(vec![secs(5, 25)]), 11);
+        assert_eq!(count(vec![secs(5, 25)]), 12);
         assert!((400..=800).contains(&count(vec![secs(0, 8 * 3600)])));
         let many = (0..2000).map(|i| secs(i * 12, i * 12 + 9)).collect();
         assert!((400..=800).contains(&count(many)));
