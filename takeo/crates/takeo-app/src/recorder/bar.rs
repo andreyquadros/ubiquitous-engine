@@ -53,6 +53,16 @@ pub const BELOW: f32 = if cfg!(target_os = "macos") { 88.0 } else { 64.0 };
 /// What moves a window, or is drawn upon. Without the focus that `click_and_drag` adds: Tab would stop where there is
 /// nothing to see, nor to do.
 pub const SURFACE: Sense = Sense::CLICK.union(Sense::DRAG);
+/// Its window goes with the hand that drags it. From there on the system has the button, and may not say when it is
+/// released, as on a Mac: egui would believe that the hand never left, and would not notice the next time.
+pub fn moves(surface: &Response) {
+    if surface.drag_started() {
+        let ctx = &surface.ctx;
+        ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        ctx.stop_dragging();
+        ctx.input_mut(|i| i.pointer = Default::default());
+    }
+}
 
 /// The left corner at the bottom: in sight, and out of the middle, where the lesson is. The other corner is for the
 /// camera.
@@ -117,9 +127,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
                 s.keep_bar();
             }
         }
-        if contents(ui, &sh).drag_started() {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-        }
+        moves(&contents(ui, &sh));
         title(&ctx, &sh.state());
         let mut s = sh.state();
         if s.notice.is_some() && s.current_notice().is_none() {
@@ -504,6 +512,8 @@ pub fn shortcut_names() -> [(Action, &'static str); 7] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::Event;
+
     #[test]
     fn time_is_short_until_it_needs_hours() {
         assert_eq!(clock(-5), "00:00");
@@ -519,6 +529,41 @@ mod tests {
         ] {
             let r = home(bounds, place::units_of(scale));
             assert!(r.x >= bounds.x && r.bottom() <= bounds.bottom(), "{r:?}");
+        }
+    }
+    #[test]
+    fn a_window_moves_every_time_it_is_dragged() {
+        let ctx = egui::Context::default();
+        let full = Rect::from_min_size(egui::Pos2::ZERO, SIZE);
+        // Whether the system was asked to move it, and whether the button is down after that.
+        let pass = |e: Event| {
+            let input = egui::RawInput {
+                screen_rect: Some(full),
+                events: vec![e],
+                ..Default::default()
+            };
+            let id = egui::Id::unique("move");
+            let mut out = ctx.run_ui(input, |ui| moves(&ui.interact(full, id, SURFACE)));
+            out.textures_delta.clear();
+            let told = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+            let asked = told.contains(&ViewportCommand::StartDrag);
+            (asked, ctx.input(|i| i.pointer.any_down()))
+        };
+        let to = |x: f32| Event::PointerMoved(pos2(x, 60.0));
+        let button = |x: f32, pressed| Event::PointerButton {
+            pos: pos2(x, 60.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for released in [false, false, true, true] {
+            pass(to(50.0));
+            assert_eq!(pass(button(50.0, true)), (false, true));
+            assert_eq!(pass(to(90.0)), (true, false), "{released}");
+            assert_eq!(pass(to(95.0)), (false, false));
+            if released {
+                assert_eq!(pass(button(95.0, false)), (false, false));
+            }
         }
     }
 }

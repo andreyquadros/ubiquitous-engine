@@ -297,9 +297,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
                 s.keep_face();
             }
         }
-        if contents(ui, &sh).drag_started() {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-        }
+        bar::moves(&contents(ui, &sh));
     });
     face_id()
 }
