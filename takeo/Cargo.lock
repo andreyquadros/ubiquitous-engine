@@ -4977,6 +4977,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "takeo-fetch"
+version = "0.1.0"
+dependencies = [
+ "fs4",
+ "rustls",
+ "sha2 0.10.9",
+ "takeo-ai",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "ureq",
+]
+
+[[package]]
 name = "takeo-media"
 version = "0.1.0"
 dependencies = [
@@ -5031,20 +5045,16 @@ dependencies = [
 name = "takeo-speech"
 version = "0.1.0"
 dependencies = [
- "fs4",
  "hound",
  "libc",
  "num_cpus",
- "rustls",
  "serde",
  "serde_json",
- "sha2 0.10.9",
- "takeo-ai",
  "takeo-core",
+ "takeo-fetch",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
- "ureq",
  "whisper-rs",
  "windows-sys 0.61.2",
 ]

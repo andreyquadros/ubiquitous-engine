@@ -498,7 +498,7 @@ const ENGLISH: &[(&str, &str)] = &[
     // ------------------------------------------------------------------------------------ voice models
     ("modelo de voz não instalado: {}", "voice model not installed: {}"),
     ("download falhou: {}", "the download failed: {}"),
-    ("este modelo já está sendo baixado em outra janela", "this model is already being downloaded in another window"),
+    ("este arquivo já está sendo baixado em outra janela", "this file is already being downloaded in another window"),
     ("espaço insuficiente em disco: são necessários {} MB livres e há {} MB", "not enough space on the disk: {} MB free are needed and there are {} MB"),
     ("o servidor respondeu com outro arquivo", "the server answered with another file"),
     ("o servidor enviou um arquivo maior que o esperado", "the server sent a larger file than expected"),
@@ -688,7 +688,7 @@ mod tests {
         ];
         let apart = ["describe.rs", "demo.rs", "demo", "synth", "tests.rs", "tests"];
         let mut missing = vec![];
-        for name in ["core", "media", "capture", "render", "speech", "ai", "engine"] {
+        for name in ["core", "media", "capture", "render", "speech", "ai", "engine", "fetch"] {
             let mut files = vec![];
             sources(&crates.join(format!("takeo-{name}/src")), &mut files);
             assert!(!files.is_empty());
