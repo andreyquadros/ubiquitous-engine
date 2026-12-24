@@ -154,6 +154,9 @@ struct Harness {
     sink: Arc<CollectSink>,
     clock: FixedClock,
     _tmp: tempfile::TempDir,
+    /// Kept open for as long as the harness lives: a tracker whose last sender is dropped
+    /// stops, and closes the open block on its way out, whenever its thread gets to run.
+    _samples: tokio::sync::mpsc::Sender<ActivitySample>,
 }
 
 impl Harness {
@@ -244,7 +247,7 @@ async fn harness_with(presenter_shows: bool) -> Harness {
         nofap_verify_every: Duration::from_secs(3600),
         without_sampler: true,
     };
-    let (handle, _tx) = Engine::start_with(deps, cfg).unwrap();
+    let (handle, samples) = Engine::start_with(deps, cfg).unwrap();
     let mut s = handle.settings();
     s.onboarding_done = true;
     s.quiet_hours.enabled = false;
@@ -259,6 +262,7 @@ async fn harness_with(presenter_shows: bool) -> Harness {
         sink,
         clock,
         _tmp: tmp,
+        _samples: samples,
     }
 }
 

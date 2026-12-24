@@ -360,6 +360,12 @@ struct Harness {
     secrets: Arc<MemorySecrets>,
     clock: FixedClock,
     tmp: tempfile::TempDir,
+    /// The tracker's channel, kept open for as long as the harness lives. The tests feed
+    /// `tracker::handle_sample` themselves and send nothing here, but a tracker whose last
+    /// sender is dropped stops, and on its way out it closes and stores the open block, on
+    /// its own thread and whenever that thread gets to run: between two samples of a test,
+    /// too.
+    _samples: tokio::sync::mpsc::Sender<ActivitySample>,
 }
 
 fn parked() -> LoopConfig {
@@ -470,7 +476,7 @@ async fn harness_with(setup: Setup) -> Harness {
         },
         identity: &ubiqx_core::product::UBIQX,
     };
-    let (handle, _samples) = Engine::start_with(deps, parked()).unwrap();
+    let (handle, samples) = Engine::start_with(deps, parked()).unwrap();
     let mut settings = handle.settings();
     settings.onboarding_done = true;
     settings.quiet_hours.enabled = false;
@@ -491,6 +497,7 @@ async fn harness_with(setup: Setup) -> Harness {
         secrets,
         clock,
         tmp,
+        _samples: samples,
     }
 }
 
