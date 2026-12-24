@@ -461,6 +461,31 @@ fn changes_are_written_once_after_they_settle() {
 }
 
 #[test]
+fn the_settings_say_when_the_camera_takes_the_screen() {
+    use crate::prefs::{t, K};
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        let mut h = app(Arc::default(), settings(lang), vec2(1360.0, 1500.0), 1.0);
+        h.state_mut().screen = Screen::Settings;
+        h.state_mut().prefs.tab = Tab::Auto;
+        h.run_steps(3);
+        let auto = |h: &Harness<App>| h.state().shell.settings.auto.clone();
+        assert!(auto(&h).talk_full);
+        h.get_by_label(&format!("{}: 15 s", t(K::MouseStill))).click();
+        h.run_steps(3);
+        assert_eq!(auto(&h).talk_after, 15 * SEC);
+        h.get_by_role_and_label(Role::Switch, t(K::Talk)).click();
+        h.run_steps(3);
+        assert!(!auto(&h).talk_full);
+        assert!(h.query_by_label(t(K::MouseStill)).is_none());
+        // It is one of the ways of moving the camera.
+        h.get_by_role_and_label(Role::Switch, t(K::Layouts)).click();
+        h.run_steps(3);
+        assert!(h.query_by_role_and_label(Role::Switch, t(K::Talk)).is_none());
+    }
+}
+
+#[test]
 fn a_dropped_video_becomes_a_project() {
     let _turn = speak(Lang::PtBr);
     let t = tempfile::tempdir().unwrap();
@@ -614,6 +639,36 @@ fn interrupted_recordings_are_looked_for_again_and_wherever_the_project_is() {
     until(&mut h, "not offered twice", |a| {
         a.library.interrupted == [far.clone()]
     });
+}
+
+#[test]
+fn the_camera_chosen_for_every_recording_dresses_only_new_ones() {
+    use takeo_core::model::{CameraShape, CameraStyle};
+    use takeo_media::synth::{demo_take_with, DemoOptions};
+    let t = tempfile::tempdir().unwrap();
+    let dir = ProjectDir::create(t.path(), "Aula").unwrap();
+    let small = DemoOptions {
+        width: 320,
+        height: 180,
+        fps: 2,
+    };
+    let take = demo_take_with(&dir.dir, small, &mut |_| {}, &Default::default()).unwrap();
+    let mut s = settings(Lang::PtBr);
+    s.camera = Some(CameraStyle {
+        shape: CameraShape::Wide,
+        border: 0.01,
+        ..Default::default()
+    });
+    let add = |project| {
+        crate::platform::Native
+            .add_take(&dir, project, take.clone(), &s)
+            .unwrap()
+    };
+    let mut p = add(None);
+    assert_eq!(Some(&p.camera), s.camera.as_ref());
+    p.camera.shape = CameraShape::Circle;
+    let more = add(Some(p.clone()));
+    assert_eq!((more.takes.len(), &more.camera), (2, &p.camera));
 }
 
 #[test]

@@ -737,6 +737,19 @@ impl Default for CameraStyle {
         }
     }
 }
+impl CameraStyle {
+    /// The thickness of an outline just turned on.
+    pub const OUTLINE: f32 = 0.009;
+    /// How round the corners are, 0..1: what `corners` says, or what the shape asks.
+    pub fn roundness(&self) -> f32 {
+        match (self.shape, self.corners) {
+            (CameraShape::Circle, _) => 1.0,
+            (_, Some(k)) => k,
+            (CameraShape::Rounded, None) => 0.4,
+            (CameraShape::Wide, None) => 0.24,
+        }
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CameraLayout {

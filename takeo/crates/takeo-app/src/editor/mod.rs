@@ -25,6 +25,7 @@ mod work;
 use crate::app::{Go, Shell};
 use crate::icons::regular as ic;
 use crate::said::said;
+use crate::settings::Settings;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::icon_button;
 use desk::{Ask, Desk, Sel, Side, Tab, Toast};
@@ -38,6 +39,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use takeo_ai::AiConfig;
+use takeo_core::autoedit::AutoEditOptions;
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
 use takeo_core::time::{Us, SEC};
@@ -157,6 +159,11 @@ impl Editor {
         if r.only.is_some() {
             r.ai = None;
         }
+        self.auto_edit(ctx, r);
+    }
+    fn auto_edit(&mut self, ctx: &egui::Context, r: AutoRequest) {
+        // It does the same over its own cuts, and nobody waits for a film to be read twice.
+        self.work.stop_looking();
         self.auto.start(ctx, &mut self.desk, &self.engine, r);
     }
 
@@ -198,7 +205,10 @@ impl Editor {
         // What arrives during the automatic edit goes on top of its result, or it would be replaced with it.
         if !self.auto.holds() {
             self.assistant.poll(d);
-            self.work.poll(d);
+            // In the middle of a gesture it would cut its undo step in two.
+            if ctx.input(|i| !i.pointer.any_down() && !i.pointer.any_released()) {
+                self.work.poll(d);
+            }
         }
         if let Some((what, rx)) = &self.picking {
             match rx.try_recv() {
@@ -249,7 +259,16 @@ impl Editor {
                 self.stage.ui(ui, &mut self.desk, &mut self.preview, &now);
             });
         } else {
-            self.panels(ui, &now, ai.clone(), &mut shell.settings.background, &mut go);
+            self.panels(ui, &now, ai.clone(), &mut shell.settings, &mut go);
+            let d = &self.desk;
+            let camera = &d.p().camera;
+            if !camera.enabled || !camera.center_face {
+                self.work.face_unused();
+            } else if d.tab == Tab::Camera && d.sel == Sel::None && !self.auto.holds() {
+                // Whoever comes to dress the camera sees it with the face in the middle, without asking.
+                self.work.face(ui.ctx(), &self.desk, &self.engine, false);
+            }
+            self.desk.looking = self.work.looking();
         }
 
         let ctx = ui.ctx().clone();
@@ -262,7 +281,7 @@ impl Editor {
             if let Some((_, o)) = &mut req.ai {
                 o.instructions = note;
             }
-            self.auto.start(&ctx, &mut self.desk, &self.engine, req);
+            self.auto_edit(&ctx, req);
         }
         self.exporter.ui(&ctx, &mut self.desk, frame, &self.dialogs);
         if self.help && keys::sheet(&ctx) {
@@ -273,7 +292,7 @@ impl Editor {
         let later = std::mem::take(&mut self.work.later);
         self.bring(&ctx, later);
         if let Some(a) = self.desk.ask.take() {
-            self.attend(&ctx, frame, a, ai, &mut go);
+            self.attend(&ctx, frame, a, ai, &shell.settings.auto, &mut go);
         }
         if let Some(e) = self.desk.doc.error.take() {
             self.desk.complain(e);
@@ -317,7 +336,7 @@ impl Editor {
         ui: &mut Ui,
         now: &preview::Now,
         ai: Option<AiConfig>,
-        always: &mut Option<Background>,
+        settings: &mut Settings,
         go: &mut Option<Go>,
     ) {
         let size = ui.available_size();
@@ -341,7 +360,7 @@ impl Editor {
             .exact_size(inspector::WIDTH)
             .frame(Frame::new().fill(Tokens::BG1))
             .show(ui, |ui| {
-                inspector::show(ui, &mut self.desk, ai.is_some(), &*self.engine, always)
+                inspector::show(ui, &mut self.desk, ai.is_some(), &*self.engine, settings)
             });
         if self.side_free {
             let roomy = size.x >= 1240.0;
@@ -637,6 +656,7 @@ impl Editor {
         frame: &eframe::Frame,
         ask: Ask,
         ai: Option<AiConfig>,
+        auto: &AutoEditOptions,
         go: &mut Option<Go>,
     ) {
         let d = &mut self.desk;
@@ -650,6 +670,8 @@ impl Editor {
             Ask::OpenAiSettings => *go = Some(Go::Settings(crate::prefs::Tab::Ai)),
             Ask::AutoEdit => self.auto.ask(),
             Ask::AutoZoom(scale) => self.work.zooms(ctx, d, &self.engine, scale),
+            Ask::Face => self.work.face(ctx, d, &self.engine, true),
+            Ask::Talk => self.work.talk(ctx, d, &self.engine, auto),
             Ask::Pen => match self.stage.pen.take() {
                 Some(pen) => {
                     pen.commit(d);

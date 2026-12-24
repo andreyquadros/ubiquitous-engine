@@ -8,6 +8,7 @@ use std::net::TcpListener;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use takeo_core::geom::Color;
 use takeo_core::model::*;
 use takeo_core::ops::OpError;
 use takeo_core::telemetry::{Button, Click};
@@ -1505,6 +1506,81 @@ fn chat_edits_in_rounds_and_learns_from_errors() {
         .as_str()
         .unwrap()
         .contains("\"duration_s\":80.0"));
+}
+
+#[test]
+fn chat_dresses_the_camera() {
+    let style = |id: &str, v: Value| tool(id, "set_style", v);
+    let s = Server::new(vec![
+        stream(
+            "tool_use",
+            &[
+                style(
+                    "a",
+                    json!({"camera_shape": "square", "camera_outline_color": "#22C55E", "camera_corners": 0}),
+                ),
+                style("b", json!({"camera_outline_color": "verde"})),
+                style("c", json!({"camera_shadow_color": "#zz"})),
+            ],
+        ),
+        say(json!("Pronto.")),
+        stream(
+            "tool_use",
+            &[style(
+                "d",
+                json!({
+                    "camera_shape": "rectangle", "camera_outline_color": "#FF5A36, #2B2F77", "camera_outline": "2",
+                    "camera_shadow": 9, "camera_shadow_color": "#22D3EE", "camera_zoom": 1.5
+                }),
+            )],
+        ),
+        say(json!("Pronto.")),
+        stream("tool_use", &[style("e", json!({"camera_outline": 0}))]),
+        say(json!("Pronto.")),
+    ]);
+    let ai = s.ai(Provider::Anthropic);
+    let ask = |p: &Project, what: &str| {
+        let r = ask_by(&ai, p, &[(true, what)], ops::apply).unwrap();
+        after_by(p, &r.ops, ops::apply)
+    };
+    let p = project();
+    let green = ask(&p, "coloca um contorno verde na minha webcam e deixa quadrada");
+    assert_eq!(
+        green.camera,
+        CameraStyle {
+            shape: CameraShape::Rounded,
+            corners: Some(0.0),
+            border: CameraStyle::OUTLINE,
+            border_color: Color::hex(0x22C55E),
+            ..p.camera.clone()
+        }
+    );
+    let glow = ask(&green, "agora retangular, com degradê, brilho e mais perto");
+    let c = &glow.camera;
+    assert_eq!((c.shape, c.corners, c.zoom), (CameraShape::Wide, Some(0.0), 1.5));
+    assert_eq!(
+        (c.border, c.border_color, c.border_color_to),
+        (
+            CameraStyle::OUTLINE * 2.0,
+            Color::hex(0xFF5A36),
+            Some(Color::hex(0x2B2F77))
+        )
+    );
+    assert_eq!((c.shadow, c.shadow_color), (1.0, Color::hex(0x22D3EE)));
+    let bare = ask(&glow, "tira o contorno");
+    assert_eq!(bare.camera.border, 0.0);
+
+    let seen = s.seen();
+    // What is wrong is explained to the model, which can try again.
+    let answers = seen[1].json()["messages"].to_string();
+    assert!(
+        answers.contains("camera_outline_color must be") && answers.contains("camera_shadow_color must be")
+    );
+    // It knows how the camera is before it changes anything.
+    let now = seen[2].json()["messages"].to_string();
+    for part in ["square", "#22C55E", "camera_outline", "camera_zoom"] {
+        assert!(now.contains(part), "{part} is not in {now}");
+    }
 }
 
 #[test]

@@ -55,13 +55,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk) {
         } else {
             K::ZoomAutoAgain
         };
-        if ui
-            .add_sized(
-                [ui.available_width(), 36.0],
-                egui::Button::new(format!("{}  {}", ic::SPARKLE, t(text))).fill(Tokens::BG3),
-            )
-            .clicked()
-        {
+        if kit::automatic(ui, &format!("{}  {}", ic::SPARKLE, t(text))).clicked() {
             d.ask = Some(Ask::AutoZoom(scale));
         }
     }

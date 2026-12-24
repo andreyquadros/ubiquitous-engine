@@ -232,6 +232,7 @@ fn starting(dir: &ProjectDir, s: &Settings) -> NewProject {
     };
     NewProject {
         brand,
+        camera: s.camera.clone(),
         export: s.export.clone(),
         canvas: background.map(|background| Canvas {
             background,

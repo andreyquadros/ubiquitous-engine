@@ -29,6 +29,8 @@ ou para [Windows](https://github.com/andreyquadros/ubiquitous-engine/releases/do
   vídeo inteiro, com o rosto no centro, e a tela volta antes da próxima ação. Slides, quadro branco, uma página que
   acabou de abrir, um vídeo tocando e frases como “reparem nesse gráfico” deixam a tela à vista.
 - **Legenda** com reconhecimento de voz no próprio computador, em cinco estilos.
+- **Webcam do seu jeito**: oito estilos prontos, ou o formato (redondo, quadrado, retangular), os cantos, o contorno de
+  uma ou duas cores e a sombra que você escolher.
 - **Animações**: textos, tarjas, chamadas, setas, destaques, áreas ocultas, cartões, transições e gráficos em movimento.
 - **Fundos** para a gravação: paisagens que já vêm no programa, cores ou uma imagem sua.
 - **IA com a sua chave** (Anthropic, OpenAI, Gemini, Groq ou servidor compatível): melhora os cortes, cria títulos,

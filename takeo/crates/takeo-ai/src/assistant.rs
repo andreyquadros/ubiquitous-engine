@@ -281,6 +281,28 @@ fn tools() -> Vec<Tool> {
                         ),
                     ),
                     ("camera_size", number("1 is the usual size, 0.4 to 2.5.")),
+                    ("camera_shape", one_of(&["round", "square", "rectangle"], "")),
+                    (
+                        "camera_corners",
+                        number("0 straight to 1 as round as they get. A round camera has none."),
+                    ),
+                    (
+                        "camera_outline",
+                        number("Thickness of the line around the camera: 1 is usual, 0 removes it, up to 3."),
+                    ),
+                    (
+                        "camera_outline_color",
+                        string("One colour, `#112233`, or two for a gradient, `#112233,#445566`. Turns the outline on."),
+                    ),
+                    ("camera_shadow", number("0 none to 1 strong; 0.5 is usual.")),
+                    (
+                        "camera_shadow_color",
+                        string("#RRGGBB. Dark is a shadow below the camera, light or vivid a glow around it."),
+                    ),
+                    (
+                        "camera_zoom",
+                        number("How close the camera is to the person: 1 is all that fits, up to 2.5."),
+                    ),
                     ("cursor_size", number("1 to 4; 1.6 is usual.")),
                     ("shortcuts", boolean("Show the keyboard shortcuts pressed.")),
                     ("brand_color", string("#RRGGBB")),
@@ -498,6 +520,11 @@ impl<'a> Desk<'a> {
             .map(|w| w.text.as_str())
             .collect();
         let p = &self.doc;
+        let outline: Vec<String> = std::iter::once(p.camera.border_color)
+            .chain(p.camera.border_color_to)
+            .map(Color::to_hex)
+            .collect();
+        let outline = outline.join(",");
         json!({
             "duration_s": r1(self.map.duration),
             "playhead_s": r1(playhead.clamp(0, self.map.duration)),
@@ -511,6 +538,10 @@ impl<'a> Desk<'a> {
                 "padding": r2(p.canvas.padding), "has_camera": p.takes.iter().any(|t| t.camera.is_some()),
                 "camera_visible": p.camera.enabled, "cursor_size": r2(p.cursor.size), "shortcuts": p.keys.enabled,
                 "brand_color": p.brand.primary,
+                "camera_shape": shape_name(p.camera.shape), "camera_corners": r2(p.camera.roundness()),
+                "camera_outline": r2(p.camera.border / CameraStyle::OUTLINE), "camera_outline_color": outline,
+                "camera_shadow": r2(p.camera.shadow), "camera_shadow_color": p.camera.shadow_color,
+                "camera_zoom": r2(p.camera.zoom),
             },
             "audio": {
                 "voice_volume": r2(p.audio.mic_volume), "computer_volume": r2(p.audio.system_volume),
@@ -1365,6 +1396,7 @@ impl<'a> Desk<'a> {
         if let Some(k) = float(v, "camera_size") {
             camera.size = CameraStyle::default().size * k.clamp(0.4, 2.5) as f32;
         }
+        dress(v, &mut camera)?;
         if camera != p.camera {
             ops.push(EditOp::SetCamera { camera });
         }
@@ -1439,4 +1471,52 @@ fn area(v: &Value) -> Option<Rect> {
     let w = (float(v, "width")? as f32).min(1.0 - at.x);
     let h = (float(v, "height")? as f32).min(1.0 - at.y);
     (w >= 0.005 && h >= 0.005).then_some(Rect::new(at.x, at.y, w, h))
+}
+
+const SHAPES: [(&str, CameraShape); 3] = [
+    ("round", CameraShape::Circle),
+    ("square", CameraShape::Rounded),
+    ("rectangle", CameraShape::Wide),
+];
+fn shape_name(shape: CameraShape) -> &'static str {
+    SHAPES.iter().find(|s| s.1 == shape).map_or("", |s| s.0)
+}
+/// The shape of the camera and what goes around it: only the fields given.
+fn dress(v: &Value, c: &mut CameraStyle) -> Result<(), Trouble> {
+    if let Some((_, shape)) = SHAPES.iter().find(|s| s.0 == text(v, "camera_shape")) {
+        c.shape = *shape;
+    }
+    let number = |key: &str, lo: f64, hi: f64| float(v, key).map(|k| k.clamp(lo, hi) as f32);
+    if let Some(k) = number("camera_corners", 0.0, 1.0) {
+        c.corners = Some(k);
+    }
+    let color = text(v, "camera_outline_color").trim();
+    if !color.is_empty() {
+        let all: Option<Vec<Color>> = color.split(',').map(Color::parse).collect();
+        (c.border_color, c.border_color_to) = match all.as_deref() {
+            Some([one]) => (*one, None),
+            Some([from, to]) => (*from, Some(*to)),
+            _ => return Err("camera_outline_color must be one or two #RRGGBB colours".into()),
+        };
+        if c.border <= 0.0 {
+            c.border = CameraStyle::OUTLINE;
+        }
+    }
+    if let Some(k) = number("camera_outline", 0.0, 3.0) {
+        c.border = CameraStyle::OUTLINE * k;
+    }
+    let color = text(v, "camera_shadow_color").trim();
+    if !color.is_empty() {
+        c.shadow_color = Color::parse(color).ok_or("camera_shadow_color must be #RRGGBB")?;
+        if c.shadow <= 0.0 {
+            c.shadow = CameraStyle::default().shadow;
+        }
+    }
+    if let Some(k) = number("camera_shadow", 0.0, 1.0) {
+        c.shadow = k;
+    }
+    if let Some(k) = number("camera_zoom", 1.0, 2.5) {
+        c.zoom = k;
+    }
+    Ok(())
 }

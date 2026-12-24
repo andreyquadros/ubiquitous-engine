@@ -1,16 +1,23 @@
-//! Where the person appears.
+//! How the person appears, and where.
 
+use super::portrait::{self, CORAL, VIOLET};
 use super::tune;
-use crate::editor::desk::{Desk, Sel};
+use crate::editor::auto;
+use crate::editor::desk::{Ask, Desk, Sel};
+use crate::editor::doc::number;
 use crate::editor::geometry::active;
 use crate::editor::kit::{self, percent, Slide};
 use crate::editor::stage::set_layout;
 use crate::editor::text::*;
 use crate::icons::regular as ic;
+use crate::settings::Settings;
 use crate::theme::Tokens;
+use crate::widgets::link;
 use egui::{vec2, Painter, Rect, Ui};
+use takeo_core::geom::Color;
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
+use takeo_core::time::{TimeRange, Us, SEC};
 
 const LAYOUTS: [(CameraLayout, K); 8] = [
     (
@@ -107,18 +114,244 @@ fn layouts(ui: &mut Ui, now: CameraLayout, shape: CameraShape) -> Option<CameraL
     chosen
 }
 
-pub fn show(ui: &mut Ui, d: &mut Desk) {
+const SHAPES: [(CameraShape, K); 3] = [
+    (CameraShape::Circle, K::ShapeRound),
+    (CameraShape::Rounded, K::ShapeSquare),
+    (CameraShape::Wide, K::ShapeWide),
+];
+/// Colours that stand out over a lesson, after those of the brand.
+const TONES: [(u32, K); 12] = [
+    (0xFFFFFF, K::ToneWhite),
+    (0x000000, K::ToneBlack),
+    (0x9CA3AF, K::ToneGray),
+    (0xEF4444, K::ToneRed),
+    (0xFB923C, K::ToneOrange),
+    (0xFACC15, K::ToneYellow),
+    (0x22C55E, K::ToneGreen),
+    (0x2DD4BF, K::ToneTeal),
+    (0x38BDF8, K::ToneSky),
+    (0x3B82F6, K::ToneBlue),
+    (0x8B5CF6, K::TonePurple),
+    (0xF472B6, K::TonePink),
+];
+type Tones = Vec<(Option<Color>, &'static str)>;
+fn tones(p: &Project) -> Tones {
+    let fixed = TONES.map(|(c, name)| (Some(Color::hex(c)), t(name)));
+    let mut all: Tones = vec![
+        (Some(p.brand.primary), t(K::Tone1)),
+        (Some(p.brand.secondary), t(K::Tone2)),
+    ];
+    all.dedup_by_key(|c| c.0);
+    all.retain(|c| fixed.iter().all(|f| f.0 != c.0));
+    all.extend(fixed);
+    all
+}
+/// The same with a way to have none, for what may not be there.
+fn or_none(none: K, tones: &Tones) -> Tones {
+    let mut all = vec![(None, t(none))];
+    all.extend(tones);
+    all
+}
+
+fn change(d: &mut Desk, f: impl FnOnce(&mut CameraStyle)) {
+    tune(d, d.p().camera.clone(), |camera| EditOp::SetCamera { camera }, f);
+}
+
+pub fn show(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
     if !d.p().takes.iter().any(|t| t.camera.is_some()) {
         kit::empty(ui, ic::WEBCAM, t(K::NoCamera), t(K::NoCameraHint));
         return;
     }
-    let style = |camera| EditOp::SetCamera { camera };
-    tune(d, d.p().camera.clone(), style, |c| {
+    change(d, |c| {
         kit::switch(ui, t(K::ShowCamera), &mut c.enabled);
     });
     if !d.p().camera.enabled {
         return;
     }
+    let was = d.p().camera.clone();
+    kit::title(ui, t(K::LooksTitle));
+    change(d, |c| {
+        kit::grid(ui, 4, 1.0, &portrait::ready(), |ui, size, (name, look)| {
+            let paint = |p: &Painter, r| portrait::draw(p, r, look);
+            if kit::tile(ui, size, portrait::alike(c, look), t(*name), paint).clicked() {
+                portrait::dress(c, look);
+            }
+        });
+    });
+    // Side by side it takes the shape of its half, and nothing goes around one that fills the video.
+    if !matches!(
+        was.layout,
+        CameraLayout::Corner { .. } | CameraLayout::Free { .. }
+    ) {
+        kit::note(ui, t(K::LookWhole));
+    }
+    shape(ui, d);
+    let tones = tones(d.p());
+    outline(ui, d, &tones);
+    shadow(ui, d, &tones);
+    place(ui, d);
+    let look = CameraStyle {
+        layout: was.layout,
+        ..d.p().camera.clone()
+    };
+    if look != was && !d.playing {
+        if let Some(t) = in_sight(d) {
+            d.go(t);
+        }
+    }
+    face(ui, d);
+    talk(ui, d, settings);
+    ui.add_space(14.0);
+    change(d, |c| {
+        kit::switch(ui, t(K::Mirror), &mut c.mirror);
+        kit::switch_hint(
+            ui,
+            t(K::ShrinkOnZoom),
+            t(K::ShrinkOnZoomHint),
+            &mut c.shrink_on_zoom,
+        );
+    });
+    always(ui, d, settings);
+}
+
+/// The nearest moment in which the look is seen, when it is not at the needle. A project opens over a card, and
+/// what is clicked there, or where the camera fills the video, would seem to do nothing.
+fn in_sight(d: &Desk) -> Option<Us> {
+    let (p, map) = (d.p(), d.doc.map());
+    // Placed only once: there may be hours to look through.
+    let moments = p.camera_spans.iter();
+    let moments: Vec<_> = moments.map(|s| (map.resolve(&s.span), s.layout)).collect();
+    let alone = p.full_spans.iter().filter(|s| !s.camera);
+    let alone: Vec<TimeRange> = alone.flat_map(|s| map.resolve(&s.span)).collect();
+    let seen = |t: Us| {
+        let here = |r: &TimeRange| r.contains(t);
+        let moment = moments.iter().rfind(|m| m.0.iter().any(here));
+        let layout = moment.map_or(p.camera.layout, |m| m.1);
+        let take = map.at(t).and_then(|s| p.take(s.take.as_deref()?));
+        take.is_some_and(|t| t.camera.is_some())
+            && !matches!(layout, CameraLayout::Full | CameraLayout::Hidden)
+            && !alone.iter().any(here)
+    };
+    if seen(d.playhead) {
+        return None;
+    }
+    // In its first second the camera may still be on its way.
+    let still = |t: &Us| (0..map.duration).contains(t) && seen(*t) && seen(t - SEC);
+    (1..=map.duration / SEC)
+        .flat_map(|k| [d.playhead + k * SEC, d.playhead - k * SEC])
+        .find(still)
+}
+
+fn shape(ui: &mut Ui, d: &mut Desk) {
+    kit::title(ui, t(K::ShapeTitle));
+    change(d, |c| {
+        kit::grid(ui, 3, 1.25, &SHAPES, |ui, size, (shape, name)| {
+            let look = CameraStyle {
+                shape: *shape,
+                ..c.clone()
+            };
+            let paint = |p: &Painter, r| portrait::draw(p, r, &look);
+            if kit::tile(ui, size, c.shape == *shape, t(*name), paint).clicked() {
+                c.shape = *shape;
+            }
+        });
+        if c.shape == CameraShape::Circle {
+            return;
+        }
+        let plain = CameraStyle {
+            corners: None,
+            ..c.clone()
+        };
+        let mut round = c.roundness();
+        let corners = Slide {
+            label: t(K::Corners),
+            range: (0.0, 1.0),
+            default: plain.roundness(),
+            step: 0.0,
+            fmt: &|v| {
+                if v < 0.005 {
+                    t(K::Straight).into()
+                } else {
+                    percent(v)
+                }
+            },
+        };
+        if corners.show(ui, &mut round).changed() {
+            c.corners = Some(round);
+        }
+    });
+}
+
+fn outline(ui: &mut Ui, d: &mut Desk, tones: &Tones) {
+    kit::title(ui, t(K::Border));
+    change(d, |c| {
+        let now = (c.border > 0.0).then_some(c.border_color);
+        let (name, other) = (t(K::Border), t(K::ToneOther));
+        match kit::swatches(ui, name, other, now, &or_none(K::NoBorder, tones)) {
+            Some(Some(color)) => {
+                c.border_color = color;
+                if c.border <= 0.0 {
+                    c.border = CameraStyle::OUTLINE;
+                }
+            }
+            Some(None) => (c.border, c.border_color_to) = (0.0, None),
+            None => {}
+        }
+        const THICKEST: f32 = 0.03;
+        Slide {
+            label: t(K::Thickness),
+            range: (0.0, THICKEST),
+            default: CameraStyle::OUTLINE,
+            step: 0.0,
+            fmt: &|v| percent(v / THICKEST),
+        }
+        .show(ui, &mut c.border);
+        if c.border <= 0.0 {
+            return;
+        }
+        let mut two = c.border_color_to.is_some();
+        if kit::switch(ui, t(K::TwoColors), &mut two).changed() {
+            let other = if c.border_color == VIOLET { CORAL } else { VIOLET };
+            c.border_color_to = two.then_some(other);
+        }
+        if c.border_color_to.is_some() {
+            let other = t(K::ToneOther);
+            if let Some(to) = kit::swatches(ui, t(K::ColorTo), other, c.border_color_to, tones) {
+                c.border_color_to = to;
+            }
+        }
+    });
+}
+
+fn shadow(ui: &mut Ui, d: &mut Desk, tones: &Tones) {
+    kit::title(ui, t(K::Shadow));
+    let usual = CameraStyle::default().shadow;
+    change(d, |c| {
+        let now = (c.shadow > 0.0).then_some(c.shadow_color);
+        let (name, other) = (t(K::Shadow), t(K::ToneOther));
+        match kit::swatches(ui, name, other, now, &or_none(K::NoShadow, tones)) {
+            Some(Some(color)) => {
+                c.shadow_color = color;
+                if c.shadow <= 0.0 {
+                    c.shadow = usual;
+                }
+            }
+            Some(None) => c.shadow = 0.0,
+            None => {}
+        }
+        Slide {
+            label: t(K::Intensity),
+            range: (0.0, 1.0),
+            default: usual,
+            step: 0.0,
+            fmt: &percent,
+        }
+        .show(ui, &mut c.shadow);
+    });
+    kit::note(ui, t(K::GlowHint));
+}
+
+fn place(ui: &mut Ui, d: &mut Desk) {
     kit::title(ui, t(K::Placement));
     let span = active(d.doc.map(), &d.p().camera_spans, |s| &s.span, d.playhead).cloned();
     let now = span.as_ref().map_or(d.p().camera.layout, |s| s.layout);
@@ -139,20 +372,8 @@ pub fn show(ui: &mut Ui, d: &mut Desk) {
             }
         }
     }
-
-    kit::title(ui, t(K::ShapeTitle));
     let def = CameraStyle::default();
-    tune(d, d.p().camera.clone(), style, |c| {
-        kit::segments(
-            ui,
-            t(K::ShapeTitle),
-            &mut c.shape,
-            &[
-                (CameraShape::Circle, t(K::ShapeCircle)),
-                (CameraShape::Rounded, t(K::ShapeRounded)),
-                (CameraShape::Wide, t(K::ShapeWide)),
-            ],
-        );
+    change(d, |c| {
         Slide {
             label: t(K::Size),
             range: (0.1, 0.6),
@@ -169,39 +390,73 @@ pub fn show(ui: &mut Ui, d: &mut Desk) {
             fmt: &|v| percent(v / 0.12),
         }
         .show(ui, &mut c.margin);
-        Slide {
-            label: t(K::Shadow),
-            range: (0.0, 1.0),
-            default: def.shadow,
-            step: 0.0,
-            fmt: &percent,
-        }
-        .show(ui, &mut c.shadow);
-        Slide {
-            label: t(K::Border),
-            range: (0.0, 0.02),
-            default: 0.0,
-            step: 0.0,
-            fmt: &|v| percent(v / 0.02),
-        }
-        .show(ui, &mut c.border);
     });
-    if d.p().camera.border > 0.0 {
-        let presets = super::palette(d.p());
-        tune(d, d.p().camera.clone(), style, |c| {
-            kit::color_row(ui, t(K::BorderColor), &mut c.border_color, &presets);
-        });
+}
+
+fn face(ui: &mut Ui, d: &mut Desk) {
+    kit::title(ui, t(K::FaceTitle));
+    change(d, |c| {
+        kit::switch_hint(ui, t(K::CenterFace), t(K::CenterFaceHint), &mut c.center_face);
+        Slide {
+            label: t(K::Closeness),
+            range: (1.0, 2.5),
+            default: 1.0,
+            step: 0.0,
+            fmt: &|v| format!("{}×", number(v as f64, 1)),
+        }
+        .show(ui, &mut c.zoom);
+    });
+    if !d.p().camera.center_face {
+        return;
     }
-    ui.add_space(4.0);
-    tune(d, d.p().camera.clone(), style, |c| {
-        kit::switch(ui, t(K::Mirror), &mut c.mirror);
-        kit::switch_hint(
-            ui,
-            t(K::ShrinkOnZoom),
-            t(K::ShrinkOnZoomHint),
-            &mut c.shrink_on_zoom,
-        );
-    });
+    let p = d.doc.p().clone();
+    let mut faces = p.takes.iter().filter(|t| t.camera.is_some()).map(|t| &t.faces);
+    if faces.clone().any(|f| f.is_none()) {
+        if d.looking {
+            kit::note(ui, t(K::FindingFace));
+        } else if kit::wide(ui, t(K::FindFace)).clicked() {
+            d.ask = Some(Ask::Face);
+        }
+    } else if faces.all(|f| f.as_ref().is_some_and(|f| f.is_empty())) {
+        kit::note(ui, t(K::NoFace));
+    }
+}
+
+/// The part of the automatic edit that gives the screen to the person, alone.
+fn talk(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
+    // Who already takes the whole video, or is not in it, has nowhere to come from.
+    let layout = d.p().camera.layout;
+    if matches!(layout, CameraLayout::Full | CameraLayout::Hidden) {
+        return;
+    }
+    kit::title(ui, t(K::LayoutFull));
+    auto::stillness(ui, &mut settings.auto.talk_after);
+    if kit::automatic(ui, t(K::TalkCut)).clicked() {
+        d.ask = Some(Ask::Talk);
+    }
+    kit::note(ui, t(K::TalkHint));
+}
+
+/// The look of this camera as that of the next recordings.
+fn always(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
+    let now = &d.p().camera;
+    // Where it is comes with it: they would all start without the lesson, or without the person.
+    if matches!(now.layout, CameraLayout::Full | CameraLayout::Hidden) {
+        return;
+    }
+    ui.add_space(8.0);
+    if settings.camera.as_ref() == Some(now) {
+        kit::note(ui, t(K::AlwaysLookOn));
+        if link(ui, t(K::AlwaysLookOff)).clicked() {
+            settings.camera = None;
+        }
+    } else if link(ui, t(K::AlwaysLook))
+        .on_hover_text(t(K::AlwaysLookHint))
+        .clicked()
+    {
+        settings.camera = Some(now.clone());
+        d.say(t(K::AlwaysLookOn), false);
+    }
 }
 
 pub fn moment(ui: &mut Ui, d: &mut Desk, id: &Id) {

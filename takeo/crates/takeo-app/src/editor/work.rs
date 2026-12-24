@@ -3,15 +3,16 @@
 
 use super::desk::{Ask, Desk, Sel, Tab};
 use super::engine::Engine;
+use super::kit::percent;
 use super::text::*;
 use crate::icons::regular as ic;
 use crate::said::said;
-use crate::theme::Tokens;
+use crate::theme::{mono, Tokens};
 use crate::widgets::icon_button;
 use egui::{RichText, Ui};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use takeo_ai::AiConfig;
@@ -20,7 +21,8 @@ use takeo_core::geom::Rect;
 use takeo_core::model::*;
 use takeo_core::motion::MotionScene;
 use takeo_core::ops::EditOp;
-use takeo_core::time::SEC;
+use takeo_core::time::{Us, SEC};
+use takeo_engine::CameraMoments;
 
 enum Done {
     Background(String),
@@ -31,20 +33,31 @@ enum Done {
     Logo(String),
     Take(Box<Take>),
     Zooms(Vec<Zoom>),
+    Faces(HashMap<Id, Vec<FaceAt>>),
+    /// With how long the mouse had to be still.
+    Talk(CameraMoments, Us),
     Translated(Vec<(Id, Translation)>),
     Meta(Metadata),
     Motion(MotionScene),
 }
+/// From 0 to 1, as the bits of an `f32`.
+type Progress = Arc<AtomicU32>;
 struct Job {
     label: String,
     cancel: Arc<AtomicBool>,
     rx: Receiver<Result<Done, String>>,
+    /// Only one looks for the face of the person. In a long recording it takes minutes, so it says how far it is.
+    face: Option<Progress>,
+    /// It began without anybody asking for it.
+    unasked: bool,
 }
 #[derive(Default)]
 pub struct Work {
     jobs: Vec<Job>,
     /// Files handed over outside a pass.
     pub later: Vec<PathBuf>,
+    /// Recordings in which the face was already looked for since the project was opened.
+    looked: HashSet<Id>,
 }
 impl Drop for Work {
     fn drop(&mut self) {
@@ -94,7 +107,7 @@ impl Work {
         ctx: &egui::Context,
         label: String,
         f: impl FnOnce(&AtomicBool) -> anyhow::Result<Done> + Send + 'static,
-    ) {
+    ) -> &mut Job {
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let (stop, ctx) = (cancel.clone(), ctx.clone());
@@ -103,11 +116,21 @@ impl Work {
             let _ = tx.send(f(&stop).map_err(|e| said(&e)));
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         });
-        self.jobs.push(Job { label, cancel, rx });
+        self.jobs.push(Job {
+            label,
+            cancel,
+            rx,
+            face: None,
+            unasked: false,
+        });
+        let last = self.jobs.len() - 1;
+        &mut self.jobs[last]
     }
 
+    /// What the person would lose by leaving. What nobody asked for is not worth a question.
     pub fn busy(&self) -> Option<&str> {
-        self.jobs.last().map(|j| j.label.as_str())
+        let asked = self.jobs.iter().rfind(|j| !j.unasked);
+        asked.map(|j| j.label.trim_end_matches('…'))
     }
 
     pub fn import(
@@ -183,6 +206,86 @@ impl Work {
         });
     }
 
+    pub fn looking(&self) -> bool {
+        self.jobs.iter().any(|j| j.face.is_some())
+    }
+    /// For what finds the face on its way. If that is given up, the panel looks for it again.
+    pub fn stop_looking(&mut self) {
+        self.stop(|j| j.face.is_some());
+    }
+    /// For a face that is not going to be used. Whoever wants it after all has it looked for again.
+    pub fn face_unused(&mut self) {
+        self.stop(|j| j.unasked);
+        self.looked.clear();
+    }
+    fn stop(&mut self, which: impl Fn(&Job) -> bool) {
+        self.jobs.retain(|j| {
+            let stop = which(j);
+            if stop {
+                j.cancel.store(true, Relaxed);
+                self.looked.clear();
+            }
+            !stop
+        });
+    }
+    /// Looks for the face in the recordings in which nobody did. By itself only once for each: when it was stopped or
+    /// failed, the person asks for it `again`.
+    pub fn face(&mut self, ctx: &egui::Context, d: &Desk, engine: &Arc<dyn Engine>, again: bool) {
+        if self.looking() {
+            return;
+        }
+        if again {
+            self.looked.clear();
+        }
+        let p = d.doc.p().clone();
+        let new = |t: &&Take| t.camera.is_some() && t.faces.is_none() && !self.looked.contains(&t.id);
+        let takes: Vec<Take> = p.takes.iter().filter(new).cloned().collect();
+        if takes.is_empty() {
+            return;
+        }
+        self.looked.extend(takes.iter().map(|t| t.id.clone()));
+        let (engine, dir) = (engine.clone(), d.doc.dir.clone());
+        let done = Progress::default();
+        let told = done.clone();
+        let job = self.run(ctx, t(K::FindingFace).into(), move |stop| {
+            let count = takes.len() as f32;
+            let mut found = HashMap::new();
+            for (n, t) in takes.into_iter().enumerate() {
+                let tell = &mut |k: f32| told.store(((n as f32 + k) / count).to_bits(), Relaxed);
+                let faces = engine.find_faces(&dir, &t, tell, stop)?;
+                found.insert(t.id, faces);
+            }
+            Ok(Done::Faces(found))
+        });
+        (job.face, job.unasked) = (Some(done), !again);
+    }
+    /// The camera of the automatic edit alone, over the cuts as they are.
+    pub fn talk(
+        &mut self,
+        ctx: &egui::Context,
+        d: &Desk,
+        engine: &Arc<dyn Engine>,
+        options: &AutoEditOptions,
+    ) {
+        // Asking twice is asking again.
+        self.stop_looking();
+        self.looked.extend(d.p().takes.iter().map(|t| t.id.clone()));
+        let options = AutoEditOptions {
+            camera_layouts: true,
+            talk_full: true,
+            ..options.clone()
+        };
+        let (engine, dir, p) = (engine.clone(), d.doc.dir.clone(), d.doc.p().clone());
+        let done = Progress::default();
+        let told = done.clone();
+        self.run(ctx, t(K::FindingTalk).into(), move |stop| {
+            let tell = &mut |k: f32| told.store(k.to_bits(), Relaxed);
+            let moments = engine.camera_moments(&dir, &p, &options, tell, stop)?;
+            Ok(Done::Talk(moments, options.talk_after))
+        })
+        .face = Some(done);
+    }
+
     pub fn ask(&mut self, ctx: &egui::Context, d: &Desk, engine: &Arc<dyn Engine>, cfg: AiConfig, what: Ask) {
         let (engine, p) = (engine.clone(), d.doc.p().clone());
         match what {
@@ -214,8 +317,8 @@ impl Work {
                     Ok(Done::Translated(out))
                 })
             }
-            _ => {}
-        }
+            _ => return,
+        };
     }
 
     pub fn poll(&mut self, d: &mut Desk) {
@@ -246,6 +349,10 @@ impl Work {
             if icon_button(ui, ic::X, t(K::Cancel)).clicked() {
                 stop = Some(self.jobs.len() - 1);
             }
+            if let Some(done) = &j.face {
+                let done = percent(f32::from_bits(done.load(Relaxed)));
+                ui.label(RichText::new(done).font(mono(12.0)).color(Tokens::TEXT2));
+            }
             ui.scope(|ui| {
                 ui.set_max_width(190.0);
                 ui.add(egui::Label::new(RichText::new(&j.label).size(12.0).color(Tokens::TEXT2)).truncate());
@@ -255,6 +362,13 @@ impl Work {
         if let Some(i) = stop {
             self.jobs.remove(i).cancel.store(true, Relaxed);
         }
+    }
+}
+
+/// Only where nobody had looked: the project may have changed since the job began.
+fn keep_faces(p: &mut Project, mut found: HashMap<Id, Vec<FaceAt>>) {
+    for t in p.takes.iter_mut().filter(|t| t.faces.is_none()) {
+        t.faces = found.remove(&t.id);
     }
 }
 
@@ -345,6 +459,31 @@ fn finish(d: &mut Desk, done: Done) {
                     tf(K::DidZooms, &[("n", &n)])
                 };
                 d.say(text, true);
+            }
+        }
+        Done::Faces(found) => {
+            let seen = found.values().any(|f| !f.is_empty());
+            let mut p = d.p().clone();
+            keep_faces(&mut p, found);
+            d.doc.replace(p);
+            d.say(t(if seen { K::FaceFound } else { K::NoFace }), seen);
+        }
+        Done::Talk(moments, still) => {
+            // In others the camera only steps aside of what is done under it.
+            let full = |s: &&CameraSpan| s.layout == CameraLayout::Full;
+            let n = moments.spans.iter().filter(full).count();
+            let mut p = d.p().clone();
+            keep_faces(&mut p, moments.faces);
+            p.camera_spans.retain(|s| s.origin != Origin::Auto);
+            // Where two meet the last one wins, and that is the one made by hand.
+            p.camera_spans.splice(0..0, moments.spans);
+            let changed = p.camera_spans != d.p().camera_spans;
+            d.doc.replace(p);
+            d.tidy();
+            match n {
+                0 => d.say(tf(K::NoTalkFound, &[("n", &(still / SEC))]), changed),
+                1 => d.say(t(K::DidCamera), true),
+                _ => d.say(tf(K::DidCameras, &[("n", &n)]), true),
             }
         }
         Done::Translated(list) => {

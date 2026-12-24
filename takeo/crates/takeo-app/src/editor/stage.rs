@@ -307,16 +307,16 @@ impl Stage {
                     .iter()
                     .find(|o| o.id == *id)
                     .and_then(|o| Some(bounds(&geo::shape(&o.kind), space_of(o)?))),
-                Target::Camera if d.tab != Tab::Camera => camera,
+                Target::Camera if d.tab != Tab::Camera => {
+                    resp.clone().on_hover_text_at_pointer(t(K::DressCamera));
+                    camera
+                }
                 _ => None,
             };
             if let Some(b) = shown {
-                painter.rect_stroke(
-                    b.expand(3.0),
-                    5,
-                    Stroke::new(1.5, Color32::from_white_alpha(170)),
-                    StrokeKind::Outside,
-                );
+                // The colour of what is selected: white would not be seen over a white page.
+                let line = Stroke::new(1.5, Tokens::FOCUS);
+                painter.rect_stroke(b.expand(3.0), 5, line, StrokeKind::Outside);
             }
         }
 

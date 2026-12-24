@@ -7,6 +7,7 @@ mod clip;
 mod elements;
 mod look;
 mod pointer;
+pub mod portrait;
 mod publish;
 mod sound;
 mod zoom;
@@ -22,6 +23,7 @@ use super::kit;
 use super::text::*;
 use super::timeline::{layout_label, music_label, overlay_icon, overlay_label};
 use crate::icons::regular as ic;
+use crate::settings::Settings;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::icon_button;
 use egui::{vec2, Align, Align2, FontId, Frame, Layout, Margin, Rect, RichText, Role, Sense, Ui, WidgetInfo};
@@ -57,8 +59,8 @@ pub(super) fn tune<T: Clone + PartialEq>(
     }
 }
 
-/// `ai`: whether there is an assistant to ask things of. `always`: the background of new recordings.
-pub fn show(ui: &mut Ui, d: &mut Desk, ai: bool, engine: &dyn Engine, always: &mut Option<Background>) {
+/// `ai`: whether there is an assistant to ask things of.
+pub fn show(ui: &mut Ui, d: &mut Desk, ai: bool, engine: &dyn Engine, settings: &mut Settings) {
     let area = ui.available_rect_before_wrap();
     let rail = Rect::from_min_max(egui::pos2(area.right() - RAIL, area.top()), area.max);
     let body = Rect::from_min_max(area.min, egui::pos2(rail.left(), area.bottom()));
@@ -87,7 +89,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk, ai: bool, engine: &dyn Engine, always: &m
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 7.0;
-                    page(ui, d, ai, engine, always);
+                    page(ui, d, ai, engine, settings);
                 });
         });
     ui.advance_cursor_after_rect(area);
@@ -219,7 +221,7 @@ fn named(d: &Desk) -> Option<(&'static str, String)> {
     })
 }
 
-fn page(ui: &mut Ui, d: &mut Desk, ai: bool, engine: &dyn Engine, always: &mut Option<Background>) {
+fn page(ui: &mut Ui, d: &mut Desk, ai: bool, engine: &dyn Engine, settings: &mut Settings) {
     match d.sel.clone() {
         Sel::Clip(id) => return clip::show(ui, d, &id),
         Sel::Cut { take, range } => return clip::cut(ui, d, &take, range),
@@ -232,9 +234,9 @@ fn page(ui: &mut Ui, d: &mut Desk, ai: bool, engine: &dyn Engine, always: &mut O
         Sel::None => {}
     }
     match d.tab {
-        Tab::Look => look::show(ui, d, engine, always),
+        Tab::Look => look::show(ui, d, engine, &mut settings.background),
         Tab::Zoom => zoom::show(ui, d),
-        Tab::Camera => camera::show(ui, d),
+        Tab::Camera => camera::show(ui, d, settings),
         Tab::Pointer => pointer::show(ui, d),
         Tab::Captions => captions::show(ui, d, ai),
         Tab::Elements => elements::show(ui, d, ai),

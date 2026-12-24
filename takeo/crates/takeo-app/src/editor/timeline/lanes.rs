@@ -221,7 +221,12 @@ impl Lanes {
                     Sel::Camera(c.id.clone()),
                     &c.span,
                     ic::USER_RECTANGLE,
-                    layout_label(&c.layout).into(),
+                    // Most moments are short, and the whole name would not fit.
+                    match c.layout {
+                        CameraLayout::Full => t(K::CameraFull),
+                        _ => layout_label(&c.layout),
+                    }
+                    .into(),
                 )
             })
             .collect();
