@@ -1,10 +1,10 @@
-//! The preview: a thread that plays and draws on the interface's own graphics device, and hands over finished
-//! pictures through three textures, so that neither side ever waits for the other.
+//! The preview: a thread that plays and prepares each picture, and the interface, which takes it, has it drawn and shows
+//! it.
 //!
-//! Every submission goes through the same queue, so a picture submitted by the thread before `latest` moves is
-//! complete when the interface samples it: no fence and no copy to memory.
+//! The graphics device is the one of the interface, and only its thread submits to it: `Gpu::submit` says why. Everything
+//! goes through the same queue, so a picture is complete when the interface samples it: no fence and no copy to memory.
 
-use super::engine::{Engine, Playback};
+use super::engine::Engine;
 use crate::said::said;
 use egui::TextureId;
 use egui_wgpu::RenderState;
@@ -17,17 +17,9 @@ use takeo_core::time::Us;
 use takeo_engine::ProjectDir;
 use takeo_render::Gpu;
 
-const SLOTS: usize = 3;
 /// The preview is never larger than this: beyond it only the fans notice.
 const MAX: u32 = 2560;
 
-struct Slot {
-    texture: wgpu::Texture,
-    view: wgpu::TextureView,
-    size: [u32; 2],
-    /// Changes when the texture does, so the interface registers it again.
-    gen: u64,
-}
 #[derive(Default)]
 struct Wanted {
     project: Option<Arc<Project>>,
@@ -49,10 +41,8 @@ impl Wanted {
 }
 #[derive(Default)]
 struct Out {
-    slots: [Option<Slot>; SLOTS],
-    latest: usize,
-    shown: usize,
-    ready: bool,
+    /// Until the interface takes it there is no other: preparing that one would change what this one is drawn from.
+    picture: Option<(wgpu::CommandBuffer, wgpu::Texture)>,
     frame: Option<Arc<Frame>>,
     position: Us,
     playing: bool,
@@ -78,7 +68,9 @@ pub enum Status {
 pub struct Preview {
     shared: Arc<Shared>,
     rs: RenderState,
-    ids: [Option<(TextureId, u64)>; SLOTS],
+    gpu: Gpu,
+    /// On the screen, and what egui calls it.
+    shown: Option<(wgpu::Texture, TextureId)>,
     size: [u32; 2],
     /// Where the person asked to go, until the thread gets there.
     target: Option<(Us, Instant)>,
@@ -103,17 +95,18 @@ impl Preview {
             device: rs.device.clone(),
             queue: rs.queue.clone(),
         };
-        let s = shared.clone();
+        let (s, its) = (shared.clone(), gpu.clone());
         let spawned = std::thread::Builder::new()
             .name("preview".into())
-            .spawn(move || run(&s, &ctx, engine, gpu, dir, p));
+            .spawn(move || run(&s, &ctx, engine, its, dir, p));
         if let Err(e) = spawned {
             shared.out.lock().error = Some(said(&e));
         }
         Self {
             shared,
             rs: rs.clone(),
-            ids: [None; SLOTS],
+            gpu,
+            shown: None,
             size: [0, 0],
             target: None,
             intent: None,
@@ -144,16 +137,17 @@ impl Preview {
             self.want(|w| w.size = Some(px));
         }
     }
-    /// Reads what the thread published. Call once per pass.
+    /// Reads what the thread published, and takes its picture. Call once per pass.
     pub fn poll(&mut self) -> Now {
+        self.take();
         #[cfg(test)]
         let drawn = self.shared.out.lock().drawn;
         let (status, position, playing, frame) = {
             let o = self.shared.out.lock();
-            let status = match (&o.error, o.ready) {
+            let status = match (&o.error, &self.shown) {
                 (Some(e), _) => Status::Failed(e.clone()),
-                (None, true) => Status::Ready,
-                (None, false) => Status::Loading,
+                (None, Some(_)) => Status::Ready,
+                (None, None) => Status::Loading,
             };
             (status, o.position, o.playing, o.frame.clone())
         };
@@ -182,37 +176,46 @@ impl Preview {
     pub fn warnings(&self) -> Vec<String> {
         self.shared.out.lock().warnings.clone()
     }
-    /// The newest finished picture; `None` before the first.
-    pub fn texture(&mut self) -> Option<TextureId> {
-        let mut o = self.shared.out.lock();
-        if !o.ready {
-            return None;
-        }
-        o.shown = o.latest;
-        let i = o.shown;
-        let slot = o.slots[i].as_ref()?;
-        let (view, gen) = (slot.view.clone(), slot.gen);
-        drop(o);
-        let filter = wgpu::FilterMode::Linear;
-        let mut r = self.rs.renderer.write();
-        let id = match self.ids[i] {
-            Some((id, g)) if g == gen => id,
-            Some((id, _)) => {
-                r.update_egui_texture_from_wgpu_texture(&self.rs.device, &view, filter, id);
-                id
+    fn take(&mut self) {
+        let texture = {
+            // The thread falls asleep with this lock: it cannot miss that its picture was taken.
+            let _want = self.shared.want.lock();
+            let mut o = self.shared.out.lock();
+            let Some((commands, texture)) = o.picture.take() else {
+                return;
+            };
+            if let Err(e) = self.gpu.submit(commands) {
+                o.error = Some(said(&e));
             }
-            None => r.register_native_texture(&self.rs.device, &view, filter),
+            texture
         };
-        self.ids[i] = Some((id, gen));
-        Some(id)
+        self.shared.wake.notify_one();
+        let id = match &self.shown {
+            Some((t, id)) if *t == texture => *id,
+            old => {
+                let (view, filter) = (texture.create_view(&Default::default()), wgpu::FilterMode::Linear);
+                let mut r = self.rs.renderer.write();
+                match old {
+                    Some((_, id)) => {
+                        r.update_egui_texture_from_wgpu_texture(&self.rs.device, &view, filter, *id);
+                        *id
+                    }
+                    None => r.register_native_texture(&self.rs.device, &view, filter),
+                }
+            }
+        };
+        self.shown = Some((texture, id));
+    }
+    /// The picture that was taken last; `None` before the first.
+    pub fn texture(&self) -> Option<TextureId> {
+        self.shown.as_ref().map(|s| s.1)
     }
 }
 impl Drop for Preview {
     fn drop(&mut self) {
         self.want(|w| w.quit = true);
-        let mut r = self.rs.renderer.write();
-        for (id, _) in self.ids.iter().flatten() {
-            r.free_texture(id);
+        if let Some((_, id)) = &self.shown {
+            self.rs.renderer.write().free_texture(id);
         }
     }
 }
@@ -229,7 +232,7 @@ pub struct Now {
 
 fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: ProjectDir, p: Arc<Project>) {
     let repaint = || ctx.request_repaint_of(egui::ViewportId::ROOT);
-    let mut play = match engine.playback(gpu.clone(), &dir, p) {
+    let mut play = match engine.playback(gpu, &dir, p) {
         Ok(p) => p,
         Err(e) => {
             tracing::error!("preview: {e:#}");
@@ -238,14 +241,18 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
             return;
         }
     };
-    let mut gen = 0;
     let mut size = [0, 0];
     let mut changed = Instant::now();
+    // Something changed since the last picture.
+    let mut due = false;
     loop {
         let playing = play.playing();
-        let want = {
+        let (want, waits) = {
             let mut w = s.want.lock();
-            if !w.any() && !playing {
+            // Nobody took the last picture, as when the window is hidden. What is asked still counts: without the pause
+            // the sound would go into a recording.
+            let waits = || s.out.lock().picture.is_some();
+            if !w.any() && (waits() || !playing && !due) {
                 // A frame that arrives late shows up quickly; an idle editor costs next to nothing.
                 let nap = if changed.elapsed() < Duration::from_secs(3) {
                     Duration::from_millis(12)
@@ -254,7 +261,7 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
                 };
                 s.wake.wait_for(&mut w, nap);
             }
-            std::mem::take(&mut *w)
+            (std::mem::take(&mut *w), waits())
         };
         if want.quit {
             return;
@@ -279,7 +286,8 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
             None => {}
         }
         let playing = play.playing();
-        if size == [0, 0] || !(asked || playing || play.needs_repaint()) {
+        due |= size != [0, 0] && (asked || playing || play.needs_repaint());
+        if waits || !due {
             let mut o = s.out.lock();
             if o.playing != playing {
                 o.playing = playing;
@@ -289,15 +297,17 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
             }
             continue;
         }
+        due = false;
         let started = Instant::now();
         let position = play.position();
-        match draw(&mut *play, &gpu, s, &mut gen) {
-            Ok(frame) => {
+        match play.draw() {
+            Ok((frame, commands, texture)) => {
+                let picture = (commands, texture.clone());
                 let mut o = s.out.lock();
+                o.picture = Some(picture);
                 o.frame = Some(Arc::new(frame));
                 o.position = position;
                 o.playing = playing;
-                o.ready = true;
                 o.error = None;
                 o.warnings = play.warnings();
                 #[cfg(test)]
@@ -319,47 +329,4 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
             std::thread::sleep(Duration::from_micros(16_000).saturating_sub(started.elapsed()));
         }
     }
-}
-
-fn draw(play: &mut dyn Playback, gpu: &Gpu, s: &Shared, gen: &mut u64) -> anyhow::Result<Frame> {
-    let (frame, texture) = play.draw()?;
-    let size = [texture.width(), texture.height()];
-    let (i, old) = {
-        let mut o = s.out.lock();
-        let i = (0..SLOTS).find(|i| *i != o.latest && *i != o.shown).unwrap_or(0);
-        (i, o.slots[i].take())
-    };
-    let slot = match old {
-        Some(o) if o.size == size => o,
-        _ => {
-            *gen += 1;
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("preview"),
-                size: texture.size(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-            Slot {
-                view: texture.create_view(&Default::default()),
-                texture,
-                size,
-                gen: *gen,
-            }
-        }
-    };
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_texture(
-        texture.as_image_copy(),
-        slot.texture.as_image_copy(),
-        texture.size(),
-    );
-    gpu.queue.submit([enc.finish()]);
-    let mut o = s.out.lock();
-    o.slots[i] = Some(slot);
-    o.latest = i;
-    Ok(frame)
 }

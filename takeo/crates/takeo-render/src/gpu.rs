@@ -48,6 +48,14 @@ impl Gpu {
         }
         Err(RenderError::NoGpu(why))
     }
+    /// Draws what `Renderer::render` prepared. When windows are drawn with the same device, only their thread may: wgpu
+    /// cannot configure one, as it does each time one opens or changes its size, while another thread goes on submitting,
+    /// and the program would end there.
+    pub fn submit(&self, commands: wgpu::CommandBuffer) -> Result<(), RenderError> {
+        let scopes = Scopes::open(&self.device);
+        self.queue.submit([commands]);
+        scopes.close()
+    }
 }
 
 /// The default limits are enough, except for big textures: a 6K recording must fit when the adapter allows it.
