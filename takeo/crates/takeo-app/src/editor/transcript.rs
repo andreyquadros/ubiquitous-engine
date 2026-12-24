@@ -67,6 +67,8 @@ pub struct TranscriptPanel {
     fix: Option<(usize, String, bool)>,
     /// Which recording is shown, when there are several.
     take: Id,
+    /// Where the needle was, to follow it when it is taken somewhere else.
+    at: Us,
 }
 
 /// Paragraphs of a transcript: they end where the voice rests or a sentence closes a long stretch.
@@ -303,6 +305,8 @@ impl TranscriptPanel {
             words: r.collect(),
         }) {
             d.go(at.min(d.doc.duration()));
+            // The end of the video may have pushed the needle, and the eyes are on the words.
+            self.at = d.playhead;
             d.say(
                 if n == 1 {
                     t(K::OneWordCut).into()
@@ -343,6 +347,7 @@ impl TranscriptPanel {
 
     fn words(&mut self, ui: &mut Ui, d: &mut Desk) {
         let reveal = d.reveal.take();
+        let moved = self.at != d.playhead;
         egui::ScrollArea::vertical()
             .id_salt("transcript")
             .auto_shrink(false)
@@ -361,7 +366,7 @@ impl TranscriptPanel {
                 else {
                     return;
                 };
-                let now = self.spoken_at(d, d.playhead);
+                let now = self.word_at(d, d.playhead);
                 let seen = ui.clip_rect();
                 let hover = ui
                     .ctx()
@@ -384,7 +389,7 @@ impl TranscriptPanel {
                         let (on, talk, over) = match &b.what {
                             What::Word(i) => (
                                 chosen.as_ref().is_some_and(|c| c.contains(i)),
-                                now == Some(*i),
+                                now == Some((*i, true)),
                                 hover.as_ref() == Some(&b.what),
                             ),
                             What::Pause(_) => (false, false, hover.as_ref() == Some(&b.what)),
@@ -408,9 +413,11 @@ impl TranscriptPanel {
                 }
                 self.point(ui, d, &resp, rect);
                 self.correct(ui, d, rect, words);
-                let show = reveal.and_then(|t| self.spoken_at(d, t));
-                let show = show.or(now.filter(|_| d.playing));
-                if let Some(q) = show.and_then(|i| self.place(i)) {
+                let show = reveal.and_then(|t| self.word_at(d, t));
+                let show = show.or(now.filter(|_| moved));
+                // A click in here takes it to a word that is in sight.
+                self.at = d.playhead;
+                if let Some(q) = show.and_then(|(i, _)| self.place(i)) {
                     let q = q.translate(rect.min.to_vec2());
                     if reveal.is_some() || !seen.shrink2(vec2(0.0, 30.0)).contains(q.center()) {
                         ui.scroll_to_rect(q.expand(60.0), None);
@@ -419,8 +426,8 @@ impl TranscriptPanel {
             });
     }
 
-    /// The word being said at a moment of the finished video.
-    fn spoken_at(&self, d: &Desk, t: Us) -> Option<usize> {
+    /// The last word that had begun at a moment of the finished video, and whether it is still being said.
+    fn word_at(&self, d: &Desk, t: Us) -> Option<(usize, bool)> {
         let seg = d.doc.map().at(t)?;
         if seg.take.as_deref() != Some(&self.take) {
             return None;
@@ -428,7 +435,7 @@ impl TranscriptPanel {
         let src = seg.to_source(t);
         let w = &d.p().take(&self.take)?.transcript.as_ref()?.words;
         let i = w.partition_point(|w| w.start <= src).checked_sub(1)?;
-        (src < w[i].end + 400 * MS).then_some(i)
+        Some((i, src < w[i].end + 400 * MS))
     }
     fn place(&self, word: usize) -> Option<Rect> {
         let l = self.laid.iter().rev().find(|l| {

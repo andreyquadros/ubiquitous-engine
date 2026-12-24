@@ -1124,6 +1124,59 @@ fn words_chosen_in_the_transcript_are_cut_from_the_video() {
     r.undone(&before);
 }
 
+/// In a long lesson it takes a while to find by hand what is said at a moment.
+#[test]
+fn the_transcript_goes_where_the_needle_is_taken() {
+    use egui::accesskit::Role;
+    let mut p = demo();
+    let take = p.takes[0].id.clone();
+    p.clips.retain(|c| c.take_id() == Some(&take));
+    let mut r = rig_with(Lang::PtBr, (1440.0, 620.0), 1.0, p, Fake::default(), false);
+    let paragraph = |r: &Rig, text: &str| {
+        let mut all = r.h.query_all_by_label_contains(text);
+        let one = all.find(|n| n.accesskit_node().role() == Role::Label);
+        one.map(|n| n.rect().left_top())
+    };
+    let (first, last) = ("eu sou a Marina", "até a próxima");
+    let begins = paragraph(&r, first).unwrap();
+    assert_eq!(paragraph(&r, last), None);
+    let end = r.d().doc.duration();
+    r.at(end);
+    let ends = paragraph(&r, last).unwrap();
+    assert_ne!(paragraph(&r, first), Some(begins));
+
+    // Who reads somewhere else is left alone.
+    r.h.hover_at(ends + vec2(20.0, 9.0));
+    r.h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        source: egui::MouseWheelSource::Wheel,
+        delta: vec2(0.0, 5000.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    r.settle();
+    assert_eq!(paragraph(&r, first), Some(begins));
+    // And the text does not move under the hand: not even when a cut brings the end of the video to the needle.
+    let word = |y: f32| begins + vec2(20.0, y);
+    r.drag(word(9.0), word(9.0) + vec2(60.0, 0.0));
+    r.key(Modifiers::NONE, Key::Delete);
+    assert!(r.d().playhead < end - 1);
+    assert_eq!(paragraph(&r, first), Some(begins));
+    // A line at the edge of what is in sight, and the last one of the first paragraph.
+    for y in [209.0, 101.0] {
+        let before = r.d().playhead;
+        r.h.hover_at(word(y));
+        r.h.drop_at(word(y));
+        r.h.drag_at(word(y));
+        r.h.drop_at(word(y));
+        r.settle();
+        assert_ne!(r.d().playhead, before);
+        assert_eq!(paragraph(&r, first), Some(begins));
+    }
+    r.at(end);
+    assert_eq!(paragraph(&r, last), Some(ends));
+}
+
 #[test]
 fn the_automatic_edit_changes_nothing_until_it_ends() {
     let mut r = rig();
