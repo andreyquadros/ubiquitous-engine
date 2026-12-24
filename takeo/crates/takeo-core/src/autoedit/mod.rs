@@ -12,7 +12,7 @@ mod zoom;
 
 pub(crate) use speech::ends_sentence;
 pub use speech::levels_from_pcm;
-pub use talk::still_stretches;
+pub use talk::{still_stretches, uncover};
 
 use crate::model::*;
 use crate::runs::{runs, Run};
@@ -645,6 +645,10 @@ fn camera_layouts(
         })
         .collect()
 }
+/// Put on the screen to be seen there. What hides a part of it loses nothing under the camera.
+fn on_the_screen(o: &Overlay) -> bool {
+    o.space == Space::Screen && !matches!(o.kind, OverlayKind::Redact { .. })
+}
 /// The take of a run, when it has a camera, and what is known about it.
 type Planned<'a> = &'a dyn Fn(&Run) -> Option<(&'a Take, &'a TakePlan)>;
 
@@ -658,9 +662,7 @@ fn only_talking(
     // What was put on the screen by hand, or by an AI, is there to be seen.
     let theirs = |o: Origin| o != Origin::Auto;
     let zooms = p.zooms.iter().filter(|z| theirs(z.origin)).map(|z| &z.span);
-    let marks = p.overlays.iter().filter(|o| {
-        theirs(o.origin) && o.space == Space::Screen && !matches!(o.kind, OverlayKind::Redact { .. })
-    });
+    let marks = p.overlays.iter().filter(|o| theirs(o.origin) && on_the_screen(o));
     let layouts = p
         .camera_spans
         .iter()

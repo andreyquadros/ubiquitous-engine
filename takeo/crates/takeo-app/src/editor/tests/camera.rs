@@ -807,3 +807,97 @@ fn without_a_camera_there_is_nothing_to_dress_nor_to_cut_to() {
     r.settle();
     assert!(r.h.query_by_label(t(K::OptTalk)).is_none());
 }
+
+/// One recording, whole, in which the camera takes the picture for half a minute: what the automatic edit leaves of a
+/// long explanation.
+fn talking() -> Project {
+    let mut p = demo();
+    p.takes.iter_mut().for_each(|t| t.faces = Some(vec![]));
+    p.clips = vec![Clip::take(RECORDED, 0, 40 * SEC)];
+    p.zooms.clear();
+    p.overlays.clear();
+    p.full_spans.clear();
+    p.camera_spans = vec![moment("talk", 5, 35, CameraLayout::Full, Origin::Auto)];
+    p
+}
+fn moment(id: &str, from: Us, to: Us, layout: CameraLayout, origin: Origin) -> CameraSpan {
+    CameraSpan {
+        id: id.into(),
+        span: Span::take(RECORDED, from * SEC, to * SEC),
+        layout,
+        origin,
+    }
+}
+impl Rig {
+    fn places(&mut self) -> geometry::Places {
+        let now = self.h.state_mut().e.preview.poll().frame.unwrap();
+        geometry::Places::of(&now, self.p().takes.first())
+    }
+}
+
+/// Under the camera nobody would see it, and nothing would say why.
+#[test]
+fn what_is_put_on_the_screen_is_seen_where_the_camera_had_taken_it() {
+    type Put = fn(&mut Rig);
+    let puts: [(&str, Put); 5] = [
+        ("a zoom", |r| r.key(Modifiers::NONE, Key::Z)),
+        ("the whole screen", |r| r.key(Modifiers::NONE, Key::F)),
+        ("a whiteboard", |r| r.key(Modifiers::NONE, Key::B)),
+        ("an arrow", |r| add::Thing::Arrow.add(r.d())),
+        ("a light", |r| add::Thing::Spotlight.add(r.d())),
+    ];
+    for (what, put) in puts {
+        let mut r = rig_with(
+            Lang::PtBr,
+            (1440.0, 900.0),
+            1.0,
+            talking(),
+            Fake::default(),
+            false,
+        );
+        r.at(20 * SEC);
+        assert_eq!(r.places().screen, None, "the camera covers it");
+        let before = r.p().clone();
+        put(&mut r);
+        r.settle();
+        r.shot(&format!("camera-gives-way-{}", what.replace(' ', "-")));
+        assert!(r.places().screen.is_some(), "{what}");
+        r.h.get_by_label("A câmera deu lugar ao que você pôs na tela");
+        // Until then and from then on the person is there as before, for the next automatic edit to plan again.
+        let map = r.h.state().e.desk.doc.map().clone();
+        let left: Vec<_> = r
+            .p()
+            .camera_spans
+            .iter()
+            .map(|s| (map.resolve(&s.span)[0], s.origin))
+            .collect();
+        assert_eq!(left.len(), 2, "{what}: {left:?}");
+        assert!(left.iter().all(|s| s.1 == Origin::Auto));
+        assert_eq!((left[0].0.start, left[1].0.end), (5 * SEC, 35 * SEC));
+        assert!(
+            left[0].0.end < 20 * SEC && left[1].0.start > 23 * SEC,
+            "{what}: {left:?}"
+        );
+        // The pen that comes with the whiteboard draws on it, and not on the picture that was there before.
+        let pen = r.h.state().e.stage.pen.as_ref().map(|p| p.space);
+        assert_eq!(pen, (what == "a whiteboard").then_some(Space::Screen));
+        r.key(Modifiers::NONE, Key::Escape);
+        r.undone(&before);
+    }
+
+    // What is hidden stays hidden without the camera going anywhere, and over the whole video it is seen anyway.
+    let mut r = rig_with(
+        Lang::PtBr,
+        (1440.0, 900.0),
+        1.0,
+        talking(),
+        Fake::default(),
+        false,
+    );
+    r.at(20 * SEC);
+    let moments = r.p().camera_spans.clone();
+    add::Thing::Redact.add(r.d());
+    add::Thing::Text.add(r.d());
+    assert_eq!(r.p().overlays.len(), 2);
+    assert_eq!(r.p().camera_spans, moments);
+}

@@ -11,6 +11,7 @@ use crate::{AiError, AssistantReply, ChatMessage, Result};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
+use takeo_core::autoedit::uncover;
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
@@ -752,10 +753,17 @@ impl<'a> Desk<'a> {
         self.steps.push((ops, before));
         Ok(json!({"ok": true, "duration_s": r1(self.map.duration)}))
     }
-    /// The commit of something new: the model needs its id to change it later.
+    /// The commit of something new: the model needs its id to change it later. On the screen it is there to be seen.
     fn commit_new(&mut self, id: &str, op: EditOp) -> Done {
-        let mut v = self.commit(vec![op])?;
+        let mut ops = uncover(&self.doc, &self.map, &op);
+        let covered = !ops.is_empty();
+        ops.push(op);
+        let mut v = self.commit(ops)?;
         v["id"] = id.into();
+        if covered {
+            let note = "the camera filled the picture there and gave way: what is left of it has other ids";
+            v["note"] = note.into();
+        }
         Ok(v)
     }
 

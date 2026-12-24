@@ -203,13 +203,14 @@ impl Stage {
 
     fn draw(&mut self, ui: &mut Ui, d: &mut Desk, resp: &egui::Response, places: &Places, view: View) {
         let Some(pen) = &mut self.pen else { return };
-        if places.space(pen.space).is_none() {
-            pen.space = Space::Canvas;
-        }
-        let area = view.rect(places.space(pen.space).unwrap_or(places.canvas));
+        let area = places.space(pen.space);
         let mut child = ui.new_child(UiBuilder::new().max_rect(view.rect));
         child.set_clip_rect(view.rect.intersect(ui.clip_rect()));
-        pen.draw(&child, resp, area);
+        pen.draw(&child, resp, view.rect(area.unwrap_or(places.canvas)));
+        // Not before the first stroke: a whiteboard that has just come is not in this picture yet.
+        if area.is_none() && !pen.strokes.is_empty() {
+            pen.space = Space::Canvas;
+        }
         if resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
         }

@@ -3,13 +3,15 @@
 //!
 //! They are measured on the TIMELINE, where a pause that was cut does not exist, and written in take time.
 
-use super::speech::{self, overlapping, subtract, Spoken, TakePlan};
-use super::{is_talk, presentations, AutoEditOptions, TakeAnalysis, ASIDE_GAP, MIN_FULL};
-use crate::model::Take;
+use super::speech::{self, overlapping, overlaps_any, subtract, Spoken, TakePlan};
+use super::{is_talk, on_the_screen, presentations, AutoEditOptions, TakeAnalysis, ASIDE_GAP, MIN_FULL};
+use crate::model::{new_id, CameraLayout, CameraSpan, Project, Take};
+use crate::ops::EditOp;
 use crate::runs::Run;
 use crate::scene::LAYOUT_CHANGE;
 use crate::telemetry::Telemetry;
-use crate::time::{merge_ranges, TimeRange, Us, MS, SEC};
+use crate::time::{merge_ranges, subtract_ranges, TimeRange, Us, MS, SEC};
+use crate::timeline::TimelineMap;
 
 /// What was done last is seen for this long before the camera comes.
 const AFTER: Us = 700 * MS;
@@ -178,6 +180,44 @@ pub fn still_stretches(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> Ve
             }
     });
     v
+}
+
+/// What goes before `new` for what it puts on the screen to be seen: where the camera has the whole picture, it gives it
+/// back for as long as that lasts. What is left of a moment of the camera stays, as automatic as it was.
+pub fn uncover(p: &Project, map: &TimelineMap, new: &EditOp) -> Vec<EditOp> {
+    let new = match new {
+        EditOp::PutZoom { zoom } => &zoom.span,
+        EditOp::PutFullSpan { span } => &span.span,
+        EditOp::PutOverlay { overlay } if on_the_screen(overlay) => &overlay.span,
+        _ => return vec![],
+    };
+    let new = map.resolve(new);
+    let seen = new
+        .iter()
+        .map(|r| TimeRange::new(r.start - BEFORE - LAYOUT_CHANGE, r.end + AFTER));
+    let mut ops = vec![];
+    for (i, s) in p.camera_spans.iter().enumerate() {
+        let there = map.resolve(&s.span);
+        if s.layout != CameraLayout::Full || !there.iter().any(|r| overlaps_any(&new, *r)) {
+            continue;
+        }
+        ops.push(EditOp::Remove { id: s.id.clone() });
+        // The last of the list wins, and that is where they go: not over what was put after this one.
+        let later = p.camera_spans[i + 1..].iter().flat_map(|s| map.resolve(&s.span));
+        let holes: Vec<TimeRange> = seen.clone().chain(later).collect();
+        let left = there.iter().flat_map(|r| subtract_ranges(*r, &holes));
+        ops.extend(
+            left.filter(|r| r.len() >= MIN_FULL)
+                .map(|r| EditOp::PutCameraSpan {
+                    span: CameraSpan {
+                        id: new_id("camera"),
+                        span: map.anchor(r),
+                        ..s.clone()
+                    },
+                }),
+        );
+    }
+    ops
 }
 
 // --------------------------------------------------------------------------------------------- the words
