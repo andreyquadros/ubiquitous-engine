@@ -19,6 +19,10 @@ use takeo_engine::{NewProject, Opened, ProjectDir};
 use takeo_speech::{ModelInfo, SpeechError};
 use takeo_update::{Failed, Offer, Updates, Version};
 
+crate::messages! {
+    Take: "Gravação {n}", "Recording {n}";
+}
+
 /// `(width, height, RGBA)`
 pub type Picture = (u32, u32, Vec<u8>);
 type Captured<T> = Result<T, CaptureError>;
@@ -251,6 +255,7 @@ impl Platform for Native {
         take: Take,
         s: &Settings,
     ) -> anyhow::Result<Project> {
+        let take = named(take, project.as_ref());
         let new = if project.is_none() {
             starting(dir, s)
         } else {
@@ -265,9 +270,40 @@ impl Platform for Native {
     }
 }
 
+/// The engine would do it in Portuguese.
+fn named(mut take: Take, project: Option<&Project>) -> Take {
+    if take.name.trim().is_empty() {
+        let n = project.map_or(0, |p| p.takes.len()) + 1;
+        take.name = tf(K::Take, &[("n", &n)]);
+    }
+    take
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake::speak;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn a_recording_has_its_name_in_the_language_of_the_interface() {
+        for (lang, first, second) in [
+            (Lang::PtBr, "Gravação 1", "Gravação 2"),
+            (Lang::En, "Recording 1", "Recording 2"),
+        ] {
+            let _turn = speak(lang);
+            let mut p = Project::default();
+            let take = named(Take::default(), None);
+            assert_eq!(take.name, first);
+            p.takes.push(take);
+            assert_eq!(named(Take::default(), Some(&p)).name, second);
+            let aula = Take {
+                name: "Aula".into(),
+                ..Take::default()
+            };
+            assert_eq!(named(aula, Some(&p)).name, "Aula");
+        }
+    }
 
     #[test]
     fn a_new_project_starts_with_the_background_and_the_logo_of_the_settings() {
