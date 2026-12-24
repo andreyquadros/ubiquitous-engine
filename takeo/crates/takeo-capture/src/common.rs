@@ -776,17 +776,23 @@ impl Drop for Viewer {
 #[derive(Clone, Default)]
 pub struct Peak(Arc<Mutex<Option<(f32, Instant)>>>);
 impl Peak {
+    /// Sound comes in pieces of some 20 ms, and one may be late: a steady one would flicker if it fell between them.
+    const HOLD: Duration = Duration::from_millis(50);
+
     pub fn push(&self, v: f32) {
         self.push_at(v, Instant::now());
     }
     fn push_at(&self, v: f32, now: Instant) {
-        let shown = self.at(now);
-        *self.0.lock() = Some((v.clamp(0.0, 1.0).max(shown), now));
+        // What is quieter counts when the level has fallen that far.
+        if v >= self.at(now) {
+            *self.0.lock() = Some((v.min(1.0), now));
+        }
     }
     /// As the meter of the microphone falls, which hears a hundred times a second.
     fn at(&self, now: Instant) -> f32 {
         self.0.lock().map_or(0.0, |(v, from)| {
-            v * 0.88f32.powf(now.saturating_duration_since(from).as_secs_f32() * 100.0)
+            let falling = now.saturating_duration_since(from).saturating_sub(Self::HOLD);
+            v * 0.88f32.powf(falling.as_secs_f32() * 100.0)
         })
     }
 }
@@ -1621,14 +1627,20 @@ mod tests {
         let t = Instant::now();
         let ms = |n| t + Duration::from_millis(n);
         assert_eq!(p.at(t), 0.0);
-        p.push_at(0.5, t);
-        assert_eq!(p.at(t), 0.5);
-        p.push_at(0.1, ms(10));
+        for n in (0..=200).step_by(20) {
+            p.push_at(0.5, ms(n));
+            for later in [0, 10, 19, 40] {
+                assert_eq!(p.at(ms(n + later)), 0.5, "a steady sound does not flicker");
+            }
+        }
+        for n in (220..=260).step_by(20) {
+            p.push_at(0.1, ms(n));
+        }
         assert!(
-            (p.at(ms(10)) - 0.44).abs() < 1e-4,
-            "a peak is not forgotten at once"
+            (p.at(ms(260)) - 0.44).abs() < 1e-4,
+            "a peak is not forgotten at once, nor kept by what is quieter"
         );
-        assert!((0.1..0.4).contains(&p.at(ms(60))) && p.at(ms(1000)) < 1e-3);
+        assert!((0.1..0.4).contains(&p.at(ms(300))) && p.at(ms(1000)) < 1e-3);
         p.push_at(f32::NAN, ms(1000));
         assert!(p.at(ms(1000)) < 1e-3);
         p.push_at(7.0, ms(1010));
