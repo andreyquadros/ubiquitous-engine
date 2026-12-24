@@ -69,9 +69,11 @@ estava aberto antes (uma hora no editor, outro site) fica como estava. O rastrea
 captura de uma página bloqueada ou mista, nem de uma janela que teve um sinal ou um bloqueio
 nos últimos 10 minutos. O banco sobrescreve com zeros o que libera, e logo depois de
 reescrever o bloco o app passa o arquivo auxiliar do banco (`ubiqx.db-wal`) para o arquivo
-principal, então o título antigo não fica legível em nenhum dos dois. Se outro programa estiver
-lendo o banco nesse momento (a linha de comando do ubiqX, por exemplo), essa passagem fica para a
-próxima vez, e até lá o título antigo continua no arquivo auxiliar.
+principal. Raramente o banco deixa a cópia antiga de uma linha num espaço do arquivo que nenhuma
+linha usa: o app procura essa cópia na mesma hora e, se achar, refaz o arquivo sem ela. Assim o
+título antigo não fica legível em nenhum dos dois arquivos. Se outro programa estiver lendo o
+banco nesse momento (a linha de comando do ubiqX, por exemplo), a passagem fica para a próxima
+vez, e até lá o título antigo continua no disco.
 
 Com o módulo desligado no ubiqX, uma página da lista (a embutida e os sites que você bloqueou no
 ubiqX) continua registrada como privada e sem captura de tela; as regras por palavra e por

@@ -9,6 +9,7 @@ use ubiqx_core::{
 
 use crate::convert::{dt, ms, opt_dt, opt_enum, opt_ms, sql_limit};
 use crate::error::{StorageError, StorageResult};
+use crate::page_space;
 use crate::store::{execute, execute_expecting_row, query_list, query_opt, SqliteStore};
 
 macro_rules! block_cols {
@@ -83,9 +84,10 @@ const UPDATE: &str = "UPDATE blocks SET started_at = :started_at, ended_at = :en
      WHERE id = :id";
 
 /// The columns `Segmenter::feed`/`close` mutate on an existing block; everything else
-/// (classification, screenshot link, retry state) is owned by other writers.
+/// (classification, screenshot link, retry state) is owned by other writers. A closed block
+/// is not the segmenter's any more.
 const TOUCH: &str = "UPDATE blocks SET ended_at = :ended_at, sample_count = :sample_count, \
-     title = :title, url = :url, is_open = :is_open WHERE id = :id";
+     title = :title, url = :url, is_open = :is_open WHERE id = :id AND is_open = 1";
 
 const SET_SCREENSHOT: &str = "UPDATE blocks SET screenshot_id = :screenshot_id WHERE id = :id";
 
@@ -258,6 +260,17 @@ impl BlockRepo for SqliteStore {
         self.with(|conn| SqliteStore::fold_log_now(conn))
     }
 
+    /// No index holds text of a block, so the pages of the table are all there is to clear.
+    fn clear_old_copies(&self, id: &str) -> CoreResult<()> {
+        self.with(|conn| {
+            let cleared = page_space::clear_copies(conn, id);
+            // Whatever came of that: the log holds older versions too, and the rebuilt
+            // pages if there are any.
+            SqliteStore::fold_log_now(conn)?;
+            cleared
+        })
+    }
+
     fn update(&self, block: &ActivityBlock) -> CoreResult<()> {
         self.with(|conn| {
             let scratch = Scratch::of(block);
@@ -273,7 +286,7 @@ impl BlockRepo for SqliteStore {
 
     fn touch(&self, block: &ActivityBlock) -> CoreResult<()> {
         self.with(|conn| {
-            execute_expecting_row(
+            let touched = execute(
                 conn,
                 TOUCH,
                 named_params! {
@@ -284,9 +297,11 @@ impl BlockRepo for SqliteStore {
                     ":url": block.url,
                     ":is_open": block.is_open,
                 },
-                "block",
-                &block.id,
-            )
+            )?;
+            if touched == 0 && get_block(conn, &block.id)?.is_none() {
+                return Err(StorageError::NotFound(format!("block {}", block.id)));
+            }
+            Ok(())
         })
     }
 

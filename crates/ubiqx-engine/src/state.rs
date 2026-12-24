@@ -177,8 +177,7 @@ impl EngineState {
             closed
         };
         if let Some(block) = closed {
-            self.deps.repos.blocks.touch(&block)?;
-            self.last_capture.lock().remove(&block.id);
+            crate::tracker::store_closed(self, block)?;
         }
         // Another vendor answers from now on: its stored key decides whether the AI path is
         // armed, exactly like at start-up (a pause caused by the old vendor's key is over).

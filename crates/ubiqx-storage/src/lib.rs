@@ -39,6 +39,7 @@ mod convert;
 mod db;
 mod error;
 pub mod migrations;
+mod page_space;
 mod repos;
 mod store;
 

@@ -202,3 +202,33 @@ own `docs/nofap/handoff/<unit>.md` when it finishes (deviations, contract notes,
     the PR were closed: the display name (checklist item 17), the help resources nobody has
     verified (item 16; the release-mode test is not run by CI), and the unread terms of the AI
     providers and Cloudflare (items 4 and 12). They stay open.
+42. **What a scrub can leave behind.** It started with a test that failed once, on Windows (run
+    51519587935, commit `430969d`): `a_scrubbed_block_leaves_no_copy_in_the_file_or_the_log`
+    found the title in `ubiqx.db`.
+    - **That failure was the test's own.** The harness dropped the only sender of the tracker's
+      channel. A tracker without a sender stops, and its last step closes and stores the open
+      block, on another thread. When that thread ran late, the step fell between two samples of
+      the test: the block was closed with its title, the next sample opened a second one, and
+      the scrub made only the second private. Delaying the step on purpose gives the same
+      message at the same line. The app is not affected, because its sampler holds a sender for
+      as long as the engine runs. The harnesses hold theirs now.
+    - **SQLite before 3.55.0 can leave an old copy in the file**, `secure_delete` or not (the
+      bundled one is 3.51.3). When it lays a page out again to make room, the old bytes of the
+      rows that moved stay in the space between the page's list of rows and the first row, where
+      neither the rewritten row nor the fold of decision 36 reaches them. After a scrub the store
+      now looks for the row there (`BlockRepo::clear_old_copies`), rebuilds the file (`VACUUM`)
+      only when it finds it, and folds the log. Looking takes 5 ms in a file of 9 MB and 0.2 s
+      in one of 325 MB; rebuilding every time would take 44 ms and 1.25 s. Connections now have
+      `temp_store = MEMORY`, because the rebuild would otherwise write a copy of the whole
+      database to the system's temporary folder. The fix in SQLite comes with `rusqlite` 0.44,
+      which needs Rust 1.89 (this workspace promises 1.85) and a `rusqlite_migration` that does
+      not exist yet. `page_space.rs` can go then.
+    - **Whoever closes the block of a hit makes it private**, not the scrub alone, which runs a
+      moment after the hit, on another task. In that moment a pause, private mode, tracking
+      switched off or quitting closed the block with its title. The tracker's own late writes
+      count too: a closed row is not touched again, a block closed before it had a row is closed
+      again once it has one, and a screenshot that was being taken when the hit came is deleted.
+    - **Still open:** a fold that another process's read blocks waits for the next one (decision
+      36); a scrub that fails, because another process has been writing for over five seconds,
+      is logged and not tried again; and a block of the same page that was closed before the hit
+      keeps its title and address (review of U5).
