@@ -4980,6 +4980,7 @@ dependencies = [
  "parking_lot",
  "pollster 0.4.0",
  "rfd",
+ "security-framework",
  "serde",
  "serde_json",
  "sys-locale",

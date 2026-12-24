@@ -66,8 +66,9 @@ três permissões na versão seguinte. Com o próprio Takeo, ainda falta confirm
 - **A permissão aparece ligada e o Takeo não grava?** Ela ficou presa a uma versão antiga. Feche o Takeo, rode
   `tccutil reset All app.ubiqx.takeo` no Terminal e abra de novo. A primeira versão que se atualiza sozinha já faz isso,
   uma vez.
-- Depois de uma atualização, o Mac pode pedir a senha para o Takeo ler a chave da IA nas Chaves: escolha "Sempre
-  permitir".
+- **A chave da IA também muda de dono.** Nas Chaves do Mac, o que uma versão salvou só ela lê sem perguntar. Por isso, em
+  cada atualização automática a versão antiga entrega a chave à nova, por um canal direto entre as duas, sem passar pelo
+  disco. Quem salvou a chave numa versão instalada à mão vê o pedido da senha do Mac uma única vez.
 
 ## Desenvolvimento
 

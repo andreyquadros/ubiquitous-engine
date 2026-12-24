@@ -153,11 +153,11 @@ pub trait Platform: Send + Sync + 'static {
 
     // --- what is kept
     fn load_key(&self, p: Provider) -> Result<Option<String>, String> {
-        crate::secrets::load(key_name(p))
+        crate::secrets::load(p)
     }
     /// An empty key removes it.
     fn save_key(&self, p: Provider, key: &str) -> Result<(), String> {
-        crate::secrets::save(key_name(p), key)
+        crate::secrets::save(p, key)
     }
     fn save_settings(&self, s: &Settings) -> anyhow::Result<()> {
         s.save()
@@ -183,7 +183,9 @@ pub trait Platform: Send + Sync + 'static {
     }
     /// The change happens when this program ends.
     fn install_update(&self, v: Version, relaunch: bool) -> takeo_update::Result<()> {
-        updates()?.install(v, relaunch).map(std::mem::forget)
+        updates()?
+            .install(v, relaunch, &crate::secrets::Own)
+            .map(std::mem::forget)
     }
     fn failed_update(&self) -> Option<Failed> {
         takeo_update::failed(&Settings::updates_dir())
@@ -211,17 +213,6 @@ fn updates() -> std::io::Result<Updates> {
         dir: Settings::updates_dir(),
         program: std::env::current_exe()?,
     })
-}
-
-/// Name of the entry in the system's store. It must never change: the key would seem to be gone.
-fn key_name(p: Provider) -> &'static str {
-    match p {
-        Provider::Anthropic => "anthropic",
-        Provider::OpenAi => "openai",
-        Provider::Gemini => "gemini",
-        Provider::Groq => "groq",
-        Provider::Compatible => "compatible",
-    }
 }
 
 /// What the person wants in every new project. The pictures are copied, so that it still has them on another computer.

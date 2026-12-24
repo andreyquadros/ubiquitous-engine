@@ -42,8 +42,10 @@ pub fn room(app: &Path, dir: &Path) -> Result<PathBuf> {
     Ok(room)
 }
 
-pub fn prepare(app: &Path, room: &Path, _setup: &Path, _version: Version) -> Result<()> {
-    copy(app, room)
+/// Returns the hash of the installer.
+pub fn prepare(app: &Path, room: &Path, setup: &Path, _version: Version) -> Result<String> {
+    copy(app, room)?;
+    Ok(takeo_fetch::sha256(setup)?)
 }
 
 fn copy(from: &Path, to: &Path) -> Result<()> {
@@ -72,6 +74,10 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// What a person opens.
+pub fn installed(app: &Path) -> PathBuf {
+    app.join(PROGRAM)
+}
 /// The version that is running, in a copy that the installer does not touch.
 pub fn current(_app: &Path, room: &Path) -> PathBuf {
     room.join(PROGRAM)
@@ -81,7 +87,11 @@ pub fn before(room: &Path) -> PathBuf {
 }
 
 /// May stop half way.
-pub fn put(plan: &Plan, setup: &Path) -> Result<()> {
+pub fn put(plan: &Plan, setup: &Path, build: &str) -> Result<()> {
+    // Again: it may have been waiting there since yesterday.
+    if takeo_fetch::sha256(setup)? != build {
+        return Err(Error::Signature);
+    }
     // NSIS wants the folder at the end and without quotes, also when it has spaces.
     let folder = format!("/D={}", plan.app.display());
     let mut setup = Command::new(setup).raw_arg("/S").raw_arg(folder).spawn()?;

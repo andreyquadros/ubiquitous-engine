@@ -5,6 +5,7 @@ use crate::{file_name, system, Error, Result, Version};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::fs::{self, TryLockError};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -18,6 +19,8 @@ const HELPER: &str = "helper.lock";
 const ALIVE: &str = "alive.lock";
 const FINISH: &str = "--finish-update";
 const UNDO: &str = "--undo-update";
+/// How the old version calls the new one to give it what a [`Keeper`] has read. Its name can never change either.
+const INHERIT: &str = "--inherit";
 /// Longest wait for the first sign of the new version. The system may look at a program that it has never seen
 /// before letting it start.
 const PATIENCE: Duration = Duration::from_secs(120);
@@ -81,6 +84,28 @@ fn keep(dir: &Path, f: &Failed) {
     }
 }
 
+/// What the system keeps for one build of the program and for no other. On the Mac, where every version without an
+/// identity of Apple is another program, these are the passwords that it has saved: at each version the system would
+/// ask for the password of the person before letting the program read them. So the old one gives them to the new one,
+/// which saves them again.
+pub trait Keeper {
+    /// All that belongs to the build that is running, empty if nothing does. The person is never asked: what cannot be
+    /// read in silence stays as it is.
+    fn read(&self) -> Vec<u8>;
+    /// From now on it belongs to the build that is running. `false`: some of it does not.
+    fn keep(&self, own: &[u8]) -> bool;
+}
+
+/// What the program tells its helper, through the pipe between the two and never through the disk. If the helper read
+/// the passwords by itself, any other program of this person could start it, name a version of its own and receive them.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Told {
+    /// [`system::identity`] of the new version, from when its signature was checked.
+    pub build: String,
+    /// From a [`Keeper`].
+    pub own: Vec<u8>,
+}
+
 /// The helper works when this is gone. To wait for the end of the program, never drop it.
 #[must_use]
 pub struct Waiting(#[allow(dead_code)] Option<ChildStdin>);
@@ -104,6 +129,7 @@ pub(crate) fn start(
     app: PathBuf,
     room: PathBuf,
     relaunch: bool,
+    told: &Told,
 ) -> Result<Waiting> {
     let program = system::current(&app, &room);
     let plan = Plan {
@@ -114,27 +140,43 @@ pub(crate) fn start(
         begun: false,
     };
     plan.write(dir)?;
-    helper(&program, FINISH, dir).inspect_err(|_| drop(fs::remove_file(dir.join(PLAN))))
+    let tell = |mut w: Waiting| {
+        if let Some(pipe) = &mut w.0 {
+            serde_json::to_writer(pipe, told).map_err(std::io::Error::from)?;
+        }
+        Ok(w)
+    };
+    helper(&program, FINISH, dir)
+        .and_then(tell)
+        .inspect_err(|_| drop(fs::remove_file(dir.join(PLAN))))
 }
 
-/// The helper. `None` when the program was started for anything else.
-pub fn worker_main(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
+/// The helper, or the new version when it receives what the old one had. `None` when the program was started for
+/// anything else.
+pub fn worker_main(args: impl IntoIterator<Item = OsString>, keeper: &dyn Keeper) -> Option<i32> {
     let mut args = args.into_iter().skip(1);
     let undo = match args.next()?.to_str()? {
         FINISH => false,
         UNDO => true,
+        INHERIT => return Some(inherit(keeper)),
         _ => return None,
     };
     let dir = PathBuf::from(args.next()?);
     let at_work = lock(&dir, HELPER);
     // The system closes the other end when the program that started this one is really gone.
-    let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    let mut told = vec![];
+    let _ = std::io::stdin().read_to_end(&mut told);
     let Some(mut plan) = Plan::read(&dir) else {
         return Some(1);
     };
-    let r = match undo {
-        true => Err(Error::Silent),
-        false => finish(&plan, &dir),
+    let r = if undo {
+        Err(Error::Silent)
+    } else {
+        // Cut short only if the program was: nothing has changed, and the next start sees that.
+        let Ok(told) = serde_json::from_slice(&told) else {
+            return Some(1);
+        };
+        finish(&plan, &dir, &told, keeper)
     };
     let Err(why) = r else {
         return Some(0);
@@ -161,8 +203,62 @@ pub fn worker_main(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
     Some(1)
 }
 
-fn finish(plan: &Plan, dir: &Path) -> Result<()> {
-    system::put(plan, &dir.join(file_name(plan.version)))?;
+fn finish(plan: &Plan, dir: &Path, told: &Told, keeper: &dyn Keeper) -> Result<()> {
+    system::put(plan, &dir.join(file_name(plan.version)), &told.build)?;
+    let take_back = || {
+        if !told.own.is_empty() {
+            keeper.keep(&told.own);
+        }
+    };
+    if !hand_over(plan, &told.own) {
+        // Before the new one opens and finds nothing.
+        take_back();
+    }
+    open(plan, dir).inspect_err(|_| take_back())
+}
+
+/// To the new version, in its place and not open yet. `false` when it does not have it all.
+fn hand_over(plan: &Plan, own: &[u8]) -> bool {
+    if own.is_empty() {
+        return true;
+    }
+    let mut c = Command::new(system::installed(&plan.app));
+    c.arg(INHERIT)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let Ok(mut new) = c.spawn() else {
+        return false;
+    };
+    let given = new
+        .stdin
+        .take()
+        .is_some_and(|mut pipe| pipe.write_all(own).is_ok());
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(30) {
+        match new.try_wait() {
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Ok(Some(status)) => return given && status.success(),
+            Err(_) => return false,
+        }
+    }
+    let _ = new.kill();
+    let _ = new.wait();
+    false
+}
+/// The other side of it. With nothing to receive, it says whether this build has something of its own already.
+fn inherit(keeper: &dyn Keeper) -> i32 {
+    let mut own = vec![];
+    let well = match std::io::stdin().read_to_end(&mut own) {
+        Ok(0) => !keeper.read().is_empty(),
+        Ok(_) => keeper.keep(&own),
+        Err(_) => false,
+    };
+    i32::from(!well)
+}
+
+/// Opens the new version, if it is to be opened now, and waits for its window.
+fn open(plan: &Plan, dir: &Path) -> Result<()> {
     if !wants_to_open(dir) {
         return Ok(());
     }
