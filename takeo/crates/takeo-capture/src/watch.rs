@@ -178,30 +178,32 @@ struct Camera {
     dark: Us,
 }
 impl Camera {
-    /// Of 255, in the strongest of the three colours: a screen lights a face in blue. A covered lens gives black and the
-    /// noise of a sensor that does its best to see, which stays below this in a picture made small.
-    const LIT: u8 = 32;
+    /// Of 255, in the strongest of the three colours: a screen lights a face in blue.
+    const LIT: usize = 32;
+    /// A covered lens gives black and the noise of a sensor that does its best to see: grains of all colours, some
+    /// brighter than that. Little of it is left in the mean of these points, side by side.
+    const POINTS: usize = 8;
     const SAMPLES: usize = 400;
-    /// Of the samples, 3 %: a face far away, or what is around a black shirt.
-    const ENOUGH: usize = 12;
+    /// Of the samples: a face far away, or what is around a black shirt.
+    const ENOUGH: f32 = 0.03;
     /// A camera begins black, and finds the light of the room in a second or two.
     const DARK: Us = 3 * SEC;
 
     fn look(&mut self, p: &CameraPicture, step: Us) -> Option<Missing> {
+        let pieces = p.rgba.chunks_exact(4 * Self::POINTS);
         // An odd step walks through all the columns.
-        let every = p.rgba.len() / 4 / Self::SAMPLES | 1;
-        let lit = p
-            .rgba
-            .chunks_exact(4)
-            .step_by(every)
-            .filter(|c| c[..3].iter().any(|v| *v >= Self::LIT))
-            .count();
-        // More light to take it back than to say it, or a picture at the limit would make it blink.
-        let enough = if self.dark >= Self::DARK {
-            Self::ENOUGH * 3 / 2
-        } else {
-            Self::ENOUGH
+        let every = (pieces.len() / Self::SAMPLES) | 1;
+        let is_lit = |piece: &[u8]| {
+            (0..3).any(|colour| {
+                let sum: usize = piece[colour..].iter().step_by(4).map(|v| *v as usize).sum();
+                sum >= Self::LIT * Self::POINTS
+            })
         };
+        let samples = pieces.step_by(every);
+        // More light to take it back than to say it, or a picture at the limit would make it blink.
+        let more = if self.dark >= Self::DARK { 1.5 } else { 1.0 };
+        let enough = samples.len() as f32 * Self::ENOUGH * more;
+        let lit = samples.filter(|piece| is_lit(piece)).count() as f32;
         self.dark = if lit < enough { self.dark + step } else { 0 };
         (self.dark >= Self::DARK).then_some(Missing::Dark)
     }
@@ -429,9 +431,9 @@ mod tests {
         }
     }
     /// The noise of a sensor around `mean`, and a point in a thousand that is always lit.
-    fn sensor(x: f32, y: f32, mean: f32) -> f32 {
+    fn sensor(x: f32, y: f32, mean: f32, noise: f32) -> f32 {
         let n = random(x * 7.0 + y * 531.0);
-        mean + 12.0 * (n - 0.5) + if n > 0.999 { 90.0 } else { 0.0 }
+        mean + noise * (n - 0.5) + if n > 0.999 { 90.0 } else { 0.0 }
     }
     fn face(x: f32, y: f32) -> bool {
         (x - 0.5).powi(2) * 3.2 + (y - 0.45).powi(2) < 0.04
@@ -439,13 +441,15 @@ mod tests {
 
     #[test]
     fn a_covered_camera_is_told_and_a_dark_room_is_not() {
-        let covered = picture(|x, y| [sensor(x, y, 12.0); 3]);
-        for black in [&covered, &picture(|_, _| [0.0; 3])] {
+        let covered = picture(|x, y| [sensor(x, y, 12.0, 12.0); 3]);
+        // A cheap one, which raises everything to see something.
+        let grains = picture(|x, y| [0.1, 0.4, 0.7].map(|c| sensor(x, y + c, 14.0, 60.0)));
+        for black in [&covered, &grains, &picture(|_, _| [0.0; 3])] {
             once(&Run::default().camera(20.0, black), 3.0, &[Dark]);
         }
         // Only the screen lights the face, in blue.
         let night = picture(|x, y| {
-            let v = sensor(x, y, 8.0);
+            let v = sensor(x, y, 8.0, 12.0);
             if face(x, y) {
                 [v, v + 14.0, v + 34.0]
             } else {
@@ -457,7 +461,7 @@ mod tests {
             if y < 0.1 {
                 [90.0; 3]
             } else {
-                [sensor(x, y, 10.0); 3]
+                [sensor(x, y, 10.0, 12.0); 3]
             }
         });
         // Somebody far away, in a room with the lights off and a window.
@@ -465,7 +469,7 @@ mod tests {
             if x > 0.85 && y < 0.5 {
                 [200.0; 3]
             } else {
-                [sensor(x, y, 6.0); 3]
+                [sensor(x, y, 6.0, 12.0); 3]
             }
         });
         for (what, p) in [("night", &night), ("shirt", &shirt), ("window", &window)] {
