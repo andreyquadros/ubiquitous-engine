@@ -1,6 +1,6 @@
 //! The recording itself, on a thread of its own: the interface may be slow, hidden or busy and nothing is lost.
 
-use super::{clean::clean, Phase, Shared};
+use super::{clean::clean, remind::Lost, Phase, Shared};
 use crate::platform::Platform;
 use crate::said::said;
 use crate::settings::Settings;
@@ -151,6 +151,7 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> 
 
     let mut presses: Vec<Us> = vec![];
     let mut shown = Instant::now() - Duration::from_secs(1);
+    let mut lost = Lost::default();
     // What to do instead of keeping it.
     let mut thrown = None;
     let (mut stopped_by, mut next) = (None, Next::Rest);
@@ -192,6 +193,7 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> 
             shown = Instant::now();
             let s = rec.status();
             let failure = s.failure.clone();
+            lost.see(&s);
             sh.set_status(s);
             if failure.is_some() {
                 stopped_by = failure;
@@ -208,6 +210,12 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> 
         }
         return next;
     }
+    let most = lost.most(&sh.state());
+    let note: Vec<String> = stopped_by
+        .iter()
+        .map(said)
+        .chain(most.into_iter().map(Into::into))
+        .collect();
     sh.set_phase(Phase::Saving);
     // What is still on the screen now is in the video until its last moment.
     rec.draw(InkEvent::Clear);
@@ -235,7 +243,7 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> 
         .map(|p| Event::Finished {
             dir: dir.clone(),
             project: Box::new(p),
-            note: stopped_by,
+            note: (!note.is_empty()).then(|| note.join(" ")),
         })
         .unwrap_or_else(|why| Event::Failed {
             dir: dir.clone(),

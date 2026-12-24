@@ -13,6 +13,9 @@ use takeo_core::time::{Us, SEC};
 crate::messages! {
     Option: "Avisar quando algo ficar de fora", "Warn me when something is left out";
     OptionWhy: "Se o microfone, a câmera ou o som do computador não estiverem sendo gravados, um aviso aparece na sua tela, nunca no vídeo.", "If the microphone, the camera or the computer sound is not being recorded, a notice appears on your screen, never in the video.";
+    MostlyMuted: "O microfone ficou mudo na maior parte da gravação.", "The microphone was muted for most of the recording.";
+    MostlyPlaying: "O computador tocou som na maior parte da gravação, e ele ficou de fora.", "The computer was playing sound for most of the recording, and it was left out.";
+    MostlyDark: "A câmera ficou sem imagem na maior parte da gravação.", "The camera had no picture for most of the recording.";
 }
 
 /// The switch of all this, on the card and in the settings. True when it was turned.
@@ -243,5 +246,45 @@ impl Shared {
         // Nobody has to speak yet: for that there is the test.
         missing.retain(|m| *m != Missing::NoVoice && s.prefs.remind);
         s.status.missing = missing;
+    }
+}
+
+/// How long each thing was missing in a take.
+#[derive(Default)]
+pub struct Lost {
+    all: Vec<(Missing, Us)>,
+    lasted: Us,
+    /// How long the microphone gave something as loud as a voice.
+    voice: Us,
+}
+impl Lost {
+    pub fn see(&mut self, s: &RecordStatus) {
+        let step = s.elapsed - std::mem::replace(&mut self.lasted, s.elapsed);
+        if s.mic_level > 0.005 {
+            self.voice += step;
+        }
+        for m in &s.missing {
+            match self.all.iter_mut().find(|a| a.0 == *m) {
+                Some(a) => a.1 += step,
+                None => self.all.push((*m, step)),
+            }
+        }
+    }
+    /// For the end: what was missing most of the time, but not what the person said was fine. Of a microphone that never
+    /// gave a voice the automatic edit tells: it listens to the whole take.
+    pub fn most(&self, s: &State) -> Vec<&'static str> {
+        let all = self
+            .all
+            .iter()
+            .filter(|(m, time)| s.prefs.remind && !s.reminders.fine.contains(m) && time * 2 > self.lasted);
+        all.filter_map(|(m, _)| match m {
+            // A few bumps are not one.
+            Missing::Muted => (self.voice > 2 * SEC).then_some(K::MostlyMuted),
+            Missing::NoVoice => None,
+            Missing::Playing => Some(K::MostlyPlaying),
+            Missing::Dark => Some(K::MostlyDark),
+        })
+        .map(t)
+        .collect()
     }
 }

@@ -978,6 +978,82 @@ fn click_first(h: &mut Harness<Desk>, what: &str) {
 }
 
 #[test]
+fn the_end_tells_what_was_missing_for_most_of_the_take() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let mut note = |remind: bool, answer: Option<&str>, all: &[(i64, &[Missing])]| {
+        shared(&h).state().prefs.remind = remind;
+        h.state().fake.status.lock().mic_level = 0.2;
+        let sh = begin(&mut h, true, true, false);
+        for (t, what) in all {
+            at(&h, *t);
+            missing(&h, what);
+            until(&mut h, "seen", |_| {
+                let s = sh.state();
+                (s.status.elapsed, &*s.status.missing) == (t * 1_000_000, *what)
+            });
+        }
+        if let Some(answer) = answer {
+            h.run_steps(4);
+            click(&mut h, answer);
+        }
+        sh.stop();
+        until(&mut h, "finished", |d| d.end.is_some());
+        let Some(Outcome::Finished { note, .. }) = h.state_mut().end.take() else {
+            panic!("not finished")
+        };
+        let sh = reopen(&mut h, None);
+        until(&mut h, "listed", |_| sh.state().listed);
+        note
+    };
+    let playing = "O computador tocou som na maior parte da gravação, e ele ficou de fora.";
+    let long: &[(i64, &[Missing])] = &[(10, &[]), (60, &[Missing::Playing])];
+    assert_eq!(note(true, None, &[(10, &[]), (60, &[])]), None);
+    assert_eq!(note(true, None, long).as_deref(), Some(playing));
+    // For a while only, answered, or not wanted.
+    let short: &[(i64, &[Missing])] = &[(10, &[Missing::Playing]), (60, &[])];
+    assert_eq!(note(true, None, short), None);
+    assert_eq!(note(true, Some("Deixar assim"), long), None);
+    assert_eq!(note(false, None, long), None);
+    // One after the other.
+    let two: &[(i64, &[Missing])] = &[(10, &[]), (60, &[Missing::Muted, Missing::Dark])];
+    assert_eq!(
+        note(true, None, two).as_deref(),
+        Some(
+            "O microfone ficou mudo na maior parte da gravação. A câmera ficou sem imagem na maior parte da \
+             gravação."
+        )
+    );
+}
+
+/// A microphone that gave no voice at all is told by the automatic edit, which always runs after a recording.
+#[test]
+fn the_end_does_not_repeat_what_the_automatic_edit_says() {
+    let _turn = speak(Lang::PtBr);
+    let h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
+    let sh = shared(&h);
+    let status = |seconds: i64, mic_level: f32, missing: &[Missing]| RecordStatus {
+        elapsed: seconds * 1_000_000,
+        mic_level,
+        missing: missing.to_vec(),
+        ..Default::default()
+    };
+    let end = |all: &[RecordStatus]| {
+        let mut lost = remind::Lost::default();
+        all.iter().for_each(|s| lost.see(s));
+        lost.most(&sh.state())
+    };
+    assert!(end(&[status(60, 0.0, &[Missing::Muted])]).is_empty());
+    let noise = status(60, 0.001, &[Missing::NoVoice]);
+    assert!(end(&[noise]).is_empty());
+    let bump = [status(1, 0.4, &[]), status(60, 0.0, &[Missing::Muted])];
+    assert!(end(&bump).is_empty());
+    // It was heard, and then somebody muted it.
+    let lesson = [status(20, 0.4, &[]), status(60, 0.0, &[Missing::Muted])];
+    assert_eq!(end(&lesson).len(), 1);
+}
+
+#[test]
 fn who_wants_no_reminders_still_has_the_signs() {
     let _turn = speak(Lang::PtBr);
     let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
