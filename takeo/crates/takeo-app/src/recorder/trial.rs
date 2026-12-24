@@ -69,7 +69,7 @@ impl Shared {
             let watch = || {
                 let level = sh.system.lock().as_ref().map_or(0.0, |s| s.level());
                 loudest.set(loudest.get().max(level));
-                sh.state().phase != Phase::Setup
+                sh.state().chime != Some(Chime::Playing)
             };
             let end = match sh.platform.play(&sound::chime(), &watch) {
                 Err(e) => {
@@ -79,7 +79,13 @@ impl Shared {
                 Ok(()) if loudest.get() > 0.01 => Chime::Heard,
                 Ok(()) => Chime::Silence,
             };
-            sh.state().chime = Some(end);
+            {
+                let mut s = sh.state();
+                // Turned off in the meantime, nobody is waiting for the answer.
+                if s.chime == Some(Chime::Playing) {
+                    s.chime = Some(end);
+                }
+            }
             sh.repaint(card_id());
         });
     }

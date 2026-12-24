@@ -633,7 +633,7 @@ fn what_the_editor_does_while_more_is_recorded_stays() {
     let dir = ProjectDir { dir: path.clone() };
     h.state_mut().go(&ctx, Go::Record(Some(dir)));
     let sh = h.state().recorder.as_ref().unwrap().shared.clone();
-    until(&mut h, "loaded", |_| sh.state().loaded.is_some());
+    until(&mut h, "listed", |_| sh.state().listed);
     sh.record();
     until(&mut h, "recording", |_| sh.state().phase.live());
     // A transcription that ends now, for example.
