@@ -300,6 +300,40 @@ fn what_plays_on_the_screen_is_not_hidden() {
     );
 }
 
+/// The lens was closed, or the camera stopped and its last picture stays until the end: a slide that is being explained
+/// is worth more than that.
+#[test]
+fn a_camera_with_nobody_to_show_does_not_take_the_place_of_the_screen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let size = (640, 360);
+    let (dir, mut p) = lesson(tmp.path(), size, NEVER);
+    // Whether there is a face or not is another question, that takes longer.
+    p.camera.center_face = false;
+    let never = AtomicBool::new(false);
+    // In the dark a camera sees only its own noise.
+    let covered = |t: Us| {
+        let mut f = blank(size.0, size.1, &Yuv(18, 128, 128));
+        person::grain(&mut f, (t / MS) as u32);
+        f
+    };
+    let poses = [0.0, 0.01, 0.02, 0.03, 0.04].map(|x| {
+        let mut f = blank(size.0, size.1, &WALL);
+        person::draw(&mut f, (FACE.0 + x, FACE.1), HEIGHT);
+        f
+    });
+    let stopped = |t: Us| poses[(t.min(9 * SEC) / (300 * MS)) as usize % 5].clone();
+    let films: [(&str, &dyn Fn(Us) -> Nv12Frame); 2] = [("covered", &covered), ("stopped", &stopped)];
+    for (what, picture) in films {
+        film(&dir.resolve("take-1-camera.mp4"), size, LESSON, picture);
+        let done = edit(&dir, &p, &AutoRequest::default());
+        assert_eq!(full(&done.project.camera_spans), [], "{what}");
+        assert!(!done.project.zooms.is_empty(), "the rest of the edit is the same");
+    }
+    let options = AutoEditOptions::default();
+    let m = camera_moments(&dir, &p, &options, &mut |_| {}, &never).unwrap();
+    assert_eq!(full(&m.spans), [], "asked for alone");
+}
+
 #[test]
 fn a_camera_that_cannot_be_read_stops_nothing() {
     let tmp = tempfile::tempdir().unwrap();

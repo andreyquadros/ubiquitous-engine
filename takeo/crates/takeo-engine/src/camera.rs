@@ -135,7 +135,8 @@ pub(crate) fn watch(
 ) -> Result<Seen, Error> {
     let takes = p.takes.iter().filter(|t| p.camera.enabled && t.camera.is_some());
     let takes: Vec<(&Take, &TakeAnalysis)> = takes.filter_map(|t| Some((t, analyses.get(&t.id)?))).collect();
-    // Seconds to look at: the screen every other one, where it stands still, and the camera all along.
+    // Seconds to look at: every other one where the screen stands still, of it and of the camera, and for the face the
+    // camera all along.
     let still = takes
         .iter()
         .map(|(t, a)| autoedit::still_stretches(t, a, options));
@@ -148,22 +149,24 @@ pub(crate) fn watch(
             0
         }
     };
-    let all = (0..takes.len()).map(|i| screen(i) + camera(i)).sum::<Us>().max(1) as f32;
+    let all = (0..takes.len()).map(|i| 2 * screen(i) + camera(i)).sum::<Us>();
+    let all = all.max(1) as f32;
 
     let (mut seen, mut done) = (Seen::default(), 0);
     let mut told = |done: Us, k: f32, of: Us| progress((done as f32 + k * of as f32) / all);
     for (i, (t, _)) in takes.iter().enumerate() {
-        if screen(i) > 0 {
+        let looks = [
+            (Some(&t.screen), moving as Look),
+            (t.camera.as_ref(), lifeless as Look),
+        ];
+        for (file, look) in looks.into_iter().filter(|_| screen(i) > 0) {
+            let Some(file) = file else { continue };
             let told = &mut |k| told(done, k, screen(i));
-            let changes =
-                film(dir, &t.screen, SMALL).and_then(|mut f| moving(&mut f, &still[i], told, cancel));
-            match changes {
-                Ok(m) => {
-                    seen.moving.insert(t.id.clone(), m);
-                }
+            match film(dir, file, SMALL).and_then(|mut f| look(&mut f, &still[i], told, cancel)) {
+                Ok(m) => seen.moving.entry(t.id.clone()).or_default().extend(m),
                 Err(_) if cancel.load(Ordering::Relaxed) => return Err(Error::Cancelled),
                 // Then nobody knows, as before anybody looked.
-                Err(e) => tracing::warn!(take = %t.id, "no pictures of the screen: {e:#}"),
+                Err(e) => tracing::warn!(take = %t.id, file = file.path, "no pictures: {e:#}"),
             }
             done += screen(i);
         }
@@ -187,6 +190,26 @@ pub(crate) fn watch(
 
 /// Longest side of a picture that is only compared with the next one.
 const SMALL: u32 = 160;
+/// What there is in the `still` stretches of what `film` shows.
+type Look = fn(
+    film: &mut dyn FnMut(Us) -> Result<Option<Arc<Nv12Frame>>>,
+    still: &[TimeRange],
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> Result<Vec<TimeRange>>;
+
+/// The stretches to look at, in order, and how often: a thousand pictures of a take, whatever its length.
+fn spread(still: &[TimeRange]) -> (Vec<TimeRange>, Us) {
+    const EVERY: Us = 2 * SEC;
+    const MOST: usize = 1000;
+    // Each stretch needs a few. When there are too many it is the longest that matter.
+    let mut still = still.to_vec();
+    still.sort_by_key(|r| -r.len());
+    still.truncate(MOST / 5);
+    still.sort_by_key(|r| r.start);
+    let all: Us = still.iter().map(|r| r.len()).sum();
+    (still, EVERY.max(all / (MOST * 2 / 5) as Us))
+}
 
 /// What there is to see in the `still` stretches of what `film` shows, although nobody touches anything: a page that
 /// has just come, a video that plays, a program at work, a text that is being written.
@@ -196,22 +219,14 @@ fn moving(
     progress: &mut dyn FnMut(f32),
     cancel: &AtomicBool,
 ) -> Result<Vec<TimeRange>> {
-    const EVERY: Us = 2 * SEC;
-    /// Pictures of a take, whatever its length.
-    const MOST: usize = 1000;
     /// The page that a click opens was not there this long before the hand stopped.
     const JUST: Us = 3 * SEC;
     /// What is new stays for this long, to be read.
     const READ: Us = 6 * SEC;
     /// With something new in as many pictures in a row a text is being written, however little that is.
     const WRITTEN: usize = 3;
-    // Each stretch needs three. When there are too many it is the longest that matter.
-    let mut still = still.to_vec();
-    still.sort_by_key(|r| -r.len());
-    still.truncate(MOST / 5);
-    still.sort_by_key(|r| r.start);
+    let (still, every) = spread(still);
     let all: Us = still.iter().map(|r| r.len()).sum();
-    let every = EVERY.max(all / (MOST * 2 / 5) as Us);
     let (mut found, mut done, mut last) = (vec![], 0, 0);
     for r in still {
         let steps = (r.len() / every).max(1);
@@ -257,6 +272,60 @@ fn moving(
     }
     Ok(merge_ranges(found, 0))
 }
+/// Where a camera has nobody to show: it is covered, or it stopped and what is left is its last picture.
+fn lifeless(
+    film: &mut dyn FnMut(Us) -> Result<Option<Arc<Nv12Frame>>>,
+    still: &[TimeRange],
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> Result<Vec<TimeRange>> {
+    /// As many pictures in a row: a head may be twice in the same place.
+    const SAME: Us = 4;
+    let (still, every) = spread(still);
+    let all: Us = still.iter().map(|r| r.len()).sum();
+    let (mut found, mut done) = (vec![], 0);
+    for r in still {
+        let steps = (r.len() / every).max(SAME - 1);
+        // The first of those that are the same, how many they are, and the one before them.
+        let (mut first, mut same, mut since, mut last) = (vec![], 0, r.start, r.start);
+        for n in 0..=steps {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled.into());
+            }
+            progress((done as f32 + (r.len() * n / steps) as f32) / all as f32);
+            let t = r.start + r.len() * n / steps;
+            let Some(f) = film(t)? else { return Ok(found) };
+            let now = small(&f);
+            if nobody(&first, &now) {
+                same += 1;
+            } else {
+                (first, same, since) = (now, 1, last);
+            }
+            if same >= SAME {
+                // Until the next one, which may find the person back.
+                found.push(TimeRange::new(since, (t + r.len() / steps).min(r.end)));
+            }
+            last = t;
+        }
+        done += r.len();
+    }
+    Ok(merge_ranges(found, 0))
+}
+/// Whether two pictures of a camera, seconds apart, are both only the dark, or the same one: whoever talks is never that
+/// still.
+fn nobody(a: &[u8], b: &[u8]) -> bool {
+    /// Up to here it is what the codec does to a picture that stays.
+    const CODEC: u8 = 4;
+    /// Even in a dark room a person is further than this from the rest of the picture.
+    const FLAT: u8 = 16;
+    let few = |n: usize| n * 1000 <= a.len();
+    let flat = |v: &[u8]| {
+        let mean = v.iter().map(|x| *x as usize).sum::<usize>() / v.len().max(1);
+        few(v.iter().filter(|x| x.abs_diff(mean as u8) > FLAT).count())
+    };
+    let same = || few(a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > CODEC).count());
+    a.len() == b.len() && (flat(a) && flat(b) || same())
+}
 /// A picture to be compared with another: so few pixels that a blinking caret is not seen in them.
 fn small(f: &Nv12Frame) -> Vec<u8> {
     let k = (SMALL as f32 / f.width.max(f.height) as f32).min(1.0);
@@ -267,6 +336,7 @@ fn small(f: &Nv12Frame) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use takeo_core::time::MS;
 
     const W: u32 = 640;
     const H: u32 = 360;
@@ -403,6 +473,46 @@ mod tests {
         assert_eq!(look(&[secs(0, 60)], text(36 * SEC)), [secs(20, 42)]);
         // Of a word or two there is nothing to follow.
         assert_eq!(look(&[secs(0, 60)], text(23 * SEC)), []);
+    }
+
+    #[test]
+    fn a_camera_with_nobody_in_it_is_found() {
+        let noise = |t: Us, strong: u32, y: &mut [u8]| {
+            for (i, p) in y.iter_mut().enumerate() {
+                *p += random(i as u32 / W, i as u32 % W, (t / MS) as u32) >> strong;
+            }
+        };
+        // Somebody small in front of a wall, in a room with little light, `x` pixels from their place.
+        let person = |x: u32, t: Us, y: &mut [u8]| {
+            y.fill(30);
+            fill(y, [300 + x, 150, 40, 54], |_, _| 80);
+            noise(t, 5, y);
+        };
+        // The less light, the more noise.
+        let dark = |t: Us, y: &mut [u8]| {
+            y.fill(16);
+            noise(t, 3, y);
+        };
+        let found = |still: &[TimeRange], draw: &dyn Fn(Us, &mut [u8])| {
+            let film = &mut |t| screen(t, draw);
+            lifeless(film, still, &mut |_| {}, &AtomicBool::new(false)).unwrap()
+        };
+        // The head moves by a pixel or two, and is now and then where it was before.
+        let sway = |t: Us| [0, 2, 2, 1, 0, 0, 0, 3][(t / SEC / 2) as usize % 8];
+        let alive = |t: Us, y: &mut [u8]| person(sway(t), t, y);
+        assert_eq!(found(&[secs(0, 60), secs(70, 73)], &alive), []);
+        assert_eq!(
+            found(&[secs(0, 60), secs(70, 73)], &dark),
+            [secs(0, 60), secs(70, 73)]
+        );
+        // It stops at 23 s and the last picture stays, or it is covered for a while.
+        let stopped = |t: Us, y: &mut [u8]| alive(t.min(23 * SEC), y);
+        assert_eq!(found(&[secs(0, 60)], &stopped), [secs(20, 60)]);
+        let covered = |t: Us, y: &mut [u8]| match (21 * SEC..41 * SEC).contains(&t) {
+            true => dark(t, y),
+            false => alive(t, y),
+        };
+        assert_eq!(found(&[secs(0, 60)], &covered), [secs(20, 42)]);
     }
 
     #[test]
