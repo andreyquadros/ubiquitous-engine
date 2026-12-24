@@ -1,0 +1,4 @@
+# Pinned: a new stable brings new lints, and CI must fail for our changes only. Raise it on purpose.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]

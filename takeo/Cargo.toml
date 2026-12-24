@@ -1,0 +1,71 @@
+# Takeo: screen recorder and automatic video editor. A workspace of its own, on purpose: it shares
+# nothing with ubiqX, and keeping it apart leaves the ubiqX lock file, profiles and CI alone.
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/andreyquadros/ubiquitous-engine"
+authors = ["Andrey Quadros"]
+
+[workspace.dependencies]
+takeo-core = { path = "crates/takeo-core" }
+takeo-media = { path = "crates/takeo-media" }
+takeo-capture = { path = "crates/takeo-capture" }
+takeo-render = { path = "crates/takeo-render" }
+takeo-engine = { path = "crates/takeo-engine" }
+takeo-ai = { path = "crates/takeo-ai" }
+takeo-fetch = { path = "crates/takeo-fetch" }
+takeo-speech = { path = "crates/takeo-speech" }
+takeo-scenery = { path = "crates/takeo-scenery" }
+takeo-update = { path = "crates/takeo-update" }
+
+anyhow = "1.0"
+bytemuck = { version = "1.21", features = ["derive"] }
+crossbeam-channel = "0.5"
+ebur128 = "0.1.11"
+gif = "0.14"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+nnnoiseless = { version = "0.5.2", default-features = false }
+parking_lot = "0.12"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+symphonia = { version = "0.6.1", default-features = false, features = [
+    "aac", "adpcm", "aiff", "alac", "caf", "flac", "id3v1", "id3v2", "isomp4", "mkv", "mp3", "ogg", "opt-simd", "pcm",
+    "vorbis", "wav",
+] }
+tempfile = "3.20"
+thiserror = "2.0"
+tracing = "0.1"
+uuid = { version = "1.17", features = ["v4"] }
+# Pinned to the major that eframe uses, so that the preview draws on the interface's own device.
+wgpu = { version = "30.0", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "dx12", "vulkan"] }
+
+# Three changes for the windows of the recorder: vendor/egui-winit/README.md says which.
+[patch.crates-io]
+egui-winit = { path = "vendor/egui-winit" }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = 3
+strip = true
+
+# The pixel and audio loops are unusable at opt-level 0, and the tests run through them.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+# Looking for a face takes a second instead of a tenth without it.
+[profile.dev.package.rustface]
+opt-level = 3
+debug = false

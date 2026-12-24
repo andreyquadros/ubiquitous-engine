@@ -1,0 +1,245 @@
+name: Takeo
+
+# The screen recorder in takeo/ is a product and a workspace of its own: ci.yml ignores it and this file
+# ignores everything else.
+#
+# The number of the run is in the version, 0.1.<run>. It would begin again if this file had another name, and no
+# installed copy takes a lower version for a new one.
+on:
+  push:
+    # Other branches are tested by their pull request, once.
+    branches: [main, claude/sharp-bardeen-sk27ae]
+    paths: ["takeo/**", ".github/workflows/takeo.yml"]
+  pull_request:
+    paths: ["takeo/**", ".github/workflows/takeo.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: takeo-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    working-directory: takeo
+    shell: bash
+
+jobs:
+  linux:
+    name: Lint and tests (Linux, software GPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (version in rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: takeo
+          # A failed test is no reason to compile everything again.
+          cache-on-failure: true
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers xvfb ffmpeg cmake clang flite \
+            libasound2-dev libxkbcommon-dev libxkbcommon-x11-0 libdbus-1-dev pkg-config
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked --no-fail-fast
+        if: ${{ !cancelled() }}
+      # With the model the app downloads, from the address the app uses.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/speech
+          key: ggml-base-q5_1-${{ runner.os }}
+      - name: Local transcription of real speech
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          TAKEO_SPEECH_MODELS: ${{ runner.temp }}/speech
+          TAKEO_SPEECH_DOWNLOAD: "1"
+        run: cargo test --locked -p takeo-speech --test voice
+      - name: Publishing, against an imitation of GitHub
+        if: ${{ !cancelled() }}
+        run: node --test packaging/publish.test.mjs
+
+  macos:
+    name: macOS (tests and app)
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (version in rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: takeo
+          # A failed test is no reason to compile everything again.
+          cache-on-failure: true
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Also when the lint fails: one run should tell everything that is wrong on a system we have no machine for.
+      - name: Tests (native codecs, no ffmpeg on the machine)
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: This machine's own screen, recorded, edited and exported
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
+        run: |
+          cargo test --locked -p takeo-capture --test macos -- --ignored --nocapture
+          cargo test --locked -p takeo-cli --test real_screen -- --ignored --nocapture
+      # Twice: with its windows in the pictures, to look at, and as for everybody, without them in the video.
+      - name: The recorder's own windows on this machine's screen
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
+        run: |
+          cargo build --locked -p takeo-app
+          for to in "$RUNNER_TEMP/seen/recorder" ""; do
+            target/debug/takeo-app --rehearsal $to | tee "$RUNNER_TEMP/said"
+            grep -qx "rehearsal: ok" "$RUNNER_TEMP/said"
+          done
+      # So that somebody without such a computer can look at it.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Seen-on-${{ runner.os }}
+          path: ${{ runner.temp }}/seen
+          if-no-files-found: warn
+      # With the model the app downloads, from the address the app uses.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/speech
+          key: ggml-base-q5_1-${{ runner.os }}
+      - name: Local transcription of real speech
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          TAKEO_SPEECH_MODELS: ${{ runner.temp }}/speech
+          TAKEO_SPEECH_DOWNLOAD: "1"
+        run: cargo test --locked -p takeo-speech --test voice
+      - name: App bundle and DMG
+        run: packaging/macos/bundle.sh "0.1.${{ github.run_number }}"
+      - name: Start the bundled app once, and update it
+        run: packaging/macos/smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Takeo-macos-arm64
+          path: takeo/dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows (tests and installer)
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      # No Visual C++ redistributable to install.
+      RUSTFLAGS: "-C target-feature=+crt-static"
+      # For the bindings of whisper.cpp.
+      LIBCLANG_PATH: 'C:\Program Files\LLVM\bin'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (version in rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: takeo
+          # A failed test is no reason to compile everything again.
+          cache-on-failure: true
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Without a cache this takes almost as long as the tests, whose limit is for one that hangs.
+      - run: cargo test --workspace --locked --no-run
+        if: ${{ !cancelled() }}
+      - name: Tests
+        # A test that hangs shows its name in the log only when the step ends.
+        timeout-minutes: 30
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: This machine's own screen, recorded, edited and exported
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
+        run: |
+          cargo test --locked -p takeo-cli --test real_screen -- --ignored --nocapture
+      # Twice: with its windows in the pictures, to look at, and as for everybody, without them in the video.
+      - name: The recorder's own windows on this machine's screen
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
+        run: |
+          cargo build --locked -p takeo-app
+          for to in "$RUNNER_TEMP/seen/recorder" ""; do
+            target/debug/takeo-app --rehearsal $to | tee "$RUNNER_TEMP/said"
+            grep -qx "rehearsal: ok" "$RUNNER_TEMP/said"
+          done
+      # So that somebody without such a computer can look at it.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Seen-on-${{ runner.os }}
+          path: ${{ runner.temp }}/seen
+          if-no-files-found: warn
+      # With the model the app downloads, from the address the app uses.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/speech
+          key: ggml-base-q5_1-${{ runner.os }}
+      - name: Local transcription of real speech
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          TAKEO_SPEECH_MODELS: ${{ runner.temp }}/speech
+          TAKEO_SPEECH_DOWNLOAD: "1"
+        run: cargo test --locked -p takeo-speech --test voice
+      - name: Installer
+        shell: pwsh
+        run: packaging/windows/bundle.ps1 -Version "0.1.${{ github.run_number }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Takeo-windows-x64
+          path: takeo/dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish (installed copies update themselves from here)
+    needs: [linux, macos, windows]
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/sharp-bardeen-sk27ae')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Both branches change the same release.
+    concurrency:
+      group: takeo-publish
+      cancel-in-progress: false
+    permissions:
+      # For the release takeo-continuous and its tag.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The signing tool has no business with it.
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Takeo-*
+          path: takeo/dist
+          merge-multiple: true
+      - name: Sign, check the signatures and publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node packaging/publish.mjs "0.1.${{ github.run_number }}"

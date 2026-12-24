@@ -1,0 +1,3 @@
+# whisper-rs-sys hands every CMAKE_* variable to CMake: this is the only way into the C++ build of takeo-speech.
+[env]
+CMAKE_PROJECT_INCLUDE = { value = "crates/takeo-speech/whisper.cmake", relative = true }

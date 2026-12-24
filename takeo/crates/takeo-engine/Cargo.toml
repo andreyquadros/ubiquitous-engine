@@ -1,0 +1,32 @@
+[package]
+name = "takeo-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+takeo-core.workspace = true
+takeo-media.workspace = true
+takeo-capture.workspace = true
+takeo-render.workspace = true
+takeo-scenery.workspace = true
+takeo-ai.workspace = true
+takeo-speech.workspace = true
+anyhow.workspace = true
+cpal = "0.18.2"
+crossbeam-channel.workspace = true
+image.workspace = true
+num_cpus = "1.17"
+parking_lot.workspace = true
+rustface = { version = "=0.1.7", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
