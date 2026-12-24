@@ -1,19 +1,53 @@
-//! Turning on, in the middle of a recording, what was forgotten.
+//! What is being left out of a recording, told while there is still time: which reminder is due, what was answered, and
+//! turning on what was forgotten. How it looks is in `notice`.
 
 use super::signs::Part;
 use super::{chosen, explain, worker::Job, Phase, Shared, State};
-use crate::widgets::Tone;
-use takeo_capture::{CaptureError, Extra, PermissionState, RecordStatus};
+use crate::widgets::{row, switch, Tone};
+use takeo_capture::{CaptureError, Extra, Missing, PermissionState, RecordStatus};
+use takeo_core::time::{Us, SEC};
+
+crate::messages! {
+    Option: "Avisar quando algo ficar de fora", "Warn me when something is left out";
+    OptionWhy: "Se o microfone, a câmera ou o som do computador não estiverem sendo gravados, um aviso aparece na sua tela, nunca no vídeo.", "If the microphone, the camera or the computer sound is not being recorded, a notice appears on your screen, never in the video.";
+}
+
+/// The switch of all this, on the card and in the settings. True when it was turned.
+pub fn remind_me(ui: &mut egui::Ui, on: &mut bool) -> bool {
+    row(ui, t(K::Option), t(K::OptionWhy), |ui| {
+        switch(ui, on, t(K::Option)).changed()
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reminder {
+    /// It began without them.
+    Without {
+        voice: bool,
+        image: bool,
+    },
+    Lost(Missing),
+}
 
 /// Of one take, and forgotten with it.
 #[derive(Debug, Default)]
 pub struct Reminders {
+    /// What was answered does not come back.
+    fine: Vec<Missing>,
+    /// Its sign was pressed: it is said whatever was answered before.
+    again: Option<Missing>,
+    /// The other microphones are on show.
+    pub choosing: bool,
     /// What was asked for and is not on yet.
     pub asked: Vec<Asked>,
+    /// Since when, in the time of the take, it is said that the voice or the image is not there.
+    begins: Us,
 }
 #[derive(Debug)]
 pub struct Asked {
     pub what: Extra,
+    /// In the place of another one that is on.
+    swaps: bool,
     /// Not while the system does not allow it.
     pub sent: bool,
     /// Nothing failed since then: a warning does not say what it is about.
@@ -26,24 +60,67 @@ impl Reminders {
 }
 
 impl State {
+    /// What is said now: one thing at a time, the worst first.
+    pub fn reminder(&self) -> Option<Reminder> {
+        // For who did not look at the signs: they are there all the time.
+        const BEGINNING: Us = 12 * SEC;
+        let (s, r) = (&self.status, &self.reminders);
+        if self.phase != Phase::Recording || s.paused {
+            return None;
+        }
+        let lost = |m: Missing| {
+            let due = r.again == Some(m) || (self.prefs.remind && !r.fine.contains(&m));
+            let now = due && s.missing.contains(&m) && !r.turning(Part::of(m));
+            now.then_some(Reminder::Lost(m))
+        };
+        let begins = self.prefs.remind && s.elapsed < r.begins + BEGINNING;
+        let without = |p: Part, fine: bool| begins && !fine && !p.within(self.parts) && !r.turning(p);
+        let voice = without(Part::Mic, self.prefs.no_mic_is_fine);
+        // A computer without a camera has nothing to turn on.
+        let image = without(Part::Camera, self.prefs.no_camera_is_fine) && !self.cameras.is_empty();
+        lost(Missing::Muted)
+            .or_else(|| lost(Missing::NoVoice))
+            .or_else(|| (voice || image).then_some(Reminder::Without { voice, image }))
+            .or_else(|| lost(Missing::Playing))
+            .or_else(|| lost(Missing::Dark))
+    }
+    /// What is plugged in now would be a way out.
+    pub fn wants_devices(&self) -> bool {
+        let none =
+            (!self.parts.mic && self.mics.is_empty()) || (!self.parts.camera && self.cameras.is_empty());
+        let another = matches!(self.reminder(), Some(Reminder::Lost(m)) if Part::of(m) == Part::Mic);
+        self.phase == Phase::Recording && (none || another)
+    }
     /// Keeps a status that has just come, and what it says of what was asked for.
     pub fn take_status(&mut self, new: RecordStatus) {
         let failed = new.warnings.len() > self.status.warnings.len();
         (self.parts, self.status) = (new.parts, new);
+        // Another microphone is on when nothing is wrong with it. A pause does not tell.
+        let hears = !self.status.paused && self.lost(Part::Mic).is_none();
         for mut a in std::mem::take(&mut self.reminders.asked) {
-            if a.sent && Part::from(&a.what).within(self.parts) {
+            let on = Part::from(&a.what).within(self.parts) && (hears || !a.swaps);
+            if a.sent && on {
                 match &a.what {
-                    Extra::Camera(_) => self.prefs.camera_on = true,
-                    Extra::Mic(_) => self.prefs.mic_on = true,
+                    Extra::Camera(_) => self.prefs.turn_camera(true),
+                    Extra::Mic(id) => {
+                        self.prefs.turn_mic(true);
+                        if a.swaps {
+                            self.prefs.mic = Some(id.clone());
+                        }
+                    }
                     Extra::System => self.prefs.system_audio = true,
                 }
                 self.devices.add(a.what);
-            } else {
+            } else if !(a.sent && failed && a.swaps) {
                 // It is remembered if it comes on all the same.
                 a.coming &= !failed;
                 self.reminders.asked.push(a);
             }
         }
+        // When it is true again it is another matter.
+        let r = &mut self.reminders;
+        r.again = r.again.filter(|m| self.status.missing.contains(m));
+        r.choosing &= !hears;
     }
 }
 
@@ -71,13 +148,23 @@ impl Shared {
             if s.phase != Phase::Recording || s.reminders.turning(part) {
                 return;
             }
+            // Of the two that were missing, the other one has its time again.
+            if let Some(Reminder::Without { .. }) = s.reminder() {
+                s.reminders.begins = s.status.elapsed;
+            }
+            let swaps = part.within(s.parts);
             let r = &mut s.reminders;
             r.asked.retain(|a| Part::from(&a.what) != part);
             r.asked.push(Asked {
                 what: what.clone(),
+                swaps,
                 sent,
                 coming: sent,
             });
+            // It was answered of the one that was there.
+            r.fine.retain(|m| Part::of(*m) != part);
+            r.choosing = false;
+            s.give_back = sent;
         }
         if sent {
             if part == Part::Camera {
@@ -103,5 +190,28 @@ impl Shared {
                 self.ask_for(what);
             }
         }
+    }
+    /// It is not said again: in this take, or, of the voice and the image, until they are turned on.
+    pub fn is_fine(&self, r: Reminder) {
+        {
+            let mut s = self.state();
+            match r {
+                Reminder::Without { voice, image } => {
+                    s.prefs.no_mic_is_fine |= voice;
+                    s.prefs.no_camera_is_fine |= image;
+                    s.reminders.asked.retain(|a| a.sent);
+                }
+                Reminder::Lost(m) => {
+                    s.reminders.fine.push(m);
+                    s.reminders.again = None;
+                }
+            }
+            s.give_back = true;
+        }
+        self.wake();
+    }
+    pub fn say_again(&self, m: Missing) {
+        self.state().reminders.again = Some(m);
+        self.wake();
     }
 }

@@ -1,7 +1,7 @@
-//! The pages that take the place of the choices on the card, and the notices that float over the controls.
+//! The pages that take the place of the choices on the card.
 
-use super::bar::{protect, shortcut_names, window};
-use super::{notice_id, place, shown_display, Mode, Page, Shared, State, Thumb};
+use super::bar::shortcut_names;
+use super::{remind, shown_display, Mode, Page, Shared, Thumb};
 use crate::icons::regular as ic;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::{elided, focus_ring, keycaps, message, segmented, Tone};
@@ -9,8 +9,6 @@ use egui::{
     pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role,
     ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
-use std::sync::Arc;
-use takeo_core::geom;
 
 crate::messages! {
     Displays: "Qual tela?", "Which display?";
@@ -200,9 +198,9 @@ fn windows(ui: &mut Ui, sh: &Shared) {
 }
 
 fn options(ui: &mut Ui, sh: &Shared) {
-    let (mut fps, keys) = {
+    let (mut fps, mut on, keys) = {
         let s = sh.state();
-        (s.prefs.fps, s.shortcuts.clone())
+        (s.prefs.fps, s.prefs.remind, s.shortcuts.clone())
     };
     let r = ui.max_rect();
     let head = |ui: &mut Ui, text: &str| {
@@ -224,6 +222,10 @@ fn options(ui: &mut Ui, sh: &Shared) {
             sh.state().prefs.fps = fps;
         }
         small(ui, t(K::SmoothWhy));
+        ui.add_space(12.0);
+        if remind::remind_me(ui, &mut on) {
+            sh.state().prefs.remind = on;
+        }
     }
     let ui = &mut part(ui, r.right() - half, "shortcuts");
     head(ui, t(K::Shortcuts));
@@ -241,96 +243,4 @@ fn options(ui: &mut Ui, sh: &Shared) {
     }
     ui.add_space(6.0);
     small(ui, t(K::Change));
-}
-
-// ------------------------------------------------------------------------------------------- notice
-
-/// Above the controls; below when there is no room.
-fn position(s: &State, size: Vec2, k: f32) -> geom::Rect {
-    let (w, h, gap) = (size.x * k, size.y * k, 10.0 * k);
-    let bar = s.bar.at;
-    let screen = place::display_at(&s.displays, bar).map_or(s.on_display, |d| d.bounds);
-    let above = bar.y - h - gap;
-    let y = if above < screen.y {
-        bar.bottom() + gap
-    } else {
-        above
-    };
-    place::inside(screen, geom::Rect::new(bar.center().x - w / 2.0, y, w, h))
-}
-pub fn show_notice(ctx: &egui::Context, sh: &Arc<Shared>) -> Option<egui::ViewportId> {
-    let (builder, sh) = {
-        let s = sh.state();
-        let (_, text) = s.current_notice()?;
-        let size = notice_size(ctx, text);
-        let k = place::units_of(place::display_at(&s.displays, s.bar.at).map_or(s.scale, |d| d.scale));
-        let at = position(&s, size, k);
-        let b = window("notice", size)
-            .with_position(pos2(at.x / k, at.y / k))
-            .with_mouse_passthrough(true)
-            .with_active(false);
-        (b, sh.clone())
-    };
-    ctx.show_viewport_deferred(notice_id(), builder, move |ui, class| {
-        if !protect(ui.ctx()) {
-            return;
-        }
-        if class != egui::ViewportClass::EmbeddedWindow {
-            let s = sh.state();
-            let k = place::Map::of(ui.ctx(), s.bar.at).k;
-            let want = position(&s, ui.ctx().content_rect().size(), k);
-            drop(s);
-            place::hold(ui.ctx(), want);
-        }
-        notice(ui, &sh);
-    });
-    Some(notice_id())
-}
-const NOTICE: f32 = 440.0;
-fn notice_size(ctx: &egui::Context, text: &str) -> Vec2 {
-    let g = ctx.fonts_mut(|f| {
-        f.layout(
-            text.into(),
-            FontId::proportional(13.0),
-            Tokens::TEXT,
-            NOTICE - 60.0,
-        )
-    });
-    vec2(g.size().x + 60.0, g.size().y + 26.0)
-}
-pub fn notice(ui: &mut Ui, sh: &Shared) {
-    let s = sh.state();
-    let Some((tone, text)) = s.current_notice() else {
-        return;
-    };
-    let r = ui.max_rect();
-    let p = ui.painter();
-    p.rect(
-        r.shrink(0.5),
-        13,
-        Tokens::BG2,
-        Stroke::new(1.0, Tokens::BG4),
-        StrokeKind::Inside,
-    );
-    let g = p.layout(
-        text.into(),
-        FontId::proportional(13.0),
-        Tokens::TEXT,
-        r.width() - 54.0,
-    );
-    p.text(
-        pos2(r.left() + 24.0, r.center().y),
-        Align2::CENTER_CENTER,
-        tone.icon(),
-        FontId::proportional(18.0),
-        tone.color(),
-    );
-    p.galley(
-        pos2(r.left() + 42.0, r.center().y - g.size().y / 2.0),
-        g,
-        Tokens::TEXT,
-    );
-    let resp = ui.interact(r, ui.unique_id().with("notice"), Sense::hover());
-    let text = text.to_owned();
-    resp.widget_info(|| WidgetInfo::labeled(Role::Alert, true, &text));
 }

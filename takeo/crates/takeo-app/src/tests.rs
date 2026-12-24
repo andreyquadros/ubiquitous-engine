@@ -240,6 +240,20 @@ fn every_control_has_a_name() {
 }
 
 #[test]
+fn the_reminders_are_turned_off_in_the_settings_too() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = app(Arc::default(), settings(Lang::PtBr), vec2(1360.0, 840.0), 1.0);
+    h.state_mut().screen = Screen::Settings;
+    h.state_mut().prefs.tab = Tab::Recording;
+    h.run_steps(3);
+    assert!(h.state().shell.settings.record.remind);
+    h.get_by_role_and_label(Role::Switch, "Avisar quando algo ficar de fora")
+        .click();
+    h.run_steps(2);
+    assert!(!h.state().shell.settings.record.remind);
+}
+
+#[test]
 fn from_the_first_steps_to_the_first_screen() {
     let _turn = speak(Lang::PtBr);
     let fake = Arc::new(Fake {

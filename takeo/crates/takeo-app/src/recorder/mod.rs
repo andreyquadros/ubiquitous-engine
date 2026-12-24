@@ -11,6 +11,7 @@ mod clean;
 pub mod hotkeys;
 pub mod ink;
 pub mod level;
+mod notice;
 mod overlay;
 mod panel;
 mod place;
@@ -26,6 +27,7 @@ pub mod worker;
 pub use bar::clock;
 pub use camera::FaceSize;
 pub use place::Spot;
+pub use remind::remind_me;
 
 use crate::platform::{Meter, Platform};
 use crate::said::said;
@@ -184,6 +186,8 @@ pub struct State {
     pub parts: Parts,
     pub status: RecordStatus,
     pub reminders: Reminders,
+    /// Something was answered, and the program being presented needs its keyboard.
+    give_back: bool,
     pub pen: Pen,
     pub asking: Option<Ask>,
     pub shortcuts: crate::settings::Shortcuts,
@@ -218,6 +222,8 @@ pub struct Shared {
 #[derive(PartialEq)]
 enum Load {
     Sources,
+    /// While recording: the card asks for them by itself.
+    Devices,
     /// What is going to be recorded was changed.
     Picture,
     /// Opens the chosen microphone and the sound of the computer, or closes them.
@@ -299,9 +305,9 @@ impl Shared {
             s.notice = Some((Tone::Warn, said(w), Instant::now()));
             self.ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
-        let before = s.parts;
+        let before = (s.parts, s.reminder());
         s.take_status(new);
-        let same = before == s.parts;
+        let same = before == (s.parts, s.reminder());
         drop(s);
         if same {
             self.repaint(bar_id());
@@ -554,6 +560,9 @@ impl State {
                 return Err(needs(p));
             }
         }
+        // Who was without them because none was connected is asked again when it is so again.
+        self.prefs.no_mic_is_fine &= devices.mic.is_none();
+        self.prefs.no_camera_is_fine &= devices.camera.is_none();
         (self.area, self.on_display, self.scale) = (area, on.bounds, on.scale);
         self.source = Some(source.clone());
         self.devices = devices.clone();
@@ -576,7 +585,7 @@ impl State {
             settings,
         })
     }
-    /// Of the take that was, nothing is left: time, warnings, drawing or a question.
+    /// Of the take that was, nothing is left: time, warnings, drawing, a question or an answer.
     fn clean(&mut self) {
         self.status = RecordStatus::default();
         (self.asking, self.notice) = (None, None);
@@ -673,16 +682,16 @@ fn loader(sh: &Arc<Shared>, rx: &Receiver<Load>) {
             sh.stop_listening();
             return;
         }
-        let due = sh.state().phase == Phase::Setup && Instant::now() >= lists;
+        let (setup, due) = (sh.state().phase == Phase::Setup, Instant::now() >= lists);
         // The displays come first: until they are known, there is no right place for the card.
-        if due || all.contains(&Load::Sources) {
+        if setup && due || all.contains(&Load::Sources) {
             sources(sh);
         }
-        if due {
+        if due && (setup || all.contains(&Load::Devices)) {
             devices(sh);
             lists = Instant::now() + LISTS;
         }
-        if due || all.contains(&Load::Sound) {
+        if setup && due || all.contains(&Load::Sound) {
             listen(sh);
         }
         let changed = all.contains(&Load::Picture) || all.contains(&Load::Sources);
@@ -1051,16 +1060,18 @@ impl Recorder {
     }
     /// Runs also while the main window is hidden. Copies what was chosen back to the settings.
     pub fn logic(&mut self, ctx: &egui::Context, settings: &mut Settings) -> Option<Outcome> {
-        let (phase, closed, drawing, tracks) = {
-            let s = self.shared.state();
+        let (phase, closed, drawing, tracks, give_back, wants_devices) = {
+            let mut s = self.shared.state();
             settings.record = s.prefs.clone();
+            let give_back = std::mem::take(&mut s.give_back);
             // A window is followed closely, but only while something is drawn on it.
             let tracks = match &s.source {
                 Some(Source::Window(_)) if !s.pen.drawing && !s.pen.visible() => None,
                 Some(w @ Source::Window(_)) => Some((w.clone(), Duration::from_millis(300))),
                 other => other.clone().map(|d| (d, Duration::from_secs(1))),
             };
-            (s.phase, s.closed, s.pen.drawing, tracks)
+            let wants = s.wants_devices();
+            (s.phase, s.closed, s.pen.drawing, tracks, give_back, wants)
         };
         if let Ok(e) = self.events.try_recv() {
             return Some(match e {
@@ -1087,6 +1098,9 @@ impl Recorder {
             }
         }
         self.typing = typing;
+        if let (true, false, Some(f)) = (give_back, typing, &self.front) {
+            crate::focus::restore(f);
+        }
         if !drawing && matches!(phase, Phase::Setup | Phase::Recording) {
             self.front = crate::focus::current().or(self.front.take());
         }
@@ -1104,6 +1118,9 @@ impl Recorder {
             Phase::Recording => {
                 if check {
                     self.shared.ask_again();
+                }
+                if check && wants_devices {
+                    self.shared.load(Load::Devices);
                 }
                 if let Some((source, every)) = tracks {
                     if self.tracked.elapsed() > every {
@@ -1128,8 +1145,13 @@ impl Recorder {
             } else {
                 vec![]
             };
-            let notice = s.phase == Phase::Recording && s.current_notice().is_some();
-            (s.phase, d, s.loaded.is_some(), notice, camera::shown(&s))
+            (
+                s.phase,
+                d,
+                s.loaded.is_some(),
+                notice::wanted(&s),
+                camera::shown(&s),
+            )
         };
         let mut windows = vec![];
         if matches!(phase, Phase::Setup | Phase::Choosing) {
@@ -1149,7 +1171,7 @@ impl Recorder {
             }
             windows.push(bar::show(ctx, sh));
             if notice {
-                windows.extend(panel::show_notice(ctx, sh));
+                windows.extend(notice::show(ctx, sh));
             }
             insist(ctx, bar_id());
         }
@@ -1240,6 +1262,7 @@ impl State {
             parts: Parts::default(),
             status: RecordStatus::default(),
             reminders: Reminders::default(),
+            give_back: false,
             pen: Pen::default(),
             asking: None,
             shortcuts: settings.shortcuts.clone(),

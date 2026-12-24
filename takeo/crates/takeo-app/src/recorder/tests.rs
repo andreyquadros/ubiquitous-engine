@@ -111,6 +111,14 @@ const FRONT: Paint = |ui, sh| {
     if face {
         piece(at + vec2(0.0, 160.0), Vec2::splat(side), camera::contents);
     }
+    let told = {
+        let s = sh.state();
+        notice::Notice::now(&s).filter(|_| notice::wanted(&s))
+    };
+    if let Some(n) = told {
+        let r = egui::Rect::from_min_size(at + vec2(320.0, 160.0), n.size(ui.ctx()));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| notice::contents(ui, sh));
+    }
 };
 /// Something on the screen has these words.
 fn sees(h: &Harness<Desk>, what: &str) -> bool {
@@ -974,7 +982,7 @@ fn every_notice_is_protected_before_anything_of_it_is_seen() {
     // The system makes a new window for each one.
     for n in 1..=2 {
         sh.notice(Tone::Warn, format!("Aviso {n}"));
-        assert_eq!(screen.declare(|ctx| panel::show_notice(ctx, &sh)), ["notice"]);
+        assert_eq!(screen.declare(|ctx| notice::show(ctx, &sh)), ["notice"]);
         let draw = screen.out.viewport_output[&notice_id()]
             .viewport_ui_cb
             .clone()
@@ -984,7 +992,7 @@ fn every_notice_is_protected_before_anything_of_it_is_seen() {
         assert!(!drawn && asked.contains(&protected), "{n}");
         assert!(screen.pass(notice_id(), &draw).0, "{n}");
         sh.state().notice = None;
-        assert!(screen.declare(|ctx| panel::show_notice(ctx, &sh)).is_empty());
+        assert!(screen.declare(|ctx| notice::show(ctx, &sh)).is_empty());
     }
 }
 

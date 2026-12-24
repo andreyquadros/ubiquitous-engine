@@ -665,7 +665,7 @@ fn camera(ui: &mut Ui, sh: &Shared) {
     };
     let icon = if on { ic::WEBCAM } else { ic::WEBCAM_SLASH };
     if title(ui, icon, t(K::Camera), t(K::CameraOn), &mut on) {
-        sh.state().prefs.camera_on = on;
+        sh.state().prefs.turn_camera(on);
         sh.look_again();
         if on && blocked {
             sh.allow(Permission::Camera);
@@ -698,7 +698,7 @@ fn camera(ui: &mut Ui, sh: &Shared) {
         {
             let mut s = sh.state();
             s.prefs.camera = Some(id);
-            s.prefs.camera_on = true;
+            s.prefs.turn_camera(true);
         }
         sh.look_again();
     }
@@ -718,7 +718,7 @@ fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
     };
     let icon = if on { ic::MICROPHONE } else { ic::MICROPHONE_SLASH };
     if title(ui, icon, t(K::Mic), t(K::MicOn), &mut on) {
-        sh.state().prefs.mic_on = on;
+        sh.state().prefs.turn_mic(on);
         sh.sound_changed();
         if on && blocked {
             sh.allow(Permission::Microphone);
@@ -737,7 +737,7 @@ fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
         {
             let mut s = sh.state();
             s.prefs.mic = Some(id);
-            s.prefs.mic_on = true;
+            s.prefs.turn_mic(true);
         }
         sh.sound_changed();
     }

@@ -2,7 +2,7 @@
 //! below. It never appears in the recording.
 
 use super::signs::{self, Part};
-use super::{bar_id, place, Ask, Phase, Shared, Spot, State};
+use super::{bar_id, notice, place, Ask, Phase, Shared, Spot, State};
 use crate::icons::{fill, regular as ic};
 use crate::recorder::hotkeys::Action;
 use crate::theme::{mono, semibold, Tokens};
@@ -135,10 +135,17 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
         }
         moves(&contents(ui, &sh));
         title(&ctx, &sh.state());
-        let mut s = sh.state();
-        if s.notice.is_some() && s.current_notice().is_none() {
-            s.notice = None;
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        let over = {
+            let mut s = sh.state();
+            let over = s.notice.is_some() && s.current_notice().is_none();
+            if over {
+                s.notice = None;
+            }
+            over
+        };
+        if over {
+            // Its window closes, or says what was waiting.
+            sh.wake();
         }
     });
     bar_id()
@@ -455,6 +462,10 @@ fn camera(ui: &mut Ui, sh: &Shared) {
         None => Tokens::TEXT3,
     };
     let icon = if coming { "" } else { Part::Camera.icon(filming) };
+    let name: &str = match wrong {
+        Some(m) => &format!("{name}. {}", notice::lost(m)),
+        None => name,
+    };
     ui.add_enabled_ui(filming || !none, |ui| {
         let tile = named_tile(ui, icon, word, name, false, ink, WIDTH);
         if coming {

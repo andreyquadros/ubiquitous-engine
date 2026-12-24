@@ -1,7 +1,7 @@
 //! The signs of the controls: what is heard of the microphone and of the computer, or the way to turn on what was
 //! forgotten.
 
-use super::{Shared, State};
+use super::{notice, Shared, State};
 use crate::icons::regular as ic;
 use crate::theme::Tokens;
 use crate::widgets::{elided, focus_ring, meter};
@@ -21,6 +21,7 @@ crate::messages! {
     NoMic: "Sem microfone", "No microphone";
     NoSound: "Sem som", "No sound";
     NoVoice: "Sem voz", "No voice";
+    Help: "O que fazer?", "What to do?";
 }
 
 /// What a recording may have besides the screen.
@@ -107,7 +108,8 @@ pub fn turning(ui: &Ui, at: Pos2, radius: f32) {
     ui.painter().add(egui::Shape::line(arc.collect(), line));
 }
 
-/// The microphone or the computer: what is heard of it, or the button that turns it on.
+/// On the controls, the microphone or the computer: what is heard of it, or the button that turns it on. When something is
+/// wrong it is one too, and says what.
 pub fn source(ui: &mut Ui, sh: &Shared, r: Rect, part: Part, level: f32) {
     let (on, wrong, coming, none) = {
         let s = sh.state();
@@ -129,11 +131,11 @@ pub fn source(ui: &mut Ui, sh: &Shared, r: Rect, part: Part, level: f32) {
             } else {
                 K::NoSound
             };
-            (t(short), format!("{}: {}", part.name(), t(short)))
+            (t(short), notice::lost(m).to_owned())
         }
         None => ("", part.name().into()),
     };
-    let act = !coming && !on && !none;
+    let act = !coming && if on { wrong.is_some() } else { !none };
     let sense = if act { Sense::click() } else { Sense::hover() };
     let resp = ui.interact(r, ui.unique_id().with(part.icon(true)), sense);
     resp.widget_info(|| {
@@ -146,6 +148,12 @@ pub fn source(ui: &mut Ui, sh: &Shared, r: Rect, part: Part, level: f32) {
         i.value = (role == Role::Meter).then_some(level.into());
         i
     });
+    // What pressing a wrong one does is for the hand that comes to press it.
+    let words = if on && act && resp.hovered() {
+        t(K::Help)
+    } else {
+        words
+    };
     let p = ui.painter();
     if act {
         let (back, line) = if resp.hovered() {
@@ -190,6 +198,9 @@ pub fn source(ui: &mut Ui, sh: &Shared, r: Rect, part: Part, level: f32) {
     }
     focus_ring(ui, &resp, r.shrink(1.0), 7);
     if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-        sh.turn_on(part);
+        match wrong.filter(|_| on) {
+            Some(m) => sh.say_again(m),
+            None => sh.turn_on(part),
+        }
     }
 }

@@ -77,6 +77,21 @@ pub struct RecordPrefs {
     pub bar_at: Option<Spot>,
     pub face_at: Option<Spot>,
     pub face_size: FaceSize,
+    /// Says what is being left out of a recording, with the button that solves it.
+    pub remind: bool,
+    /// Who records without them on purpose said so once, and is only asked again after turning them on.
+    pub no_mic_is_fine: bool,
+    pub no_camera_is_fine: bool,
+}
+impl RecordPrefs {
+    pub fn turn_mic(&mut self, on: bool) {
+        self.mic_on = on;
+        self.no_mic_is_fine &= !on;
+    }
+    pub fn turn_camera(&mut self, on: bool) {
+        self.camera_on = on;
+        self.no_camera_is_fine &= !on;
+    }
 }
 impl Default for RecordPrefs {
     fn default() -> Self {
@@ -95,6 +110,9 @@ impl Default for RecordPrefs {
             bar_at: None,
             face_at: None,
             face_size: FaceSize::Medium,
+            remind: true,
+            no_mic_is_fine: false,
+            no_camera_is_fine: false,
         }
     }
 }
@@ -289,6 +307,17 @@ mod tests {
         };
         let text = serde_json::to_string(&record).unwrap();
         assert_eq!(serde_json::from_str::<RecordPrefs>(&text).unwrap(), record);
+    }
+    #[test]
+    fn an_answer_is_good_until_the_device_is_turned_on() {
+        // Of a version without the reminders, and with something of a later one.
+        let mut r: RecordPrefs = serde_json::from_str(r#"{"camera_on":false,"remind_by":"mail"}"#).unwrap();
+        assert!(r.remind && !r.no_mic_is_fine && !r.no_camera_is_fine);
+        (r.no_mic_is_fine, r.no_camera_is_fine) = (true, true);
+        r.turn_mic(false);
+        r.turn_camera(true);
+        assert_eq!((r.mic_on, r.no_mic_is_fine), (false, true));
+        assert_eq!((r.camera_on, r.no_camera_is_fine), (true, false));
     }
     #[test]
     fn recent_projects_do_not_repeat() {
