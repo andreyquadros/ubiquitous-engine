@@ -151,7 +151,9 @@ fn this_screen_becomes_an_edited_video() {
     assert!(!p.zooms.is_empty(), "nothing comes closer to the clicks");
     let info = takeo_media::probe(&video).unwrap();
     println!("{info:?}");
-    assert_eq!((info.width.min(info.height), info.has_audio), (1080, true));
+    // A machine without a sound device records none, and the video has no empty track because of it.
+    let heard = take.mic.is_some() || take.system.is_some();
+    assert_eq!((info.width.min(info.height), info.has_audio), (1080, heard));
     let length = takeo_core::timeline::TimelineMap::new(&p).duration;
     assert!(
         (info.duration - length).abs() < 50 * MS,
