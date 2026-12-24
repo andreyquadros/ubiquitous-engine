@@ -251,7 +251,7 @@ impl Rec {
             let name = match what {
                 Extra::Camera(_) => "a câmera",
                 Extra::Mic(_) => "o microfone",
-                Extra::System => "o som do sistema",
+                Extra::System => "o som do computador",
             };
             if self.add_fails.load(Relaxed) {
                 let why = "o dispositivo não está conectado";

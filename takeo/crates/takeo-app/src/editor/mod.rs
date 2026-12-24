@@ -24,7 +24,7 @@ mod work;
 
 use crate::app::{Go, Shell};
 use crate::icons::regular as ic;
-use crate::said::said;
+use crate::said::{said, sentence};
 use crate::settings::Settings;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::icon_button;
@@ -537,7 +537,7 @@ impl Editor {
             SaveState::Failed(e) => {
                 let text = format!("{}  {}", ic::WARNING_CIRCLE, t(K::NotSaved));
                 let b = egui::Button::new(small(&text, Tokens::WARN)).frame_when_inactive(false);
-                if ui.add(b).on_hover_text(e).clicked() {
+                if ui.add(b).on_hover_text(sentence(e)).clicked() {
                     // Tries again now, and the toast says why if it fails.
                     if let Err(e) = self.desk.doc.save() {
                         self.desk.complain(said(&e));

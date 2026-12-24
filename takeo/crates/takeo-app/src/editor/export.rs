@@ -8,7 +8,7 @@ use super::files::{file_name, Dialogs};
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
-use crate::said::said;
+use crate::said::{said, sentence};
 use crate::theme::{display, mono, semibold, Tokens};
 use egui::{
     vec2, Align, Align2, FontId, Layout, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
@@ -335,7 +335,7 @@ impl Exporter {
                     State::Failed(e) => {
                         ui.set_width(440.0);
                         head(ui, ic::WARNING_CIRCLE, Tokens::WARN, t(K::ExportFailed));
-                        ui.add(egui::Label::new(RichText::new(e.as_str()).color(Tokens::TEXT2)).wrap());
+                        ui.add(egui::Label::new(RichText::new(sentence(e)).color(Tokens::TEXT2)).wrap());
                         ui.add_space(6.0);
                         let mut again = false;
                         kit::actions(ui, |ui| {

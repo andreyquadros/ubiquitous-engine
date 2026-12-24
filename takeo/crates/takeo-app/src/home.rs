@@ -3,6 +3,7 @@
 use crate::icons::{fill, regular as ic};
 use crate::library::{Entry, Found, Library};
 use crate::prefs::Tab;
+use crate::said::sentence;
 use crate::theme::{display, semibold, Tokens};
 use crate::update::{self, Update};
 use crate::widgets::{button, elided, focus_ring, message, sized_button, text_field, Kind, Tone};
@@ -411,7 +412,7 @@ fn project(ui: &mut Ui, e: &Entry, size: Vec2, act: &mut Option<Act>) {
         *act = Some(Act::Open(e.path.clone()));
     }
     let resp = match &e.found {
-        Found::Damaged(why) => resp.on_hover_text(why),
+        Found::Damaged(why) => resp.on_hover_text(sentence(why)),
         Found::Missing => resp.on_hover_text(e.path.to_string_lossy()),
         _ => resp.on_hover_cursor(CursorIcon::PointingHand),
     };

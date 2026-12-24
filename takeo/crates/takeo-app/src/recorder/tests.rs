@@ -891,7 +891,7 @@ fn without_displays_the_card_still_appears_and_says_so() {
     let r = sh.state().card.at;
     assert!(r.w >= setup::SIZE.x && r.x >= 0.0 && r.y > 0.0, "{r:?}");
     assert!(sh.state().current_notice().is_some_and(|n| n.0 == Tone::Bad));
-    assert!(sees(&h, "sem telas"));
+    assert!(sees(&h, "Sem telas."));
     sh.record();
     assert_eq!(sh.state().phase, Phase::Setup);
 }

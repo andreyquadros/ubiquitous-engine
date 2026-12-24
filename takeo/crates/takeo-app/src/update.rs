@@ -5,7 +5,7 @@ use crate::home::{card, Act};
 use crate::i18n::{lang, Lang};
 use crate::platform::Platform;
 use crate::prefs::Tab;
-use crate::said::said;
+use crate::said::{said, sentence};
 use crate::settings::Settings;
 use crate::theme::{display, mono, semibold, Tokens};
 use crate::widgets::{button, hairline, progress, row, switch, Kind};
@@ -313,7 +313,7 @@ pub fn banner(ui: &mut Ui, u: &mut Update, automatic: bool) -> Option<Act> {
             let help = t(ready_help(automatic)).into();
             (tf(K::Ready, &[("v", &o.version)]), help, t(K::Restart), K::Later)
         }
-        (None, State::Stuck(why)) => (t(K::Stuck).into(), why.clone(), t(K::Installer), K::Later),
+        (None, State::Stuck(why)) => (t(K::Stuck).into(), sentence(why), t(K::Installer), K::Later),
         _ => return None,
     };
     let yes = card(ui, &title, &help, yes, t(no));
@@ -398,7 +398,7 @@ fn state(ui: &mut Ui, u: &mut Update, automatic: bool) -> bool {
         }
         State::Getting(o, _) => (of(K::Getting, o), t(K::GettingHelp).into(), None),
         State::Ready(o) => (of(K::Ready, o), t(ready_help(automatic)).into(), Some(K::Restart)),
-        State::Stuck(why) => (t(K::Stuck).into(), why.clone(), Some(K::Installer)),
+        State::Stuck(why) => (t(K::Stuck).into(), sentence(why), Some(K::Installer)),
         State::Failed(why) => (t(K::Failed).into(), tf(K::Why, &[("why", why)]), Some(K::Again)),
     };
     let clicked = row(ui, &title, &help, |ui| match (can, &u.state) {

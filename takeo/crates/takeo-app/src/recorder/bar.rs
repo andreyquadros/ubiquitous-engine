@@ -5,6 +5,7 @@ use super::signs::{self, Part};
 use super::{bar_id, notice, place, Ask, Phase, Shared, Spot, State};
 use crate::icons::{fill, regular as ic};
 use crate::recorder::hotkeys::Action;
+use crate::said::sentence;
 use crate::theme::{mono, semibold, Tokens};
 use crate::widgets::{focus_ring, sized_button, Kind, Tone};
 use egui::{
@@ -385,8 +386,8 @@ fn time(ui: &mut Ui, sh: &Shared, r: Rect, status: &RecordStatus) {
     }
     if let Some(w) = status.warnings.last() {
         let at = pos2(r.right() - 11.0, r.center().y);
-        if warning(ui, at, &crate::said::said(w)).clicked() {
-            sh.notice(Tone::Warn, crate::said::said(w));
+        if warning(ui, at, &sentence(w)).clicked() {
+            sh.notice(Tone::Warn, sentence(w));
         }
     }
 }

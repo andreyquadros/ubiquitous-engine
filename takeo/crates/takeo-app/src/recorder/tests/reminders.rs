@@ -439,7 +439,7 @@ fn what_does_not_turn_on_says_why_and_may_be_tried_again() {
         click(&mut h, "Ligar a câmera");
         tells(
             &mut h,
-            Some("a câmera não ligou: o dispositivo não está conectado"),
+            Some("A câmera não ligou: o dispositivo não está conectado."),
         );
         let s = sh.state();
         assert_eq!((s.status.warnings.len(), s.prefs.camera_on), (n, false));
@@ -466,7 +466,10 @@ fn what_else_goes_wrong_does_not_stop_what_is_on_its_way() {
     wait(&mut h, "Ligando…", true);
     let why = "a câmera não ligou: o dispositivo não está conectado";
     h.state().fake.status.lock().warnings.push(why.into());
-    tells(&mut h, Some(why));
+    tells(
+        &mut h,
+        Some("A câmera não ligou: o dispositivo não está conectado."),
+    );
     assert!(sees(&h, "Ligando…") && !sees(&h, "Ligar o microfone"));
     waits.store(false, Relaxed);
     until(&mut h, "on", |_| sh.state().parts.mic);
@@ -489,7 +492,7 @@ fn the_new_microphone_stays_chosen_when_the_old_one_is_unplugged_meanwhile() {
     click(&mut h, "Microfone do MacBook");
     let gone = "o microfone foi desconectado";
     h.state().fake.status.lock().warnings.push(gone.into());
-    tells(&mut h, Some(gone));
+    tells(&mut h, Some("O microfone foi desconectado."));
     waits.store(false, Relaxed);
     until(&mut h, "on", |_| sh.state().status.missing.is_empty());
     let s = sh.state();
@@ -699,7 +702,7 @@ fn a_muted_microphone_is_changed_for_another_by_its_name() {
     click(&mut h, "Trocar de microfone");
     h.run_steps(3);
     click(&mut h, "Microfone do MacBook");
-    tells(&mut h, Some("o microfone não ligou"));
+    tells(&mut h, Some("O microfone não ligou"));
     assert_eq!(sh.state().prefs.mic, None);
     sh.state().notice = None;
     tells(&mut h, Some(MUTED));

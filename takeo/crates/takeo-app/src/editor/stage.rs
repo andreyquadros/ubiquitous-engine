@@ -8,6 +8,7 @@ use super::pen::{Pen, PenEnd};
 use super::preview::{Now, Preview, Status};
 use super::text::*;
 use crate::icons::{fill, regular as ic};
+use crate::said::sentence;
 use crate::theme::{mono, Tokens};
 use crate::widgets::icon_button;
 use egui::{
@@ -175,7 +176,7 @@ impl Stage {
                         .font(crate::theme::semibold(14.0))
                         .color(Tokens::TEXT),
                 );
-                kit::note(&mut c, e);
+                kit::note(&mut c, &sentence(e));
                 return;
             }
             Status::Ready => {}

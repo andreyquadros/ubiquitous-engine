@@ -2,6 +2,7 @@
 
 use super::doc::Doc;
 use super::text::*;
+use crate::said::sentence;
 use std::time::{Duration, Instant};
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
@@ -156,7 +157,7 @@ impl Desk {
     }
     pub fn complain(&mut self, text: impl Into<String>) {
         self.toast = Some(Toast {
-            text: text.into(),
+            text: sentence(text.into()),
             bad: true,
             undo: None,
             since: Instant::now(),

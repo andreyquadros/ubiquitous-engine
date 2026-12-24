@@ -175,7 +175,7 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
     }
     if cfg.system_audio && !plan.with_sound {
         if let Err(e) = extras.turn_on(Extra::System) {
-            shared.health.warn(format!("som do sistema: {e}"));
+            shared.health.warn(format!("som do computador: {e}"));
         }
     }
     let whole = match cfg.source {

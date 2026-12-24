@@ -7,7 +7,7 @@ use super::engine::Engine;
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
-use crate::said::said;
+use crate::said::{said, sentence};
 use crate::theme::{semibold, Tokens};
 use crate::widgets::icon_button;
 use egui::{vec2, Align, Key, Layout, Modifiers, RichText, Role, Ui, WidgetInfo};
@@ -151,7 +151,7 @@ impl Assistant {
                 }
             }
             Err(e) => {
-                line.msg.text = e;
+                line.msg.text = sentence(e);
                 line.failed = true;
             }
         }

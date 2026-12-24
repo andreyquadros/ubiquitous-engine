@@ -584,7 +584,7 @@ fn what_plays_is_noticed_and_recorded_from_the_moment_it_is_turned_on() {
         wait(&*r, "no sound", |s| {
             s.warnings
                 .iter()
-                .any(|w| w.starts_with("o som do sistema não ligou"))
+                .any(|w| w.starts_with("o som do computador não ligou"))
         });
         let t = r.stop().unwrap();
         assert!(t.system.is_none() && !dir.path().join("take-1-system.wav").exists());

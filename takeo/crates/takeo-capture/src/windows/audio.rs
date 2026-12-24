@@ -305,7 +305,7 @@ pub fn listen(ourselves: bool) -> Result<(Peak, Capture)> {
 fn run(input: Input, first: Client, feed: &Feed, health: &Health, stop: &AtomicBool) {
     let zeros = vec![0f32; RATE as usize / 100 * CHANNELS];
     let (what, flow) = match input {
-        Input::System => ("o som do sistema", eRender),
+        Input::System => ("o som do computador", eRender),
         Input::Microphone(_) => ("o microfone", eCapture),
     };
     let follows = !matches!(input, Input::Microphone(Some(_)));

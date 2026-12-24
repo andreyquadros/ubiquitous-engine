@@ -84,7 +84,7 @@ define_class!(
                     Role::Main(sink, _) => sink,
                     Role::Sound(ear) => {
                         ear.feed.gone();
-                        return ear.health.warn("o som do sistema parou de ser gravado");
+                        return ear.health.warn("o som do computador parou de ser gravado");
                     }
                     Role::Level(..) => return tracing::warn!("level of the system: {}", err_str(e)),
                 };

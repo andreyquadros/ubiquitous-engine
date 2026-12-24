@@ -2,7 +2,7 @@
 
 use super::{clean::clean, remind::Lost, Phase, Shared};
 use crate::platform::Platform;
-use crate::said::said;
+use crate::said::{said, sentence};
 use crate::settings::Settings;
 use crate::widgets::Tone;
 use crossbeam_channel::{Receiver, RecvTimeoutError};
@@ -213,7 +213,7 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> 
     let most = lost.most(&sh.state());
     let note: Vec<String> = stopped_by
         .iter()
-        .map(said)
+        .map(sentence)
         .chain(most.into_iter().map(Into::into))
         .collect();
     sh.set_phase(Phase::Saving);

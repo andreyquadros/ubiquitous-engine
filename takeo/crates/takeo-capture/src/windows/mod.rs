@@ -381,7 +381,7 @@ impl Recorder {
                 tracing::warn!("system sound: {e}");
                 shared
                     .health
-                    .warn("o som do sistema não está disponível e não será gravado");
+                    .warn("o som do computador não está disponível e não será gravado");
             }
         }
         let follow = match area.subject {

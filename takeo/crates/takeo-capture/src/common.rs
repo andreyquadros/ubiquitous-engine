@@ -1266,7 +1266,7 @@ impl Session {
             })
         };
         let mic = close(&self.shared.mic, "microfone");
-        let system = close(&self.shared.system, "som do sistema");
+        let system = close(&self.shared.system, "som do computador");
         let files = files?;
         if end <= 0 || !files.screen.exists() {
             return Err(CaptureError::Backend(
@@ -1331,7 +1331,7 @@ impl Recording for Session {
                 |p| &mut p.system,
                 Permission::Screen,
                 parts.system,
-                "o som do sistema",
+                "o som do computador",
             ),
         };
         if there || *part(&mut self.starting.lock()) {
@@ -1364,7 +1364,7 @@ impl Recording for Session {
         let h = &self.shared.health;
         for (track, what) in [
             (&self.shared.mic, "o som do microfone"),
-            (&self.shared.system, "o som do sistema"),
+            (&self.shared.system, "o som do computador"),
         ] {
             if let Some(why) = track.trouble() {
                 h.warn(format!("{what} não está sendo guardado: {why}"));
@@ -1851,7 +1851,7 @@ mod tests {
             (
                 Extra::System,
                 CaptureError::Backend("o sistema não respondeu (início da captura)".into()),
-                "o som do sistema não ligou: o sistema não respondeu (início da captura)",
+                "o som do computador não ligou: o sistema não respondeu (início da captura)",
             ),
         ] {
             let camera = matches!(what, Extra::Camera(_));

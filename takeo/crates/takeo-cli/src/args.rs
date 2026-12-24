@@ -13,7 +13,7 @@ Uso: takeo <comando> [opções]
 
 Comandos:
   doctor             Verifica se este computador grava e exporta
-  record             Grava a tela, a câmera, o microfone e o som do sistema
+  record             Grava a tela, a câmera, o microfone e o som do computador
   edit <arquivo>     Edita sozinho um vídeo ou um projeto
   export <projeto>   Exporta o vídeo pronto
   demo               Cria um projeto de demonstração, sem gravar nada

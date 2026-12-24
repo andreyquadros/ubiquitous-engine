@@ -30,7 +30,7 @@ pub use place::Spot;
 pub use remind::remind_me;
 
 use crate::platform::{Meter, Platform};
-use crate::said::said;
+use crate::said::{said, sentence};
 use crate::settings::{RecordPrefs, Settings};
 use crate::widgets::Tone;
 use camera::{Look, Order};
@@ -87,8 +87,8 @@ pub fn explain(e: &CaptureError) -> String {
         .into(),
         CaptureError::SourceGone => t(K::Gone).into(),
         CaptureError::Device(name) => tf(K::DeviceLost, &[("name", &said(name))]),
-        CaptureError::Backend(s) => said(s),
-        CaptureError::Io(e) => said(e),
+        CaptureError::Backend(s) => sentence(s),
+        CaptureError::Io(e) => sentence(e),
     }
 }
 
@@ -306,7 +306,7 @@ impl Shared {
         // Said once, when it happens; the bar keeps a sign of it.
         let known = s.status.warnings.len().min(new.warnings.len());
         if let Some(w) = new.warnings.get(known..).and_then(|w| w.last()) {
-            s.notice = Some((Tone::Warn, said(w), Instant::now()));
+            s.notice = Some((Tone::Warn, sentence(w), Instant::now()));
             self.ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
         let before = (s.parts, s.reminder());

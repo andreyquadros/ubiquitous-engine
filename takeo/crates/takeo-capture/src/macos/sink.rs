@@ -289,7 +289,7 @@ impl Ear {
         Self::new(shared.mic.feed(), shared, unknown)
     }
     pub fn system(shared: &Shared) -> Arc<Self> {
-        let unknown = "o som do sistema usa um formato de áudio desconhecido";
+        let unknown = "o som do computador usa um formato de áudio desconhecido";
         Self::new(shared.system.feed(), shared, unknown)
     }
     fn new(feed: Feed, shared: &Shared, unknown: &'static str) -> Arc<Self> {

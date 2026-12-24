@@ -14,6 +14,19 @@ pub fn said(e: impl Display) -> String {
     }
 }
 
+/// The same when it stands alone on the screen. The engine writes to be put inside another sentence.
+pub fn sentence(e: impl Display) -> String {
+    let s = said(e);
+    let mut rest = s.chars();
+    let first: String = rest.next().into_iter().flat_map(char::to_uppercase).collect();
+    let end = if s.is_empty() || s.ends_with(['.', '!', '?', '…']) {
+        ""
+    } else {
+        "."
+    };
+    first + rest.as_str() + end
+}
+
 fn english(s: &str) -> Option<String> {
     let found = ENGLISH
         .iter()
@@ -425,9 +438,9 @@ const ENGLISH: &[(&str, &str)] = &[
     // -------------------------------------------------------------------------------------- recording
     ("a gravação do áudio foi interrompida", "the recording of the sound was interrupted"),
     ("nenhuma imagem foi gravada", "no picture was recorded"),
-    ("som do sistema", "system sound"),
-    ("som do sistema: {}", "system sound: {}"),
-    ("o som do sistema", "the system sound"),
+    ("som do computador", "computer sound"),
+    ("som do computador: {}", "computer sound: {}"),
+    ("o som do computador", "the computer sound"),
     ("o som do microfone", "the sound of the microphone"),
     ("{} não está sendo guardado: {}", "{} is not being kept: {}"),
     ("o microfone", "the microphone"),
@@ -456,13 +469,13 @@ const ENGLISH: &[(&str, &str)] = &[
     ("nenhuma imagem da tela em 10 s", "no picture of the screen in 10 s"),
     ("a janela gravada foi fechada", "the recorded window was closed"),
     ("o microfone usa um formato de áudio desconhecido", "the microphone uses an unknown audio format"),
-    ("o som do sistema usa um formato de áudio desconhecido", "the system sound uses an unknown audio format"),
+    ("o som do computador usa um formato de áudio desconhecido", "the computer sound uses an unknown audio format"),
     ("o sistema não listou as telas", "the system did not list the displays"),
     ("lista de telas", "list of displays"),
     ("imagem vazia", "empty picture"),
     ("o sistema não devolveu a imagem", "the system did not return the picture"),
     ("captura indisponível neste macOS", "capture is not available on this macOS"),
-    ("o som do sistema parou de ser gravado", "the system sound stopped being recorded"),
+    ("o som do computador parou de ser gravado", "the computer sound stopped being recorded"),
     ("a gravação foi encerrada pela barra de menus", "the recording was ended from the menu bar"),
     ("o sistema encerrou a gravação", "the system ended the recording"),
     ("a captura parou: {}", "the capture stopped: {}"),
@@ -475,13 +488,10 @@ const ENGLISH: &[(&str, &str)] = &[
     ("câmera não encontrada", "camera not found"),
     ("a câmera não abriu; talvez outro programa a esteja usando", "the camera did not open; perhaps another program is using it"),
     ("a câmera não tem um formato conhecido", "the camera has no known format"),
-    ("ReadSample(câmera)", "ReadSample(camera)"),
     ("a câmera parou", "the camera stopped"),
     ("{} não ligou: {}", "{} did not turn on: {}"),
     ("a câmera", "the camera"),
     ("o sistema não deu permissão", "the system did not give permission"),
-    ("a câmera não pode ser mostrada", "the camera cannot be shown"),
-    ("o som do computador não pode ser ouvido", "the sound of the computer cannot be heard"),
     ("a câmera não envia imagens", "the camera sends no pictures"),
     ("a imagem da câmera não pode ser gravada", "the picture of the camera cannot be recorded"),
     ("a câmera parou durante a gravação", "the camera stopped during the recording"),
@@ -493,7 +503,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("a janela está minimizada ou não responde", "the window is minimised or does not answer"),
     ("esta versão do Windows não consegue esconder o próprio gravador do vídeo", "this version of Windows cannot hide the recorder itself from the video"),
     ("esta versão do Windows grava o ponteiro do mouse junto com a imagem", "this version of Windows records the mouse pointer together with the picture"),
-    ("o som do sistema não está disponível e não será gravado", "the system sound is not available and will not be recorded"),
+    ("o som do computador não está disponível e não será gravado", "the computer sound is not available and will not be recorded"),
     ("os movimentos do mouse não serão gravados", "the mouse movements will not be recorded"),
     ("nenhuma imagem chegou da tela", "no picture came from the screen"),
     ("a gravação da tela não pôde ser encerrada", "the recording of the screen could not be ended"),
@@ -526,7 +536,6 @@ const ENGLISH: &[(&str, &str)] = &[
     ("servidor indisponível ({})", "server unavailable ({})"),
     ("a conexão falhou; confira a internet", "the connection failed; check the internet"),
     ("tempo esgotado", "timed out"),
-    ("não foi possível conectar", "could not connect"),
     ("o proxy da rede recusou a conexão", "the proxy of the network refused the connection"),
     // ------------------------------------------------------------------------------------ new versions
     ("Esta cópia do Takeo não foi instalada. Baixe o instalador e abra o Takeo que ele instala.", "This copy of Takeo was not installed. Download the installer and open the Takeo that it installs."),
@@ -545,8 +554,6 @@ const ENGLISH: &[(&str, &str)] = &[
     ("detector de voz", "voice detector"),
     ("o detector de voz não respondeu", "the voice detector did not answer"),
     ("a transcrição falhou ({})", "the transcription failed ({})"),
-    ("o arquivo do modelo de voz está danificado; apague-o e baixe de novo", "the file of the voice model is damaged; delete it and download it again"),
-    ("não foi possível abrir o modelo de voz ({}); se continuar, apague-o e baixe de novo", "could not open the voice model ({}); if it goes on, delete it and download it again"),
     ("o arquivo do modelo de voz está danificado; remova-o e baixe de novo", "the file of the voice model is damaged; remove it and download it again"),
     ("não foi possível abrir o modelo de voz ({}); se continuar, remova-o e baixe de novo", "could not open the voice model ({}); if it goes on, remove it and download it again"),
     ("a detecção do idioma falhou ({})", "detecting the language failed ({})"),
@@ -609,6 +616,17 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     #[test]
+    fn what_stands_alone_is_a_whole_sentence() {
+        let _turn = crate::fake::speak(Lang::En);
+        assert_eq!(
+            sentence("o som do computador não está disponível e não será gravado"),
+            "The computer sound is not available and will not be recorded."
+        );
+        assert_eq!(sentence("Is it on?"), "Is it on?");
+        assert_eq!(sentence(""), "");
+    }
+
+    #[test]
     fn an_error_is_translated_with_its_causes() {
         let en = |s: &str| english(s).unwrap_or_else(|| s.into());
         assert_eq!(
@@ -631,7 +649,7 @@ mod tests {
         for (pt, name) in [
             ("a câmera", "the camera"),
             ("o microfone", "the microphone"),
-            ("o som do sistema", "the system sound"),
+            ("o som do computador", "the computer sound"),
         ] {
             assert_eq!(
                 en(&format!("{pt} não ligou: o dispositivo não está conectado")),

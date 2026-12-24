@@ -6,7 +6,7 @@ use super::engine::Engine;
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
-use crate::said::said;
+use crate::said::{said, sentence};
 use crate::theme::{display, semibold, Tokens};
 use egui::{Align, Layout, RichText, Ui};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -209,7 +209,7 @@ impl Auto {
                         });
                     }
                     State::Failed(e) => {
-                        head(ui, ic::WARNING_CIRCLE, t(K::AutoFailed), e);
+                        head(ui, ic::WARNING_CIRCLE, t(K::AutoFailed), &sentence(e));
                         ui.add_space(6.0);
                         kit::actions(ui, |ui| {
                             close = ui.button(t(K::Close)).clicked();

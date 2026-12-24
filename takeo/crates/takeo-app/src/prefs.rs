@@ -5,7 +5,7 @@ use crate::i18n::Lang;
 use crate::icons::regular as ic;
 use crate::platform::Platform;
 use crate::recorder::hotkeys::{from_press, Action, ACTIONS};
-use crate::said::said;
+use crate::said::{said, sentence};
 use crate::settings::SpeechMode;
 use crate::theme::{display, semibold, Tokens};
 use crate::update::{self, Update};
@@ -186,7 +186,7 @@ pub fn explain(e: &AiError) -> String {
         AiError::Network(_) => t(K::Network).into(),
         AiError::Refused => t(K::Refused).into(),
         AiError::BadAnswer(w) => tf(K::BadAnswer, &[("why", &said(w))]),
-        e => said(e),
+        e => sentence(e),
     }
 }
 

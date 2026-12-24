@@ -83,7 +83,7 @@ impl Part {
         match self {
             Part::Camera => "a câmera não ligou: ",
             Part::Mic => "o microfone não ligou: ",
-            Part::System => "o som do sistema não ligou: ",
+            Part::System => "o som do computador não ligou: ",
         }
     }
     /// The words of the button that does it.
