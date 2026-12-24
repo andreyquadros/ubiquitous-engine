@@ -52,7 +52,8 @@ O macOS liga as permissões de gravar a tela, a câmera e o microfone à assinat
 assinatura da Apple (Developer ID), e a que ele tinha mudava a cada versão: cada atualização perderia as permissões.
 Agora a assinatura traz um requisito fixo, só o nome `app.ubiqx.takeo`, e as permissões devem passar de uma versão para
 a outra. É o que a [nota técnica TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)
-da Apple descreve e o que outros projetos relatam; com o Takeo, ainda falta confirmar em um Mac.
+da Apple descreve e o que se viu nos Macs do GitHub (macOS 15.8 e 26.7): um programa de teste assinado assim manteve as
+três permissões na versão seguinte. Com o próprio Takeo, ainda falta confirmar.
 
 - **O preço:** outro programa assinado do mesmo jeito, com esse mesmo nome, herda as permissões. Um programa malicioso
   que já rode nesse Mac poderia gravar a tela sem uma nova pergunta. Só uma Developer ID resolve: com
