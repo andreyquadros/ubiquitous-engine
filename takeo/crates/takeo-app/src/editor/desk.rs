@@ -359,7 +359,7 @@ impl Desk {
             if let Some(i) = new {
                 let id = self.p().clips[i].id.clone();
                 if let Some(r) = self.doc.map().clip_range(i) {
-                    self.go(r.start + 1200 * MS);
+                    self.show(r.start + 1200 * MS);
                 }
                 self.select(Sel::Clip(id));
             }
@@ -379,7 +379,7 @@ impl Desk {
                 start: r.start,
                 end: r.end,
             }) {
-                self.go(r.start);
+                self.show(r.start);
                 self.say(tf(K::CutDone, &[("n", &super::doc::length(r.len()))]), true);
             }
             return;

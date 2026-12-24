@@ -70,6 +70,8 @@ pub struct Editor {
     screen_before: Option<bool>,
     /// The panel on the left was never chosen by the person: it opens by itself where there is room.
     side_free: bool,
+    /// The name of the project while it is being typed.
+    naming: Option<String>,
 }
 
 /// The surface of a dialog.
@@ -134,6 +136,7 @@ impl Editor {
             help: false,
             screen_before: None,
             side_free: true,
+            naming: None,
         };
         if let Some(r) = auto {
             e.edit_added(ctx, r);
@@ -258,6 +261,7 @@ impl Editor {
         let ai = shell.ai();
         let mut go = None;
         if self.stage.theater {
+            self.transcript.unseen(&mut self.desk);
             egui::CentralPanel::no_frame().show(ui, |ui| {
                 ui.painter().rect_filled(ui.max_rect(), 0, Color32::BLACK);
                 self.stage.ui(ui, &mut self.desk, &mut self.preview, &now);
@@ -375,7 +379,11 @@ impl Editor {
         }
         // In a small window the pen needs the room.
         let squeezed = self.stage.pen.is_some() && size.x < 1240.0;
-        if let Some(side) = self.desk.side.filter(|_| !squeezed) {
+        let side = self.desk.side.filter(|_| !squeezed);
+        if side != Some(Side::Transcript) {
+            self.transcript.unseen(&mut self.desk);
+        }
+        if let Some(side) = side {
             Panel::left(egui::Id::unique("side"))
                 .resizable(true)
                 .default_size(if size.x < 1240.0 { 240.0 } else { 300.0 })
@@ -492,20 +500,15 @@ impl Editor {
     }
     /// The name looks like a title and is a field.
     fn name(&mut self, ui: &mut Ui, full: f32) {
-        let id = egui::Id::unique("project-name");
-        let kept: Option<String> = ui
-            .memory(|m| m.has_focus(id))
-            .then(|| ui.data(|d| d.get_temp(id)))
-            .flatten();
-        let mut s = kept.unwrap_or_else(|| self.desk.p().name.clone());
+        let editing = self.naming.is_some();
+        let mut s = self.naming.take().unwrap_or_else(|| self.desk.p().name.clone());
         let g = ui
             .painter()
             .layout_no_wrap(s.clone(), semibold(14.0), Tokens::TEXT);
         let most = (full - 760.0).clamp(90.0, 340.0);
-        let editing = ui.memory(|m| m.has_focus(id));
         let r = ui.add(
             egui::TextEdit::singleline(&mut s)
-                .id(id)
+                .id(egui::Id::unique("project-name"))
                 .font(semibold(14.0))
                 .align(Align2::LEFT_CENTER)
                 .desired_width((g.size().x + 6.0).clamp(60.0, most))
@@ -517,18 +520,22 @@ impl Editor {
                 }),
         );
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, t(K::ProjectName)));
-        if r.has_focus() {
-            ui.data_mut(|d| d.insert_temp(id, s.clone()));
+        let given_up = ui.input(|i| i.key_pressed(Key::Escape));
+        if r.has_focus() || (editing && !given_up) {
+            self.naming = Some(s);
         }
-        if r.lost_focus() {
-            ui.data_mut(|d| d.remove::<String>(id));
-            let s = s.trim();
-            let escaped = ui.input(|i| i.key_pressed(Key::Escape));
-            if !escaped && !s.is_empty() && s != self.desk.p().name {
-                self.desk.doc.op(EditOp::Rename { name: s.into() });
-            }
+        if !r.has_focus() {
+            self.rename();
         }
         r.on_hover_text(t(K::RenameHint));
+    }
+    /// What was typed as the name of the project is its name.
+    fn rename(&mut self) {
+        let Some(s) = self.naming.take() else { return };
+        let s = s.trim();
+        if !s.is_empty() && s != self.desk.p().name {
+            self.desk.doc.op(EditOp::Rename { name: s.into() });
+        }
     }
     /// Quiet when all is well, plain when it is not.
     fn saved(&mut self, ui: &mut Ui) {
@@ -712,19 +719,19 @@ impl Editor {
         if ui.memory(|m| m.top_modal_layer().is_some()) {
             return;
         }
-        let d = &mut self.desk;
         let (none, cmd, shift) = (Modifiers::NONE, Modifiers::COMMAND, Modifiers::SHIFT);
         let typing = !kit::keys_free(ui) || self.transcript.typing(ui);
         let hit = |m, k| ui.input_mut(|i| i.consume_key(m, k));
-        if hit(cmd, Key::E) && d.doc.duration() > 0 {
-            self.exporter.open(d);
+        if hit(cmd, Key::E) && self.desk.doc.duration() > 0 {
+            self.exporter.open(&mut self.desk);
         }
         if hit(cmd, Key::S) {
-            match d.doc.save() {
-                Ok(()) => d.say(t(K::Saved), false),
-                Err(e) => d.complain(said(&e)),
+            match self.save() {
+                Ok(()) => self.desk.say(t(K::Saved), false),
+                Err(e) => self.desk.complain(said(&e)),
             }
         }
+        let d = &mut self.desk;
         if typing || d.drawing {
             return;
         }
@@ -829,6 +836,9 @@ impl Editor {
 
     /// Saves what is pending. Called before leaving the project and before the program ends.
     pub fn save(&mut self) -> anyhow::Result<()> {
+        // What is still being typed is part of it.
+        self.rename();
+        self.transcript.keep(&mut self.desk);
         self.desk.doc.save()
     }
     /// The automatic edit is at work, or what it did is on the screen.

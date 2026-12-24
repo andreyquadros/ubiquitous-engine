@@ -431,12 +431,17 @@ struct Bench {
     e: Editor,
     shell: Shell,
     went: Option<Go>,
+    /// The settings are on the screen, in place of the editor.
+    settings: bool,
 }
 impl eframe::App for Bench {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.e.logic(ctx, &mut self.shell);
     }
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        if self.settings {
+            return;
+        }
         if let Some(g) = self.e.ui(ui, frame, &mut self.shell) {
             self.went = Some(g);
         }
@@ -486,7 +491,12 @@ fn rig_on(
             }
             let mut e = Editor::open_with(&cc.egui_ctx, &shell.gpu, engine, dir, p, auto);
             e.dialogs = answers();
-            Bench { e, shell, went: None }
+            Bench {
+                e,
+                shell,
+                went: None,
+                settings: false,
+            }
         });
     let mut r = Rig {
         h,
@@ -515,6 +525,13 @@ fn rig() -> Rig {
     rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, demo(), Fake::default(), false)
 }
 impl Rig {
+    /// To the settings and back.
+    fn settings(&mut self) {
+        for on in [true, false] {
+            self.h.state_mut().settings = on;
+            self.h.run_steps(3);
+        }
+    }
     fn d(&mut self) -> &mut Desk {
         &mut self.h.state_mut().e.desk
     }
@@ -859,6 +876,51 @@ fn single_letters_are_text_while_someone_types() {
     assert_eq!(*r.p(), before);
 }
 
+/// The name of the project is a field without a button, and people close the window right after typing it.
+#[test]
+fn a_name_that_was_typed_is_kept_without_enter() {
+    let saved = |r: &Rig| r.fake.saved.lock().last().map(|p| p.name.clone());
+    type Way = (&'static str, fn(&mut Rig));
+    let ways: [Way; 6] = [
+        ("Enter", |r| r.key(Modifiers::NONE, Key::Enter)),
+        ("a click somewhere else", |r| {
+            let at = r.picture().center();
+            r.drag(at, at);
+        }),
+        ("back from the settings", Rig::settings),
+        ("exported", |r| {
+            r.h.key_press_modifiers(Modifiers::COMMAND, Key::E);
+            r.h.step();
+        }),
+        ("saved by hand", |r| {
+            r.h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+            r.h.step();
+        }),
+        ("left", |r| r.h.state_mut().e.save().unwrap()),
+    ];
+    for (name, way) in ways {
+        let mut r = rig();
+        let before = r.p().name.clone();
+        let typing = |r: &mut Rig, text: &str| {
+            r.h.get_by_label(t(K::ProjectName)).click();
+            r.settle();
+            r.key(Modifiers::COMMAND, Key::A);
+            r.h.event(egui::Event::Text(text.into()));
+            r.settle();
+        };
+        typing(&mut r, "Outra ");
+        assert_eq!(r.p().name, before, "{name}");
+        r.key(Modifiers::NONE, Key::Escape);
+        assert_eq!(r.p().name, before, "{name}");
+        typing(&mut r, "Aula 3 ");
+        way(&mut r);
+        assert_eq!(r.p().name, "Aula 3", "{name}");
+        if matches!(name, "saved by hand" | "left") {
+            assert_eq!(saved(&r).as_deref(), Some("Aula 3"), "{name}");
+        }
+    }
+}
+
 #[test]
 fn a_block_is_dragged_and_trimmed_on_the_timeline_in_one_step() {
     let mut r = rig();
@@ -1122,13 +1184,17 @@ fn words_chosen_in_the_transcript_are_cut_from_the_video() {
     let clip = Sel::Clip(before.clips[0].id.clone());
     let nothing = (Sel::None, None);
     let stretch = (Sel::None, Some(TimeRange::new(2 * SEC, 4 * SEC)));
-    for (sel, range) in [nothing, (clip, None), stretch] {
-        for to in [words.1, words.0] {
-            (r.d().sel, r.d().range) = (sel.clone(), range);
+    for to in [words.1, words.0] {
+        let mut cut = None;
+        for (sel, range) in [nothing.clone(), (clip.clone(), None), stretch.clone()] {
+            (r.d().sel, r.d().range) = (sel, range);
             r.drag(words.0, to);
             r.shot("words-chosen");
             r.key(Modifiers::NONE, Key::Delete);
-            assert!(r.d().doc.duration() < long, "the words are still in the video");
+            let now = r.d().doc.duration();
+            assert!(now < long, "the words are still in the video");
+            // The words, and not what was chosen on the timeline.
+            assert_eq!(*cut.get_or_insert(now), now);
             r.undone(&before);
             r.d().select(Sel::None);
             r.settle();
@@ -1158,6 +1224,118 @@ fn escape_gives_up_on_a_word() {
     assert_eq!(r.d().range, stretch);
     r.key(Modifiers::NONE, Key::Escape);
     assert_eq!(r.d().range, None);
+}
+
+/// What was typed over a word gets to the video also when its text leaves the screen, or the project is left, with the
+/// field still open.
+#[test]
+fn what_is_typed_over_a_word_is_not_lost() {
+    fn typed(p: &Project) -> bool {
+        let said = p.takes.iter().filter_map(|t| t.transcript.as_ref());
+        said.flat_map(|t| &t.words).any(|w| w.text.contains("certo"))
+    }
+    type Way = (&'static str, fn(&mut Rig));
+    let ways: [Way; 9] = [
+        ("closed from the bar", |r| r.click(t(K::TranscriptTab))),
+        ("the assistant from the bar", |r| r.click(t(K::AssistantTab))),
+        ("the assistant", |r| {
+            r.click(&format!("{}: {}", t(K::SidePanel), t(K::AssistantTab)))
+        }),
+        ("closed", |r| r.click(t(K::ClosePanel))),
+        ("the whole screen", |r| r.click(t(K::Theater))),
+        ("the video", |r| {
+            let at = r.picture().center();
+            r.drag(at, at);
+        }),
+        ("back from the settings", Rig::settings),
+        ("saved by hand", |r| {
+            r.h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+            r.h.step();
+            assert!(typed(r.fake.saved.lock().last().unwrap()));
+        }),
+        ("left", |r| {
+            r.h.state_mut().e.save().unwrap();
+            assert!(typed(r.fake.saved.lock().last().unwrap()));
+        }),
+    ];
+    let mut r = rig();
+    let before = r.p().clone();
+    for (name, way) in ways {
+        let text = r.h.get_by_label_contains("arquivo chega").rect();
+        let at = text.min + vec2(40.0, 34.0);
+        r.h.drag_at(at);
+        r.h.drop_at(at);
+        r.settle();
+        r.key(Modifiers::NONE, Key::Enter);
+        r.h.get_by_label(t(K::CorrectWord));
+        r.h.event(egui::Event::Text("certo".into()));
+        r.settle();
+        assert!(!typed(r.p()), "{name}");
+        way(&mut r);
+        assert!(typed(r.p()), "{name}");
+        r.h.state_mut().e.stage.theater = false;
+        r.d().side = Some(Side::Transcript);
+        r.settle();
+        assert!(r.h.query_by_label(t(K::CorrectWord)).is_none(), "{name}");
+        r.undone(&before);
+    }
+}
+
+/// Whoever watches the video without its text finds the words that are said on coming back to it.
+#[test]
+fn the_text_comes_back_where_the_video_is() {
+    use egui::accesskit::Role;
+    let mut p = demo();
+    let take = p.takes[0].id.clone();
+    p.clips.retain(|c| c.take_id() == Some(&take));
+    let mut r = rig_with(Lang::PtBr, (1440.0, 620.0), 1.0, p, Fake::default(), false);
+    let ends = |r: &Rig| {
+        let mut all = r.h.query_all_by_label_contains("até a próxima");
+        all.any(|n| n.accesskit_node().role() == Role::Label)
+    };
+    type Way = (&'static str, fn(&mut Rig), fn(&mut Rig));
+    let ways: [Way; 3] = [
+        (
+            "alone on the screen",
+            |r| r.key(Modifiers::NONE, Key::V),
+            |r| r.key(Modifiers::NONE, Key::V),
+        ),
+        (
+            "beside the assistant",
+            |r| r.d().side = Some(Side::Assistant),
+            |r| r.d().side = Some(Side::Transcript),
+        ),
+        (
+            "closed",
+            |r| r.d().side = None,
+            |r| r.d().side = Some(Side::Transcript),
+        ),
+    ];
+    for (name, leave, back) in ways {
+        r.at(0);
+        assert!(!ends(&r), "{name}");
+        leave(&mut r);
+        r.settle();
+        r.key(Modifiers::NONE, Key::Space);
+        assert!(r.d().playing, "{name}");
+        // As if it had played until there.
+        let end = r.d().doc.duration();
+        r.d().show(end - 4 * SEC);
+        r.h.run_steps(3);
+        r.key(Modifiers::NONE, Key::Space);
+        assert!(!r.d().playing && r.d().playhead >= end - 4 * SEC, "{name}");
+        back(&mut r);
+        r.settle();
+        assert!(ends(&r), "{name}");
+        // With the video stopped the text waits where it was.
+        leave(&mut r);
+        r.settle();
+        r.d().show(0);
+        r.settle();
+        back(&mut r);
+        r.settle();
+        assert!(ends(&r), "{name}");
+    }
 }
 
 /// Playing takes a while to get where it is told to, above all back.
