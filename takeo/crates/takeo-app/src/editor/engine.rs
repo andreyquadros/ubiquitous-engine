@@ -110,7 +110,7 @@ impl Playback for NativePlayback {
         self.player.set_preview_size(w, h)
     }
     fn needs_repaint(&self) -> bool {
-        self.player.needs_repaint()
+        self.player.needs_repaint() || self.renderer.needs_repaint()
     }
     fn warnings(&self) -> Vec<String> {
         self.player.warnings()

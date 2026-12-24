@@ -5018,6 +5018,7 @@ dependencies = [
  "sys-locale",
  "takeo-core",
  "takeo-media",
+ "takeo-scenery",
  "tempfile",
  "thiserror 2.0.21",
  "tiny-skia",

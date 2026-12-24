@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 takeo-core.workspace = true
 takeo-media.workspace = true
+takeo-scenery.workspace = true
 bytemuck.workspace = true
 cosmic-text = "0.19"
 image.workspace = true
