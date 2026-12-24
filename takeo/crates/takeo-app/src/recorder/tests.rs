@@ -1006,6 +1006,23 @@ fn the_drawing_follows_a_display_that_changes() {
     }
 }
 
+#[test]
+fn the_card_never_comes_back_to_a_display_that_is_gone() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, NONE);
+    let sh = shared(&h);
+    // On the second display, while the first is recorded.
+    let away = setup::home(h.state().fake.displays.lock()[1].bounds, 1.0);
+    sh.state().card.go(away);
+    start(&mut h);
+    h.state().fake.displays.lock().truncate(1);
+    until(&mut h, "unplugged", |_| sh.state().displays.len() == 1);
+    sh.discard();
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    let s = sh.state();
+    assert_eq!(s.card.at, setup::home(s.displays[0].bounds, 1.0));
+}
+
 /// Leaves in the take what only belongs to it: a board, a pause and a warning.
 fn use_it(h: &mut Harness<Desk>) {
     let sh = shared(h);
