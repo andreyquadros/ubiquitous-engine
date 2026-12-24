@@ -46,7 +46,7 @@ uuid = { version = "1.17", features = ["v4"] }
 # Pinned to the major that eframe uses, so that the preview draws on the interface's own device.
 wgpu = { version = "30.0", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "dx12", "vulkan"] }
 
-# Two changes for the windows of the recorder on Windows: vendor/egui-winit/README.md says which.
+# Three changes for the windows of the recorder: vendor/egui-winit/README.md says which.
 [patch.crates-io]
 egui-winit = { path = "vendor/egui-winit" }
 

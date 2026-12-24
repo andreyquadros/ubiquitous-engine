@@ -1980,9 +1980,10 @@ fn process_viewport_command(
         }
         ViewportCommand::StartDrag => {
             // If `.has_focus()` is not checked on x11 the input will be permanently taken until the app is killed!
-            if window.has_focus()
-                && let Err(err) = window.drag_window()
-            {
+            // Takeo: only there. In front of another program the focus comes a moment after the press, and a quick
+            // hand would drag nothing.
+            let ready = cfg!(any(windows, target_os = "macos")) || window.has_focus();
+            if ready && let Err(err) = window.drag_window() {
                 log::warn!("{command:?}: {err}");
             }
         }

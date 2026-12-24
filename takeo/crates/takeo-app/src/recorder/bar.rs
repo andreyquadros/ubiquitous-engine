@@ -67,13 +67,19 @@ pub const SURFACE: Sense = Sense::CLICK.union(Sense::DRAG);
 /// it begins.
 pub fn moves(surface: &Response) -> bool {
     let begins = surface.drag_started();
-    if begins {
+    // Asked for when the hand has already left, the window would follow the mouse until the next press.
+    if begins && holds() {
         let ctx = &surface.ctx;
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         ctx.stop_dragging();
         ctx.input_mut(|i| i.pointer = Default::default());
     }
     begins
+}
+
+/// The hand is still there. Only these systems say it, and nobody is at the computer of the tests.
+fn holds() -> bool {
+    cfg!(any(test, not(any(windows, target_os = "macos")))) || crate::focus::pressing()
 }
 
 /// The left corner at the bottom: in sight, and out of the middle, where the lesson is. The other corner is for the
