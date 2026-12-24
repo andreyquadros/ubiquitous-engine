@@ -18,6 +18,8 @@ use crate::time::{to_secs, TimeRange, Us, MS, SEC};
 const CHAIN_GAP: Us = 1500 * MS;
 const PAN: Us = 1200 * MS;
 const FLAT: f32 = 1.01;
+/// A zoom that is there for less than this is left out.
+pub const SHORTEST: Us = 50 * MS;
 /// Share of the view where the pointer may wander without moving the camera.
 const DEAD_ZONE: f32 = 0.5;
 
@@ -30,6 +32,8 @@ pub struct ZoomIn {
     pub ease_in: Us,
     pub ease_out: Us,
     pub tilt: Vec2,
+    /// Where the clip before left the view, when it goes on from there.
+    pub from: Option<Vec2>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -62,6 +66,10 @@ impl Pose {
         tilt: Vec2::ZERO,
         target: None,
     };
+    /// The point it is on, or going to.
+    pub fn focus(&self) -> Option<Vec2> {
+        self.target.map(|(a, b)| b.map_or(a, |b| b.0).focus)
+    }
     /// Centre of the view in 0..1 of the content. `base` and `half` are the centre and half size of the view
     /// when there is no zoom (0.5 and 0.5 when everything is visible).
     pub fn center(&self, base: Vec2, half: Vec2) -> Vec2 {
@@ -119,7 +127,7 @@ impl ZoomPath {
             let before = &mut zooms[i - 1].range;
             before.end = before.end.min(start);
         }
-        zooms.retain(|z| z.range.len() >= 50 * MS);
+        zooms.retain(|z| z.range.len() >= SHORTEST);
 
         // Each zoom rests between `arrive` and `leave`; the span includes both ramps.
         let rest: Vec<(Us, Us)> = zooms
@@ -183,6 +191,7 @@ impl ZoomPath {
                     TimeRange::new(from[i], upto[i]),
                     half * (1.0 / z.scale),
                     7.0,
+                    z.from,
                     watch,
                 )),
             })
@@ -243,15 +252,21 @@ pub struct Follow {
 impl Follow {
     const STEP: f64 = 1.0 / 60.0;
     const MAX_STEPS: f64 = 1_500_000.0;
-    /// `omega` is the stiffness of the critically damped spring, in rad/s.
-    pub fn new(range: TimeRange, half: Vec2, omega: f32, watch: &Watch) -> Self {
+    /// `omega` is the stiffness of the critically damped spring, in rad/s. `from` is where the view already was.
+    pub fn new(range: TimeRange, half: Vec2, omega: f32, from: Option<Vec2>, watch: &Watch) -> Self {
         let len = to_secs(range.len());
         let step = Self::STEP.max(len / Self::MAX_STEPS);
         let n = (len / step).ceil() as usize + 2;
         let at = |i: usize| range.start + (i as f64 * step * SEC as f64) as Us;
         let inside = |v: f32, h: f32| v.clamp(h.min(0.5), 1.0 - h.min(0.5));
-        let mut view = (watch.pointer)(range.start)
-            .map(|p| Vec2::new(inside(p.x, half.x), inside(p.y, half.y)))
+        let around = |p: Vec2| Vec2::new(inside(p.x, half.x), inside(p.y, half.y));
+        // The picture changes at once in a cut: if the pointer landed out of the view, so does the camera.
+        let lost = |p: Vec2, view: Vec2| (p.x - view.x).abs() > half.x || (p.y - view.y).abs() > half.y;
+        let pointer = (watch.pointer)(range.start);
+        let mut view = from
+            .map(around)
+            .filter(|v| pointer.is_none_or(|p| !lost(p, *v)))
+            .or(pointer.map(around))
             .unwrap_or(Vec2::new(0.5, 0.5));
         let mut speed = Vec2::ZERO;
         // Everything is known beforehand, so the camera looks ahead by about its own delay and moves *with* the
@@ -278,9 +293,8 @@ impl Follow {
                 *view = goal + (d + c) * decay;
                 *speed = (*speed - omega * c) * decay;
             };
-            // The picture changes at once in a cut: if the pointer landed out of the view, so does the camera.
-            if crossed && ((p.x - view.x).abs() > half.x || (p.y - view.y).abs() > half.y) {
-                view = Vec2::new(inside(p.x, half.x), inside(p.y, half.y));
+            if crossed && lost(p, view) {
+                view = around(p);
                 speed = Vec2::ZERO;
             } else {
                 axis(p.x, &mut view.x, &mut speed.x, half.x);
@@ -318,6 +332,7 @@ mod tests {
             ease_in: 650 * MS,
             ease_out: 750 * MS,
             tilt: Vec2::new(4.0, -3.0),
+            from: None,
         }
     }
     fn fixed(x: f32, y: f32) -> ZoomFocus {

@@ -297,8 +297,14 @@ impl SceneContext {
         let (w, h) = p.output_size(1080);
         let cv = Canvas::new(w, h);
         let mut faces: HashMap<usize, Option<FacePath>> = HashMap::new();
-        for c in &mut clips {
+        for n in 0..clips.len() {
+            let (before, rest) = clips.split_at_mut(n);
+            let c = &mut rest[0];
             let ClipKind::Take(take) = c.kind else { continue };
+            // Dividing a recording changes nothing in the picture: the view goes on from where the clip before left it.
+            let before = before
+                .last()
+                .filter(|b| matches!(b.kind, ClipKind::Take(t) if t == take));
             let crop = p.takes[take].crop;
             let shown = |q: Vec2| {
                 Vec2::new(
@@ -334,21 +340,27 @@ impl SceneContext {
                 half = Vec2::new(half.x.min(h.x), half.y.min(h.y));
             }
             if half.x < 0.499 || half.y < 0.499 {
-                c.pan = Some(Follow::new(c.out, half, 6.5, &watch));
+                let from = before.and_then(|b| Some(b.pan.as_ref()?.at(b.out.end)));
+                c.pan = Some(Follow::new(c.out, half, 6.5, from, &watch));
             }
+            let view = before.and_then(|b| b.zoom.at(b.out.end - 1).focus());
             let zooms = zooms
                 .iter()
-                .filter_map(|(r, n)| Some((r.intersect(&c.out)?, &p.zooms[*n])))
-                .map(|(range, z)| ZoomIn {
-                    range,
-                    scale: z.scale,
-                    focus: match z.focus {
-                        ZoomFocus::Fixed { at } => ZoomFocus::Fixed { at: shown(at) },
-                        f => f,
-                    },
-                    ease_in: z.ease_in,
-                    ease_out: z.ease_out,
-                    tilt: z.tilt,
+                .filter_map(|(r, n)| Some((r.start, r.intersect(&c.out)?, &p.zooms[*n])))
+                .map(|(start, range, z)| {
+                    let goes_on = before.is_some() && range.start - start >= zoom::SHORTEST;
+                    ZoomIn {
+                        range,
+                        scale: z.scale,
+                        focus: match z.focus {
+                            ZoomFocus::Fixed { at } => ZoomFocus::Fixed { at: shown(at) },
+                            f => f,
+                        },
+                        ease_in: if goes_on { 0 } else { z.ease_in },
+                        ease_out: z.ease_out,
+                        tilt: z.tilt,
+                        from: view.filter(|_| goes_on),
+                    }
                 })
                 .collect();
             c.zoom = ZoomPath::new(c.out, zooms, half, &watch);

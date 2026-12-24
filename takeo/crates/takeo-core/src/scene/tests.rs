@@ -709,6 +709,55 @@ fn a_zoom_brings_its_subject_to_the_middle_over_the_padding() {
 }
 
 #[test]
+fn a_zoom_goes_on_across_a_divided_clip() {
+    let (at, follow) = (9 * SEC, ZoomFocus::FollowCursor);
+    let still = ZoomFocus::Fixed {
+        at: Vec2::new(0.4, 0.55),
+    };
+    let divided = |fit: ScreenFit, focus: ZoomFocus, next: Us| {
+        plain(|p| {
+            p.canvas.fit = fit;
+            if fit == ScreenFit::SmartCrop {
+                p.canvas.aspect = Aspect::Vertical;
+            }
+            p.clips = vec![Clip::take(RECORDED, 0, at), Clip::take(RECORDED, next, 40 * SEC)];
+            p.zooms = vec![Zoom {
+                span: Span::take(RECORDED, 5 * SEC, 15 * SEC),
+                focus,
+                ..Zoom::default()
+            }];
+        })
+    };
+    for fit in [ScreenFit::Contain, ScreenFit::SmartCrop] {
+        for focus in [follow, still] {
+            // Only divided, nothing taken out: nothing may move that was not moving.
+            let ctx = divided(fit, focus, at);
+            let (w, h) = ctx.project.output_size(1080);
+            let seen = |t: Us| video(&ctx.frame(t, w, h, true), SCREEN).unwrap();
+            let mut before = seen(at - 200 * MS);
+            for t in (at - 200 * MS..at + 1500 * MS).step_by((SEC / 240) as usize) {
+                let now = seen(t);
+                for q in [Vec2::new(0.3, 0.4), Vec2::new(0.6, 0.7)] {
+                    let d = self::at(&before, q).dist(self::at(&now, q));
+                    assert!(d < 1080.0 * 0.02, "jumps {d} px at {t} ({fit:?}, {focus:?})");
+                }
+                before = now;
+            }
+            // With a second taken out the picture is another one, as close as it was.
+            let ctx = divided(fit, focus, at + SEC);
+            let close = |t: Us| {
+                let v = video(&ctx.frame(t, w, h, true), SCREEN).unwrap();
+                v.rect.w / v.uv.w
+            };
+            for ms in [0, 100, 300, 600, 1000] {
+                let k = close(at + ms * MS) / close(at - MS);
+                assert!((k - 1.0).abs() < 1e-3, "{k} after {ms} ms ({fit:?}, {focus:?})");
+            }
+        }
+    }
+}
+
+#[test]
 fn motion_blur_is_the_real_displacement() {
     let ctx = plain(|p| {
         p.zooms = vec![Zoom {
