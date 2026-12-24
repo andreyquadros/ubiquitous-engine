@@ -147,28 +147,7 @@ pub struct Plan {
 impl Plan {
     pub fn new(cfg: &RecordConfig, fps: u32) -> Result<Self> {
         let content = shareable_content()?;
-        // By application and not by window, so that ours stay out even when they open later. The notification
-        // banners stay out too: they show other people's messages.
-        let me = std::process::id() as i32;
-        // SAFETY: getters of an immutable snapshot.
-        let hidden: Vec<_> = unsafe { content.applications() }
-            .iter()
-            .filter(|a| unsafe {
-                a.processID() == me || a.bundleIdentifier().to_string() == "com.apple.notificationcenterui"
-            })
-            .collect();
-        let hidden = NSArray::from_retained_slice(&hidden);
-        let display_filter = |d: &SCDisplay| {
-            // SAFETY: objects of the live snapshot.
-            unsafe {
-                SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
-                    SCContentFilter::alloc(),
-                    d,
-                    &hidden,
-                    &NSArray::new(),
-                )
-            }
-        };
+        let display_filter = |d: &SCDisplay| without_us(&content, d);
 
         let (display_id, part, window) = match &cfg.source {
             Source::Display(id) => (id32(*id)?, None, None),
