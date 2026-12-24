@@ -104,7 +104,7 @@ pub enum Phase {
     Starting,
     Recording,
     Saving,
-    /// Throwing the recording away.
+    /// Throwing the recording away, to start over or to give up.
     Clearing,
 }
 impl Phase {
@@ -127,6 +127,7 @@ pub enum Page {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
     Discard,
+    Restart,
 }
 /// What this recording has besides the screen, whatever the choices say now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -406,6 +407,13 @@ impl Shared {
     }
     /// The recording, or a countdown.
     pub fn discard(&self) {
+        self.throw(Job::Discard);
+    }
+    /// The same recording from zero, with the countdown.
+    pub fn restart(&self) {
+        self.throw(Job::Restart);
+    }
+    fn throw(&self, j: Job) {
         {
             let mut s = self.state();
             s.asking = None;
@@ -414,7 +422,7 @@ impl Shared {
                 s.pen.leave(&mut |_| {});
             }
         }
-        self.job(Job::Discard);
+        self.job(j);
         self.wake();
     }
     /// Shows the question where the controls are.
@@ -942,6 +950,8 @@ impl Recorder {
             (Action::Record, Phase::Setup) => sh.record(),
             (Action::Record, _) => sh.stop(),
             (Action::Pause, _) => sh.pause(),
+            // Only opens the question: a key that repeats must not answer it.
+            (Action::Restart, _) => sh.ask(Ask::Restart),
             (Action::Mark, _) => sh.mark(),
             (Action::Pen, _) => sh.toggle_pen(),
             (Action::Board, _) => sh.toggle_board(),

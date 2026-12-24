@@ -1,5 +1,5 @@
-//! What floats on the screen while recording: the time, and in words how to stop and pause, with the tools below. It
-//! never appears in the recording.
+//! What floats on the screen while recording: the time, and in words how to stop, pause and start over, with the tools
+//! below. It never appears in the recording.
 
 use super::{bar_id, place, Ask, Parts, Phase, Shared, Spot, State};
 use crate::icons::{fill, regular as ic};
@@ -20,6 +20,7 @@ crate::messages! {
     Stop: "Parar", "Stop";
     Pause: "Pausar", "Pause";
     Resume: "Continuar", "Resume";
+    Restart: "Reiniciar", "Restart";
     Zoom: "Zoom aqui", "Zoom here";
     Pen: "Caneta", "Pen";
     Mouse: "Mouse", "Mouse";
@@ -30,7 +31,9 @@ crate::messages! {
     NoCamera: "Câmera: não está nesta gravação", "Camera: not in this recording";
     Discard: "Descartar", "Discard";
     DiscardAsk: "Descartar esta gravação?", "Discard this recording?";
+    RestartAsk: "Recomeçar do zero?", "Start over from zero?";
     Loses: "O que foi gravado até agora será apagado.", "What was recorded so far will be deleted.";
+    StartOver: "Recomeçar", "Start over";
     Keep: "Continuar gravando", "Keep recording";
     Starting: "Preparando a gravação", "Getting ready";
     StartsIn: "Começa em {n}", "Starts in {n}";
@@ -284,8 +287,8 @@ fn live(ui: &mut Ui, sh: &Shared, r: Rect) {
         Stroke::new(1.0, Tokens::LINE),
     );
     let r = r.with_min_x(r.left() + STATUS + 17.0);
-    if asking.is_some() {
-        return question(ui, sh, r);
+    if let Some(ask) = asking {
+        return question(ui, sh, r, ask);
     }
     let mut up = ui.new_child(UiBuilder::new().max_rect(r.with_max_y(r.top() + 42.0)));
     up.horizontal_centered(|ui| {
@@ -298,8 +301,13 @@ fn live(ui: &mut Ui, sh: &Shared, r: Rect) {
         } else {
             (fill::PAUSE, K::Pause)
         };
+        // As wide in both states: the next button must not move under the hand.
         if sized_button(ui, Kind::Secondary, icon, t(k), vec2(119.0, 42.0)).clicked() {
             sh.pause();
+        }
+        let again = ic::ARROW_COUNTER_CLOCKWISE;
+        if sized_button(ui, Kind::Secondary, again, t(K::Restart), vec2(113.0, 42.0)).clicked() {
+            sh.ask(Ask::Restart);
         }
     });
     let mut down = ui.new_child(UiBuilder::new().max_rect(r.with_min_y(r.bottom() - 50.0)));
@@ -444,19 +452,22 @@ fn tools(ui: &mut Ui, sh: &Shared, filming: bool) {
     }
 }
 
-fn question(ui: &mut Ui, sh: &Shared, r: Rect) {
+fn question(ui: &mut Ui, sh: &Shared, r: Rect, ask: Ask) {
+    let (title, yes) = match ask {
+        Ask::Discard => (K::DiscardAsk, K::Discard),
+        Ask::Restart => (K::RestartAsk, K::StartOver),
+    };
     let mut ui = ui.new_child(UiBuilder::new().max_rect(r.shrink2(vec2(4.0, 2.0))));
     ui.spacing_mut().item_spacing = vec2(8.0, 3.0);
-    ui.label(
-        RichText::new(t(K::DiscardAsk))
-            .font(semibold(15.0))
-            .color(Tokens::TEXT),
-    );
+    ui.label(RichText::new(t(title)).font(semibold(15.0)).color(Tokens::TEXT));
     ui.label(RichText::new(t(K::Loses)).size(12.5).color(Tokens::TEXT2));
     ui.add_space(9.0);
     ui.horizontal(|ui| {
-        if sized_button(ui, Kind::Danger, "", t(K::Discard), vec2(104.0, 40.0)).clicked() {
-            sh.discard();
+        if sized_button(ui, Kind::Danger, "", t(yes), vec2(104.0, 40.0)).clicked() {
+            match ask {
+                Ask::Discard => sh.discard(),
+                Ask::Restart => sh.restart(),
+            }
         }
         let keep = sized_button(ui, Kind::Secondary, "", t(K::Keep), vec2(0.0, 40.0));
         if keep.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -466,10 +477,11 @@ fn question(ui: &mut Ui, sh: &Shared, r: Rect) {
 }
 
 /// The shortcuts that matter now, for the options.
-pub fn shortcut_names() -> [(Action, &'static str); 6] {
+pub fn shortcut_names() -> [(Action, &'static str); 7] {
     [
         (Action::Record, t(K::Record)),
         (Action::Pause, t(K::Pause)),
+        (Action::Restart, t(K::Restart)),
         (Action::Mark, t(K::Zoom)),
         (Action::Pen, t(K::Pen)),
         (Action::Board, t(K::Board)),

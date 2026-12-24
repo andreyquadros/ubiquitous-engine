@@ -104,6 +104,8 @@ pub struct Shortcuts {
     /// Starts and stops.
     pub record: String,
     pub pause: String,
+    /// Asks, and starts the recording over.
+    pub restart: String,
     /// "Zoom here".
     pub mark: String,
     pub pen: String,
@@ -118,6 +120,7 @@ impl Default for Shortcuts {
         Self {
             record: k('R'),
             pause: k('P'),
+            restart: k('N'),
             mark: k('Z'),
             pen: k('D'),
             board: k('B'),

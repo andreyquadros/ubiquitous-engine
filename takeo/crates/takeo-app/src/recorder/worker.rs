@@ -44,6 +44,8 @@ pub enum Job {
     Stop,
     /// Before it starts: gives up. While recording: throws it away.
     Discard,
+    /// Throws it away and records the same again, from the countdown.
+    Restart,
     /// The program is closing: saves what is running and ends the thread.
     End,
 }
@@ -71,7 +73,14 @@ pub enum Event {
 pub fn run(sh: &Arc<Shared>, rx: &Receiver<Job>) {
     while let Ok(job) = rx.recv() {
         let ended = match job {
-            Job::Start { req, at } => session(sh, rx, *req, at),
+            Job::Start { req, mut at } => loop {
+                match session(sh, rx, &req, at) {
+                    Next::Again => at = sh.state().count_down(),
+                    Next::Rest => break false,
+                    Next::End => break true,
+                }
+                sh.wake();
+            },
             Job::End => true,
             _ => false,
         };
@@ -81,27 +90,33 @@ pub fn run(sh: &Arc<Shared>, rx: &Receiver<Job>) {
     }
 }
 
-/// True when the thread must end.
-fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> bool {
+/// What the thread does after a session.
+enum Next {
+    Rest,
+    /// The same, from the countdown.
+    Again,
+    End,
+}
+fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> Next {
     sh.stop_listening();
     // The countdown runs here so that it is right even if no window is being drawn.
     loop {
         match rx.recv_deadline(at) {
             Ok(Job::Stop | Job::Discard) => {
                 sh.back_to_setup(None);
-                return false;
+                return Next::Rest;
             }
-            Ok(Job::End) | Err(RecvTimeoutError::Disconnected) => return true,
+            Ok(Job::End) | Err(RecvTimeoutError::Disconnected) => return Next::End,
             Ok(_) => {}
             Err(RecvTimeoutError::Timeout) => break,
         }
     }
     sh.set_phase(Phase::Starting);
-    let started = match begin(sh, &req) {
+    let started = match begin(sh, req) {
         Ok(s) => s,
         Err(e) => {
             sh.back_to_setup(Some((Tone::Bad, super::explain(&e))));
-            return false;
+            return Next::Rest;
         }
     };
     let Started {
@@ -115,7 +130,9 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
 
     let mut presses: Vec<Us> = vec![];
     let mut shown = Instant::now() - Duration::from_secs(1);
-    let (mut keep, mut stopped_by, mut end) = (true, None, false);
+    // What to do instead of keeping it.
+    let mut thrown = None;
+    let (mut stopped_by, mut next) = (None, Next::Rest);
     loop {
         match rx.recv_timeout(Duration::from_millis(80)) {
             Ok(j @ (Job::Pause | Job::Resume)) => {
@@ -129,11 +146,15 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
             Ok(Job::Press) => presses.push(rec.status().elapsed),
             Ok(Job::Stop) => break,
             Ok(Job::End) | Err(RecvTimeoutError::Disconnected) => {
-                end = true;
+                next = Next::End;
                 break;
             }
             Ok(Job::Discard) => {
-                keep = false;
+                thrown = Some(Next::Rest);
+                break;
+            }
+            Ok(Job::Restart) => {
+                thrown = Some(Next::Again);
                 break;
             }
             Ok(Job::Start { .. }) | Err(RecvTimeoutError::Timeout) => {}
@@ -150,12 +171,14 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
             }
         }
     }
-    if !keep {
+    if let Some(next) = thrown {
         sh.set_phase(Phase::Clearing);
         drop(rec);
         discard(&dir, &prefix, fresh);
-        sh.back_to_setup(None);
-        return false;
+        if matches!(next, Next::Rest) {
+            sh.back_to_setup(None);
+        }
+        return next;
     }
     sh.set_phase(Phase::Saving);
     // What is still on the screen now is in the video until its last moment.
@@ -194,7 +217,7 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: Request, at: Instant) -> b
         let _ = std::fs::remove_file(marker(&dir.dir, &prefix));
     }
     sh.send(event);
-    end
+    next
 }
 
 struct Started {

@@ -245,6 +245,8 @@ fn the_controls_in_every_state() {
             sh.toggle_board();
             sh.ask(Ask::Discard);
             shoot(&mut h, "discard");
+            sh.ask(Ask::Restart);
+            shoot(&mut h, "restart");
             sh.state().asking = None;
             sh.state().parts = Parts::default();
             h.state().fake.status.lock().elapsed = 3_725_000_000;
@@ -694,7 +696,9 @@ fn shortcuts_do_what_the_buttons_do() {
     let act = |h: &Harness<Desk>, a| h.state().rec.as_ref().unwrap().action(a);
     // Nothing to draw on yet.
     act(&h, Action::Pen);
+    act(&h, Action::Restart);
     assert!(!shared(&h).state().pen.drawing);
+    assert_eq!(shared(&h).state().asking, None);
     act(&h, Action::Record);
     until(&mut h, "recording", |d| {
         d.rec.as_ref().unwrap().phase() == Phase::Recording
@@ -709,6 +713,12 @@ fn shortcuts_do_what_the_buttons_do() {
     act(&h, Action::Board);
     assert_eq!(sh.state().pen.board, None);
     act(&h, Action::Mark);
+    // A key that is held down repeats: it asks, and never answers.
+    for _ in 0..3 {
+        act(&h, Action::Restart);
+    }
+    assert_eq!(sh.state().asking, Some(Ask::Restart));
+    assert_eq!(sh.state().phase, Phase::Recording);
     act(&h, Action::Record);
     until(&mut h, "finished", |d| d.end.is_some());
     assert!(said(&h).contains(&Said::Marked));
@@ -888,11 +898,89 @@ fn the_drawing_follows_a_display_that_changes() {
     }
 }
 
+/// Leaves in the take what only belongs to it: a board, a pause and a warning.
+fn use_it(h: &mut Harness<Desk>) {
+    let sh = shared(h);
+    sh.toggle_board();
+    sh.pause();
+    until(h, "paused", |d| d.fake.status.lock().paused);
+    h.state().fake.status.lock().warnings = vec!["A câmera foi desconectada.".into()];
+    until(h, "warned", |_| !sh.state().status.warnings.is_empty());
+    // The next one is another recording.
+    h.state().fake.status.lock().warnings.clear();
+    h.run_steps(2);
+}
+fn starts(h: &mut Harness<Desk>, n: usize) {
+    until(h, "started again", |d| started(&d.fake) == n);
+    until(h, "recording again", |d| {
+        d.rec.as_ref().unwrap().phase() == Phase::Recording
+    });
+}
 fn names(dir: &std::path::Path) -> Vec<String> {
     let all = std::fs::read_dir(dir).unwrap().flatten();
     let mut all: Vec<_> = all.map(|e| e.file_name().into_string().unwrap()).collect();
     all.sort();
     all
+}
+
+#[test]
+fn starting_over_asks_and_then_records_the_same_from_zero() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = start(&mut h);
+    // As many times as it takes to get it right.
+    for n in 2..=4 {
+        let old = projects(&h);
+        assert_eq!(old.len(), 1);
+        std::fs::write(old[0].join("take-1-screen.mp4"), vec![0; 5000]).unwrap();
+        use_it(&mut h);
+        click(&mut h, "Reiniciar");
+        assert!(sees(&h, "Recomeçar do zero?"));
+        assert!(sees(&h, "O que foi gravado até agora será apagado."));
+        click(&mut h, "Continuar gravando");
+        assert_eq!(sh.state().phase, Phase::Recording);
+        assert_eq!(sh.state().asking, None);
+        click(&mut h, "Reiniciar");
+        h.get_by_label("Recomeçar").click();
+        starts(&mut h, n);
+        // Of the other one nothing is left, on the disk or on the screen.
+        let now = projects(&h);
+        assert_eq!(now.len(), 1);
+        assert_eq!(names(&now[0]), ["take-1-recording"]);
+        let s = sh.state();
+        assert!(!s.status.paused && s.status.warnings.is_empty());
+        assert!(!s.pen.drawing && !s.pen.visible());
+        assert!(s.asking.is_none() && s.current_notice().is_none());
+    }
+    let all = said(&h);
+    let first = all.iter().find(|s| matches!(s, Said::Started(..)));
+    assert_eq!(all.iter().rfind(|s| matches!(s, Said::Started(..))), first);
+    assert!(!all.contains(&Said::Stopped), "nothing was kept of them");
+    sh.stop();
+    until(&mut h, "finished", |d| d.end.is_some());
+    let Some(Outcome::Finished { project, .. }) = h.state_mut().end.take() else {
+        panic!("not finished")
+    };
+    assert_eq!(project.takes.len(), 1);
+}
+
+#[test]
+fn starting_over_counts_down_again_and_may_be_given_up() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = start(&mut h);
+    sh.state().prefs.countdown = 3;
+    sh.restart();
+    let counting = |s: &State| matches!(s.phase, Phase::Countdown { .. });
+    until(&mut h, "counting", |_| counting(&sh.state()));
+    assert!(projects(&h).is_empty());
+    // It is already doing it.
+    sh.restart();
+    h.run_steps(2);
+    assert!(sees(&h, "Começa em 3"));
+    click(&mut h, "Cancelar");
+    until(&mut h, "back", |_| sh.state().phase == Phase::Setup);
+    assert_eq!((started(&h.state().fake), projects(&h).len()), (1, 0));
 }
 
 /// A project that already has a recording, open in the recorder.
@@ -916,6 +1004,50 @@ fn save(project: &std::path::Path, name: &str) {
         ..Default::default()
     };
     std::fs::write(project.join("project.json"), serde_json::to_vec(&p).unwrap()).unwrap();
+}
+
+#[test]
+fn starting_over_in_a_project_touches_only_the_new_recording() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let path = adding(&mut h);
+    h.run_steps(2);
+    assert!(sees(&h, "Gravar mais em Aula"));
+    let sh = start(&mut h);
+    let before = std::fs::read(path.join("project.json")).unwrap();
+    for n in 2..=3 {
+        std::fs::write(path.join("take-2-mic.wav"), vec![0; 5000]).unwrap();
+        sh.restart();
+        starts(&mut h, n);
+        let left = ["project.json", "take-1-screen.mp4", "take-2-recording"];
+        assert_eq!(names(&path), left);
+        assert_eq!(std::fs::read(path.join("project.json")).unwrap(), before);
+    }
+    sh.stop();
+    until(&mut h, "finished", |d| d.end.is_some());
+    let Some(Outcome::Finished { project, .. }) = h.state_mut().end.take() else {
+        panic!("not finished")
+    };
+    assert_eq!(project.takes[0].screen.path, "take-2-screen.mp4");
+}
+
+#[test]
+fn when_it_cannot_start_over_the_card_comes_back_and_says_why() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = start(&mut h);
+    h.state().fake.start_fails.store(true, Relaxed);
+    sh.restart();
+    until(&mut h, "refused", |_| {
+        let s = sh.state();
+        s.phase == Phase::Setup && s.notice.is_some()
+    });
+    h.run_steps(2);
+    assert!(sees(&h, "Não foi possível usar Yeti"));
+    assert!(projects(&h).is_empty());
+    // And everything on it is alive again.
+    until(&mut h, "camera", |_| sh.state().look == Look::Live);
+    until(&mut h, "microphone", |_| sh.meter.lock().is_some());
 }
 
 #[test]
@@ -1435,6 +1567,7 @@ fn each_moment_has_its_windows_and_none_is_recorded() {
     sh.show_face(false);
     assert_eq!(now(&h), ["bar", "overlay"]);
     sh.show_face(true);
+    // Starting over does not close them: they would blink.
     sh.set_phase(Phase::Clearing);
     assert_eq!(now(&h), all);
     sh.set_phase(Phase::Saving);
