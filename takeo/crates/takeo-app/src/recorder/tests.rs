@@ -800,6 +800,15 @@ fn shortcuts_do_what_the_buttons_do() {
     }
     assert_eq!(sh.state().asking, Some(Ask::Restart));
     assert_eq!(sh.state().phase, Phase::Recording);
+    // Escape is for the question, not for the presentation behind it, and leaves one thing at a time.
+    let wants = |h: &Harness<Desk>| h.state().rec.as_ref().unwrap().wants_escape();
+    assert!(wants(&h));
+    act(&h, Action::Pen);
+    act(&h, Action::Leave);
+    assert_eq!(sh.state().asking, None);
+    assert!(sh.state().pen.drawing && wants(&h));
+    act(&h, Action::Leave);
+    assert!(!sh.state().pen.drawing && !wants(&h));
     act(&h, Action::Record);
     until(&mut h, "finished", |d| d.end.is_some());
     assert!(said(&h).contains(&Said::Marked));

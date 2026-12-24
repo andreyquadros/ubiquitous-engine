@@ -480,6 +480,15 @@ impl Shared {
     fn pen_quiet(&self, f: impl FnOnce(&mut Pen, ink::Send)) {
         f(&mut self.state().pen, &mut |e| self.job(Job::Draw(e)));
     }
+    /// Escape: what is open on the screen, one thing at a time.
+    fn leave(&self) {
+        let asked = self.state().asking.take().is_some();
+        if asked {
+            self.wake();
+        } else {
+            self.pen(|p, s| p.leave(s));
+        }
+    }
     pub fn toggle_pen(&self) {
         self.pen(|p, send| if p.drawing { p.rest(send) } else { p.start() });
     }
@@ -982,14 +991,18 @@ impl Recorder {
             (Action::Leave, Phase::Countdown { .. }) => sh.discard(),
             (Action::Leave, _) => {
                 sh.job(Job::Press);
-                sh.pen(|p, s| p.leave(s))
+                sh.leave();
             }
         }
     }
     /// Escape is ours now.
     pub fn wants_escape(&self) -> bool {
         let s = self.shared.state();
-        s.pen.drawing || matches!(s.phase, Phase::Choosing | Phase::Countdown { .. })
+        match s.phase {
+            // The question may have come from a shortcut, with the presentation in front: there Escape would end it.
+            Phase::Recording => s.pen.drawing || s.asking.is_some(),
+            p => matches!(p, Phase::Choosing | Phase::Countdown { .. }),
+        }
     }
     /// Runs also while the main window is hidden. Copies what was chosen back to the settings.
     pub fn logic(&mut self, ctx: &egui::Context, settings: &mut Settings) -> Option<Outcome> {

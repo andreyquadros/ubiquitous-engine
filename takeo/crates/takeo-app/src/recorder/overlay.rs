@@ -236,7 +236,7 @@ fn keyboard(ui: &Ui, sh: &Shared) {
         )
     });
     if escape {
-        sh.pen(|p, s| p.leave(s));
+        sh.leave();
     } else if undo {
         sh.pen(|p, s| p.undo(s));
     } else if clear {
