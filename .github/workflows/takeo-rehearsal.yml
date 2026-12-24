@@ -55,6 +55,12 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: target/debug/takeo-app --rehearsal
+      # The workflow of the installers does it on the other Mac.
+      - name: An update of the packaged program, with the keys that only the old one can read
+        if: ${{ !cancelled() && matrix.os == 'macos-26' }}
+        run: |
+          packaging/macos/bundle.sh 0.1.999
+          TAKEO_PACKAGED="$(echo "$PWD"/dist/Takeo-*.app.tar.gz)" cargo test --locked -p takeo-update --test change
       - name: The pictures in the log
         if: ${{ !cancelled() }}
         run: |
