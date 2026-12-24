@@ -3,6 +3,7 @@
 
 use crate::platform::{Meter, Picture, Platform};
 use crate::recorder::sound::Sound;
+use crate::selftest::person;
 use crate::settings::Settings;
 use parking_lot::Mutex;
 use std::path::Path;
@@ -164,34 +165,6 @@ fn drawing(w: u32, h: u32, seed: u32) -> Picture {
     (w, h, px)
 }
 
-/// Somebody in front of a window, as a camera sees them.
-fn face(n: u32) -> Picture {
-    let (w, h) = (320u32, 180u32);
-    let mut px = Vec::with_capacity((w * h * 4) as usize);
-    let in_oval = |x: f32, y: f32, cx: f32, cy: f32, rx: f32, ry: f32| {
-        ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2) < 1.0
-    };
-    let sway = (n % 20) as f32 * 0.4;
-    for y in 0..h {
-        for x in 0..w {
-            let (fx, fy) = (x as f32, y as f32);
-            let c = if in_oval(fx, fy, 160.0 + sway, 78.0, 27.0, 36.0) {
-                [214u8, 164, 134]
-            } else if in_oval(fx, fy, 160.0 + sway, 68.0, 34.0, 42.0) {
-                [58, 40, 34]
-            } else if in_oval(fx, fy, 160.0, 190.0, 78.0, 70.0) {
-                [64, 104, 168]
-            } else if x > 220 && y < 110 {
-                [226, 236, 244]
-            } else {
-                [150, 142, 132 + (y / 6) as u8]
-            };
-            px.extend([c[0], c[1], c[2], 255]);
-        }
-    }
-    (w, h, px)
-}
-
 struct SystemLevel(f32);
 impl Level for SystemLevel {
     fn level(&self) -> f32 {
@@ -320,7 +293,7 @@ impl Platform for Fake {
         if self.camera_fails.load(Relaxed) {
             return Err(CaptureError::Device("câmera: em uso por outro programa".into()));
         }
-        let (w, h, px) = face(0);
+        let (w, h, px) = person(0);
         view.show(w, h, px);
         self.said.lock().push(Said::CameraOn(id.into()));
         struct Open(Arc<Mutex<Vec<Said>>>);
@@ -344,7 +317,7 @@ impl Platform for Fake {
             return Err(CaptureError::Device("Yeti".into()));
         }
         if let (Some(v), Some(_)) = (&c.view, &c.camera) {
-            let (w, h, px) = face(7);
+            let (w, h, px) = person(7);
             v.show(w, h, px);
         }
         self.status.lock().paused = false;

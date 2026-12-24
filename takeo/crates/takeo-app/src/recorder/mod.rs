@@ -21,7 +21,7 @@ mod tests;
 mod trial;
 pub mod worker;
 
-pub use bar::clock;
+pub use bar::{clock, let_others_see};
 pub use camera::FaceSize;
 pub use place::Spot;
 

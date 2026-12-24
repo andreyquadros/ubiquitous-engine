@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use takeo_app::{app::App, instance, platform::Native, selftest, settings::Settings};
+use takeo_app::{app::App, instance, platform::Native, rehearsal, selftest, settings::Settings};
 
 fn main() {
     // The program also transcribes, in a process of its own: a crash there must not close the editor.
@@ -17,6 +17,9 @@ fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.iter().any(|a| a == "--self-test") {
         std::process::exit(selftest::run(options()));
+    }
+    if let Some(i) = args.iter().position(|a| a == "--rehearsal") {
+        std::process::exit(rehearsal::run(options(), args.get(i + 1).map(PathBuf::from)));
     }
     // Full paths: the program that is already running has another current folder.
     let files: Vec<PathBuf> = args

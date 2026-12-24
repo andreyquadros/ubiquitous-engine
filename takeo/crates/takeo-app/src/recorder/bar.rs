@@ -10,6 +10,7 @@ use egui::{
     pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role, Sense,
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, WidgetInfo, WindowLevel,
 };
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_capture::RecordStatus;
@@ -70,6 +71,11 @@ pub fn window(id: &str, size: Vec2) -> ViewportBuilder {
         .with_taskbar(false)
         .with_window_level(WindowLevel::AlwaysOnTop)
 }
+/// For the rehearsal, which has the system take pictures of the display.
+static SEEN: AtomicBool = AtomicBool::new(false);
+pub fn let_others_see() {
+    SEEN.store(true, Relaxed);
+}
 /// Once per window: it must not be in the recording. (The capture also leaves our program out, because newer
 /// versions of macOS do not obey this alone.) The same viewport is another window each time it is declared again.
 /// False in its first pass, where nothing may be drawn: the order only arrives after it is painted.
@@ -77,7 +83,7 @@ pub fn window(id: &str, size: Vec2) -> ViewportBuilder {
 pub fn protect(ctx: &egui::Context) -> bool {
     let first = ctx.cumulative_frame_nr() == 0;
     if first {
-        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));
+        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(!SEEN.load(Relaxed)));
         crate::spaces::join(super::t(super::K::WindowTitle));
         ctx.request_repaint();
     }

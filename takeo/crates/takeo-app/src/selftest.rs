@@ -4,17 +4,57 @@
 
 use crate::app::{App, Go, Screen};
 use crate::platform::{Native, Picture, Platform};
-use crate::settings::Settings;
+use crate::settings::{RecordPrefs, Settings};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use takeo_capture::{
+    CameraView, CaptureError, DeviceInfo, InkEvent, Permission, PermissionState, RecordConfig, RecordStatus,
+    Recording,
+};
 use takeo_core::model::{Project, Take};
 use takeo_engine::ProjectDir;
 
 /// The real one, without writing settings and without asking the system for passwords.
-struct Harmless;
+#[derive(Default)]
+pub struct Harmless {
+    /// None of the machines that build the installers has a camera: with this there is one, and somebody in front of it.
+    pub film: bool,
+}
 impl Platform for Harmless {
+    fn cameras(&self) -> Result<Vec<DeviceInfo>, CaptureError> {
+        if !self.film {
+            return Native.cameras();
+        }
+        Ok(vec![DeviceInfo {
+            id: "film".into(),
+            name: "Film".into(),
+            default: true,
+        }])
+    }
+    fn preview_camera(&self, id: &str, view: CameraView) -> Result<Box<dyn Send>, CaptureError> {
+        if !self.film {
+            return Native.preview_camera(id, view);
+        }
+        Ok(Box::new(Film::roll(view)))
+    }
+    fn start(&self, mut cfg: RecordConfig) -> Result<Box<dyn Recording>, CaptureError> {
+        if !self.film {
+            return Native.start(cfg);
+        }
+        let camera = cfg.camera.take().and(cfg.view.take());
+        Ok(Box::new(Filmed {
+            real: Native.start(cfg)?,
+            _film: camera.map(Film::roll),
+        }))
+    }
+    fn permission(&self, p: Permission) -> PermissionState {
+        if self.film && p == Permission::Camera {
+            return PermissionState::Granted;
+        }
+        Native.permission(p)
+    }
     fn add_take(&self, d: &ProjectDir, p: Option<Project>, t: Take, s: &Settings) -> anyhow::Result<Project> {
         Native.add_take(d, p, t, s)
     }
@@ -32,6 +72,83 @@ impl Platform for Harmless {
     }
 }
 
+/// Thirty pictures a second, until it is dropped.
+struct Film(Arc<AtomicBool>);
+impl Film {
+    fn roll(view: CameraView) -> Self {
+        let on = Arc::new(AtomicBool::new(true));
+        let still = on.clone();
+        std::thread::spawn(move || {
+            for n in 0.. {
+                if !still.load(Relaxed) {
+                    return;
+                }
+                let (w, h, px) = person(n);
+                view.show(w, h, px);
+                std::thread::sleep(Duration::from_millis(33));
+            }
+        });
+        Self(on)
+    }
+}
+impl Drop for Film {
+    fn drop(&mut self) {
+        self.0.store(false, Relaxed);
+    }
+}
+/// The screen is recorded; the camera is only seen.
+struct Filmed {
+    real: Box<dyn Recording>,
+    _film: Option<Film>,
+}
+impl Recording for Filmed {
+    fn pause(&mut self) -> Result<(), CaptureError> {
+        self.real.pause()
+    }
+    fn resume(&mut self) -> Result<(), CaptureError> {
+        self.real.resume()
+    }
+    fn mark(&mut self) {
+        self.real.mark();
+    }
+    fn draw(&mut self, e: InkEvent) {
+        self.real.draw(e);
+    }
+    fn status(&self) -> RecordStatus {
+        self.real.status()
+    }
+    fn stop(self: Box<Self>) -> Result<Take, CaptureError> {
+        self.real.stop()
+    }
+}
+/// Somebody in front of a window, as a camera sees them.
+pub fn person(n: u32) -> Picture {
+    let (w, h) = (320u32, 180u32);
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    let in_oval = |x: f32, y: f32, cx: f32, cy: f32, rx: f32, ry: f32| {
+        ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2) < 1.0
+    };
+    let sway = (n % 20) as f32 * 0.4;
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (x as f32, y as f32);
+            let c = if in_oval(fx, fy, 160.0 + sway, 78.0, 27.0, 36.0) {
+                [214u8, 164, 134]
+            } else if in_oval(fx, fy, 160.0 + sway, 68.0, 34.0, 42.0) {
+                [58, 40, 34]
+            } else if in_oval(fx, fy, 160.0, 190.0, 78.0, 70.0) {
+                [64, 104, 168]
+            } else if x > 220 && y < 110 {
+                [226, 236, 244]
+            } else {
+                [150, 142, 132 + (y / 6) as u8]
+            };
+            px.extend([c[0], c[1], c[2], 255]);
+        }
+    }
+    (w, h, px)
+}
+
 /// Frames of each screen: the first lays out, the next ones have pictures and animations.
 const FRAMES: u32 = 6;
 /// Virtual machines without a graphics card take their time, but not this much.
@@ -43,7 +160,7 @@ struct Run {
     app: App,
     step: usize,
     frames: u32,
-    done: Arc<AtomicBool>,
+    done: Done,
     /// Folder of the project it opens in the editor.
     project: PathBuf,
     asked: Instant,
@@ -158,7 +275,7 @@ impl eframe::App for Run {
         if !self.enter(ctx) {
             match self.why.take() {
                 Some(why) => eprintln!("self-test: {why}"),
-                None => self.done.store(true, Relaxed),
+                None => self.done.reached(),
             }
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
         }
@@ -171,19 +288,47 @@ impl eframe::App for Run {
     }
 }
 
+/// Whether what was going to be tried came to its end.
+#[derive(Clone, Default)]
+pub struct Done(Arc<AtomicBool>);
+impl Done {
+    pub fn reached(&self) {
+        self.0.store(true, Relaxed);
+    }
+}
+
 /// The exit code of the process.
 pub fn run(options: eframe::NativeOptions) -> i32 {
-    std::thread::spawn(|| {
-        let started = Instant::now();
-        while started.elapsed() < LIMIT {
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        eprintln!("self-test: no answer after {LIMIT:?}");
+    let record = Settings::default().record;
+    open("self-test", options, Harmless::default(), record, |app, done| {
+        Ok(Run {
+            app,
+            step: 0,
+            frames: 0,
+            done,
+            project: PathBuf::new(),
+            asked: Instant::now(),
+            why: None,
+        })
+    })
+}
+
+/// The program, with nothing of what belongs to the person, driven by what `make` returns. The exit code.
+pub fn open<A: eframe::App + 'static>(
+    name: &'static str,
+    options: eframe::NativeOptions,
+    platform: Harmless,
+    record: RecordPrefs,
+    make: impl FnOnce(App, Done) -> anyhow::Result<A> + 'static,
+) -> i32 {
+    std::thread::spawn(move || {
+        std::thread::sleep(LIMIT);
+        eprintln!("{name}: no answer after {LIMIT:?}");
         std::process::exit(3);
     });
-    let done = Arc::new(AtomicBool::new(false));
+    let done = Done::default();
     let end = done.clone();
-    let folder = std::env::temp_dir().join(format!("takeo-self-test-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("takeo-{name}-{}", std::process::id()));
     let made = folder.clone();
     let r = eframe::run_native(
         "Takeo",
@@ -191,34 +336,27 @@ pub fn run(options: eframe::NativeOptions) -> i32 {
         Box::new(move |cc| {
             let settings = Settings {
                 projects: folder,
+                record,
                 ..Default::default()
             };
-            let app = App::new(cc, Arc::new(Harmless), settings)?;
+            let app = App::new(cc, Arc::new(platform), settings)?;
             let info = app.shell.gpu.adapter.get_info();
-            println!("self-test: {} ({:?})", info.name, info.backend);
-            Ok(Box::new(Run {
-                app,
-                step: 0,
-                frames: 0,
-                done: end,
-                project: PathBuf::new(),
-                asked: Instant::now(),
-                why: None,
-            }))
+            println!("{name}: {} ({:?})", info.name, info.backend);
+            Ok(Box::new(make(app, end)?))
         }),
     );
     let _ = std::fs::remove_dir_all(made);
-    match (r, done.load(Relaxed)) {
+    match (r, done.0.load(Relaxed)) {
         (Ok(()), true) => {
-            println!("self-test: ok");
+            println!("{name}: ok");
             0
         }
         (Ok(()), false) => {
-            eprintln!("self-test: did not reach the end");
+            eprintln!("{name}: did not reach the end");
             2
         }
         (Err(e), _) => {
-            eprintln!("self-test: {e}");
+            eprintln!("{name}: {e}");
             1
         }
     }
