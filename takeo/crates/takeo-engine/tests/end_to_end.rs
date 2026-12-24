@@ -620,6 +620,20 @@ fn a_microphone_that_heard_nobody_is_told_and_tracks_after_the_end_do_no_harm() 
         told(&p),
         ["O microfone só captou ruído, nenhuma voz: talvez não fosse o microfone certo."]
     );
+    // Another recording, which the recorder leaves without a name.
+    let second = Take {
+        name: String::new(),
+        mic: Some(MediaRef::new("muted.wav")),
+        ..p.takes[0].clone()
+    };
+    let two = finish_recording(&dir, Some(p.clone()), second, &NewProject::default()).unwrap();
+    assert_eq!(
+        told(&two),
+        [
+            "O microfone só captou ruído em “Gravação 1”, nenhuma voz: talvez não fosse o microfone certo.",
+            "O microfone não captou nenhum som em “Gravação 2”: ele podia estar mudo."
+        ]
+    );
 
     let after = |path: &str| {
         Some(MediaRef {
