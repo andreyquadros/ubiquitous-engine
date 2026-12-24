@@ -1380,6 +1380,7 @@ impl Rng {
             3 => Background::Image {
                 path: self.text(),
                 blur: self.f(),
+                dim: self.f(),
             },
             _ => Background::BlurredScreen {
                 blur: self.f(),

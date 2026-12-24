@@ -57,23 +57,30 @@ fn records_pauses_and_returns_a_take() {
         rec.pause().unwrap();
         let paused = number();
         std::thread::sleep(Duration::from_millis(800));
-        // Longer on a computer that is busy with other things.
+        // A computer that is compiling shows a few in a second.
         let from = Instant::now();
         while number() <= paused + 5 {
             assert!(
-                from.elapsed().as_secs() < 5,
+                from.elapsed() < Duration::from_secs(10),
                 "people see themselves also in a pause"
             );
             std::thread::sleep(Duration::from_millis(20));
         }
         rec.resume().unwrap();
         rec.mark();
+        assert!(rec.status().parts.camera && !rec.status().parts.mic);
+        rec.add(Extra::Mic("voice".into())).unwrap();
+        while !rec.status().parts.mic {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let turned_on = rec.status().elapsed;
         std::thread::sleep(Duration::from_millis(500));
-        rec.stop().unwrap()
+        assert!(rec.status().mic_level > 0.0);
+        (rec.stop().unwrap(), turned_on)
     });
     let _ = x.kill();
     let _ = x.wait();
-    let take = r.unwrap();
+    let (take, turned_on) = r.unwrap();
     assert!(
         (1_300_000..2_100_000).contains(&take.duration),
         "{}",
@@ -84,4 +91,14 @@ fn records_pauses_and_returns_a_take() {
         serde_json::from_slice(&std::fs::read(dir.path().join(take.telemetry.unwrap())).unwrap()).unwrap();
     assert_eq!(tel.marks.len(), 1);
     assert!(!tel.cursor.is_empty());
+    // Forgotten at the start: its file begins when it was turned on.
+    let mic = take.mic.unwrap();
+    assert!(
+        (mic.offset - turned_on).abs() < 250_000,
+        "{} {turned_on}",
+        mic.offset
+    );
+    let sound = std::fs::metadata(dir.path().join(&mic.path)).unwrap().len() as i64 - 44;
+    let ends = mic.offset + sound * 1_000_000 / (48_000 * 4);
+    assert!((ends - take.duration).abs() < 250_000, "{ends} {}", take.duration);
 }

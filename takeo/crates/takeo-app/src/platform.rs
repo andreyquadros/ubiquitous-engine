@@ -13,8 +13,8 @@ use takeo_capture::{
     CameraView, CaptureError, DeviceInfo, DisplayInfo, Level, Permission, PermissionState, RecordConfig,
     Recording, Source, WindowInfo,
 };
-use takeo_core::model::{Project, Take};
-use takeo_engine::{Opened, ProjectDir};
+use takeo_core::model::{Background, Canvas, Project, Take};
+use takeo_engine::{NewProject, Opened, ProjectDir};
 use takeo_speech::{ModelInfo, SpeechError};
 
 /// `(width, height, RGBA)`
@@ -173,6 +173,33 @@ fn key_name(p: Provider) -> &'static str {
     }
 }
 
+/// What the person wants in every new project. The pictures are copied, so that it still has them on another computer.
+fn starting(dir: &ProjectDir, s: &Settings) -> NewProject {
+    let copy = |file: &str| {
+        dir.import(Path::new(file))
+            .inspect_err(|e| tracing::warn!("{file} left out of the new project: {e:#}"))
+            .ok()
+    };
+    let mut brand = s.brand.clone();
+    brand.logo = brand.logo.and_then(|l| copy(&l));
+    let background = match &s.background {
+        Some(b @ Background::Image { path, .. }) if !path.starts_with(takeo_scenery::PREFIX) => {
+            copy(path).map(|path| b.picture(path))
+        }
+        b => b.clone(),
+    };
+    NewProject {
+        brand,
+        camera: s.camera.clone(),
+        export: s.export.clone(),
+        canvas: background.map(|background| Canvas {
+            background,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
 pub struct Native;
 impl Platform for Native {
     fn add_take(
@@ -182,30 +209,54 @@ impl Platform for Native {
         take: Take,
         s: &Settings,
     ) -> anyhow::Result<Project> {
-        let mut brand = s.brand.clone();
-        if project.is_none() {
-            // A copy of the logo, so that the project still has it on another computer.
-            brand.logo = brand.logo.and_then(|l| {
-                dir.import(Path::new(&l))
-                    .inspect_err(|e| tracing::warn!("logo left out: {e:#}"))
-                    .ok()
-            });
-        }
-        takeo_engine::finish_recording(
-            dir,
-            project,
-            take,
-            &takeo_engine::NewProject {
-                brand,
-                camera: s.camera.clone(),
-                export: s.export.clone(),
-                ..Default::default()
-            },
-        )
+        let new = if project.is_none() {
+            starting(dir, s)
+        } else {
+            NewProject::default()
+        };
+        takeo_engine::finish_recording(dir, project, take, &new)
     }
     fn cover(&self, dir: &ProjectDir, p: &Project, max_side: u32) -> anyhow::Result<Picture> {
         // Past the opening card and the first moments, which are often an empty screen.
         let d = takeo_core::timeline::TimelineMap::new(p).duration;
         takeo_engine::thumbnail(dir, p, (d / 4).min(8_000_000), max_side)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_project_starts_with_the_background_and_the_logo_of_the_settings() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = ProjectDir::create(t.path(), "Aula").unwrap();
+        let file = t.path().join("escola.png");
+        image::RgbImage::new(4, 2).save(&file).unwrap();
+        let file = file.to_string_lossy().into_owned();
+        let picture = |path: &str| Background::Image {
+            path: path.into(),
+            blur: 0.02,
+            dim: 0.3,
+        };
+        let start = |s: &Settings| starting(&dir, s).project(&dir);
+
+        let mut s = Settings::default();
+        assert_eq!(start(&s).canvas, Canvas::default());
+        s.background = Some(picture("builtin:scenery/aurora"));
+        assert_eq!(start(&s).canvas.background, picture("builtin:scenery/aurora"));
+        s.background = Some(picture(&file));
+        s.brand.logo = Some(file.clone());
+        let p = start(&s);
+        assert_eq!(
+            p.canvas.background,
+            picture("media/escola.png"),
+            "copied into the project"
+        );
+        assert_eq!(p.brand.logo.as_deref(), Some("media/escola.png"));
+        assert!(dir.missing(&p, true).is_empty());
+        // A file that is gone is no reason to lose a recording.
+        s.background = Some(picture("/x/gone.png"));
+        assert_eq!(start(&s).canvas, Canvas::default());
     }
 }

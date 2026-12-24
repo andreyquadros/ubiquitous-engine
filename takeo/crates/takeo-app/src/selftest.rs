@@ -5,13 +5,14 @@
 use crate::app::{App, Go, Screen};
 use crate::platform::{Native, Picture, Platform};
 use crate::settings::{RecordPrefs, Settings};
+use anyhow::Context;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_capture::{
-    CameraView, CaptureError, DeviceInfo, InkEvent, Permission, PermissionState, RecordConfig, RecordStatus,
-    Recording,
+    CameraView, CaptureError, DeviceInfo, Extra, InkEvent, Permission, PermissionState, RecordConfig,
+    RecordStatus, Recording,
 };
 use takeo_core::model::{Project, Take};
 use takeo_engine::ProjectDir;
@@ -46,7 +47,7 @@ impl Platform for Harmless {
         let camera = cfg.camera.take().and(cfg.view.take());
         Ok(Box::new(Filmed {
             real: Native.start(cfg)?,
-            _film: camera.map(Film::roll),
+            film: camera.map(Film::roll),
         }))
     }
     fn permission(&self, p: Permission) -> PermissionState {
@@ -99,7 +100,7 @@ impl Drop for Film {
 /// The screen is recorded; the camera is only seen.
 struct Filmed {
     real: Box<dyn Recording>,
-    _film: Option<Film>,
+    film: Option<Film>,
 }
 impl Recording for Filmed {
     fn pause(&mut self) -> Result<(), CaptureError> {
@@ -114,8 +115,13 @@ impl Recording for Filmed {
     fn draw(&mut self, e: InkEvent) {
         self.real.draw(e);
     }
+    fn add(&mut self, what: Extra) -> Result<(), CaptureError> {
+        self.real.add(what)
+    }
     fn status(&self) -> RecordStatus {
-        self.real.status()
+        let mut s = self.real.status();
+        s.parts.camera |= self.film.is_some();
+        s
     }
     fn stop(self: Box<Self>) -> Result<Take, CaptureError> {
         self.real.stop()
@@ -251,6 +257,9 @@ impl Run {
                 base: dir.dir.clone(),
             },
         )?;
+        for s in takeo_scenery::ALL {
+            s.full().with_context(|| format!("landscape {}", s.slug))?;
+        }
         for i in 1..5 {
             let frame = scene.frame(scene.duration() * i / 5, 640, 360, true);
             let px = renderer.render_rgba(&frame, &mut Nothing)?;

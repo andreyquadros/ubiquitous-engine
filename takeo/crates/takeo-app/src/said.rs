@@ -239,6 +239,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("de {} horas atrás", "{} hours ago"),
     ("de {} dias atrás", "{} days ago"),
     ("O caminho {} saía da pasta do projeto.", "The path {} led out of the folder of the project."),
+    ("O fundo é uma paisagem de uma versão mais nova do Takeo: atualize o programa para vê-la.", "The background is a landscape from a newer version of Takeo: update the program to see it."),
     ("Arquivo não encontrado: {}", "File not found: {}"),
     ("arquivo não encontrado: {}", "file not found: {}"),
     ("nome de arquivo inválido: {}", "invalid file name: {}"),
@@ -431,7 +432,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("a janela ou o monitor escolhido não existe mais", "the chosen window or display no longer exists"),
     ("dispositivo indisponível: {}", "device unavailable: {}"),
     ("área de gravação vazia", "empty recording area"),
-    ("no Linux só a tela é gravada", "on Linux only the screen is recorded"),
+    ("no Linux a câmera não é gravada", "on Linux the camera is not recorded"),
     ("DISPLAY não definido", "DISPLAY is not set"),
     ("ffmpeg terminou: {}", "ffmpeg ended: {}"),
     ("nenhuma imagem em 10 s", "no picture in 10 s"),
@@ -471,6 +472,9 @@ const ENGLISH: &[(&str, &str)] = &[
     ("a câmera não tem um formato conhecido", "the camera has no known format"),
     ("ReadSample(câmera)", "ReadSample(camera)"),
     ("a câmera parou", "the camera stopped"),
+    ("{} não ligou: {}", "{} did not turn on: {}"),
+    ("a câmera", "the camera"),
+    ("o sistema não deu permissão", "the system did not give permission"),
     ("a câmera não pode ser mostrada", "the camera cannot be shown"),
     ("o som do computador não pode ser ouvido", "the sound of the computer cannot be heard"),
     ("a câmera não envia imagens", "the camera sends no pictures"),
@@ -606,6 +610,17 @@ mod tests {
             en("quadro de 2x3 num vídeo de 640x480"),
             "frame of 2x3 in a video of 640x480"
         );
+        // What was asked for in the middle of a recording.
+        for (pt, name) in [
+            ("a câmera", "the camera"),
+            ("o microfone", "the microphone"),
+            ("o som do sistema", "the system sound"),
+        ] {
+            assert_eq!(
+                en(&format!("{pt} não ligou: não está conectado")),
+                format!("{name} did not turn on: it is not connected")
+            );
+        }
         // The system and the services speak for themselves.
         assert_eq!(
             en("sem conexão: No route to host"),

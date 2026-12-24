@@ -45,6 +45,8 @@ Section
     Abort
   SetOutPath "$INSTDIR\cli"
   File "${BIN}\takeo.exe"
+  SetOutPath "$INSTDIR\scenery"
+  File "${BIN}\scenery\*.webp"
   SetOutPath "$INSTDIR"
   File "..\..\THIRD-PARTY-NOTICES.md"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -73,6 +75,8 @@ Section Uninstall
     MessageBox MB_RETRYCANCEL "Feche o Takeo para continuar." /SD IDCANCEL IDRETRY retry
     Abort
   RMDir "$INSTDIR\cli"
+  Delete "$INSTDIR\scenery\*.webp"
+  RMDir "$INSTDIR\scenery"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.md"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

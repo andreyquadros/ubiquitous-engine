@@ -21,7 +21,7 @@ mod tests;
 mod trial;
 pub mod worker;
 
-pub use bar::{clock, let_others_see};
+pub use bar::clock;
 pub use camera::FaceSize;
 pub use place::Spot;
 
@@ -38,6 +38,7 @@ use place::Floating;
 use serde::{Deserialize, Serialize};
 use setup::Aside;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_capture::{
@@ -208,6 +209,10 @@ pub struct Shared {
     texture: Mutex<Option<(u64, egui::TextureHandle)>>,
     project: Option<ProjectDir>,
     settings: Mutex<Settings>,
+    /// The windows that exist: those of the last pass that declared them.
+    windows: Mutex<Vec<egui::ViewportId>>,
+    /// The controls were asked to be drawn, and were not yet.
+    controls_wait: AtomicBool,
 }
 #[derive(PartialEq)]
 enum Load {
@@ -248,7 +253,20 @@ impl Shared {
     /// Every window, and the root, which decides which windows exist.
     fn wake(&self) {
         self.ctx.request_repaint_of(egui::ViewportId::ROOT);
-        for id in [card_id(), bar_id(), face_id(), overlay_id(), notice_id()] {
+        self.controls_wait.store(true, Relaxed);
+        for id in &*self.windows.lock() {
+            self.ctx.request_repaint_of(*id);
+        }
+    }
+    /// Draws one of the windows again, if it exists. For any other, egui makes one up: it opens empty, with a frame, over
+    /// the lesson.
+    fn repaint(&self, id: egui::ViewportId) {
+        // Held while asking, so that it is not closed in the meantime.
+        let windows = self.windows.lock();
+        if windows.contains(&id) {
+            if id == bar_id() {
+                self.controls_wait.store(true, Relaxed);
+            }
             self.ctx.request_repaint_of(id);
         }
     }
@@ -283,7 +301,7 @@ impl Shared {
         }
         s.status = new;
         drop(s);
-        self.ctx.request_repaint_of(bar_id());
+        self.repaint(bar_id());
     }
     fn notice(&self, tone: Tone, text: String) {
         self.state().notice = Some((tone, text, Instant::now()));
@@ -742,7 +760,7 @@ fn picture(sh: &Shared) -> Duration {
                 None => sh.ctx.load_texture("picture", img, egui::TextureOptions::LINEAR),
             };
             sh.state().picture = Some((source, tex));
-            sh.ctx.request_repaint_of(card_id());
+            sh.repaint(card_id());
         }
         r => tracing::debug!("picture of {source:?}: {:?}", r.err()),
     }
@@ -835,7 +853,7 @@ fn sources(sh: &Arc<Shared>) {
                     .ctx
                     .load_texture(format!("{id:?}"), img, egui::TextureOptions::LINEAR);
                 sh.state().thumbs.insert(id, tex);
-                sh.ctx.request_repaint_of(card_id());
+                sh.repaint(card_id());
             }
             r => tracing::debug!("thumbnail of {id:?}: {:?}", r.err()),
         }
@@ -914,6 +932,8 @@ impl Recorder {
             texture: Mutex::default(),
             project: dir,
             settings: Mutex::new(settings.clone()),
+            windows: Mutex::default(),
+            controls_wait: AtomicBool::default(),
         });
         shared.check_permissions();
         let worker = spawn("takeo-record", {
@@ -946,6 +966,24 @@ impl Recorder {
     /// The system has the window of the card.
     pub fn on_screen(&self, ctx: &egui::Context) -> bool {
         exists(ctx, card_id())
+    }
+    /// How many times each window was drawn. The first ones are the controls.
+    pub fn drawn(&self, ctx: &egui::Context) -> [(&'static str, u64); 5] {
+        let all = [
+            ("controls", bar_id()),
+            ("image", face_id()),
+            ("overlay", overlay_id()),
+            ("notice", notice_id()),
+            ("card", card_id()),
+        ];
+        all.map(|(name, id)| {
+            let times = if exists(ctx, id) {
+                ctx.cumulative_frame_nr_for(id)
+            } else {
+                0
+            };
+            (name, times)
+        })
     }
     pub fn action(&self, a: Action) {
         let sh = &self.shared;
@@ -1035,7 +1073,8 @@ impl Recorder {
         }
         None
     }
-    /// Declares the windows. A window that is not declared in a pass of the main window closes.
+    /// Declares the windows, and keeps which ones they are. A window that is not declared in a pass of the main window
+    /// closes.
     pub fn show(&self, ctx: &egui::Context) {
         let sh = &self.shared;
         let (phase, displays, ready, notice, face) = {
@@ -1048,29 +1087,29 @@ impl Recorder {
             let notice = s.phase == Phase::Recording && s.current_notice().is_some();
             (s.phase, d, s.loaded.is_some(), notice, camera::shown(&s))
         };
+        let mut windows = vec![];
         if matches!(phase, Phase::Setup | Phase::Choosing) {
             // Until the displays are known there is no right place for the card.
             if ready {
                 setup::place_without_displays(ctx, &mut sh.state());
-                setup::show(ctx, sh);
+                windows.push(setup::show(ctx, sh));
                 insist(ctx, card_id());
             }
-            for d in displays {
-                overlay::show_chooser(ctx, sh, d);
-            }
+            windows.extend(displays.into_iter().map(|d| overlay::show_chooser(ctx, sh, d)));
         } else {
             if phase != Phase::Saving {
-                overlay::show(ctx, sh);
+                windows.push(overlay::show(ctx, sh));
             }
             if face {
-                camera::show(ctx, sh);
+                windows.push(camera::show(ctx, sh));
             }
-            bar::show(ctx, sh);
+            windows.push(bar::show(ctx, sh));
             if notice {
-                panel::show_notice(ctx, sh);
+                windows.extend(panel::show_notice(ctx, sh));
             }
             insist(ctx, bar_id());
         }
+        *sh.windows.lock() = windows;
         // From here, because a window that is on another desktop is not drawn.
         crate::spaces::join(t(K::WindowTitle));
     }
@@ -1089,6 +1128,8 @@ fn insist(ctx: &egui::Context, id: egui::ViewportId) {
 }
 impl Drop for Recorder {
     fn drop(&mut self) {
+        // They close now: a thread that is still ending must not call one back.
+        self.shared.windows.lock().clear();
         // The threads hold the shared state, which holds the channels: they have to be told to end.
         self.shared.job(Job::End);
         self.shared.load(Load::End);

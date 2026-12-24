@@ -28,7 +28,7 @@ struct Step {
     then: fn(&Recorder),
 }
 const SOON: Duration = Duration::from_millis(1200);
-const STEPS: [Step; 7] = [
+const STEPS: [Step; 8] = [
     Step {
         name: "1-card",
         ready: |a, ctx| a.recorder.as_ref().is_some_and(|r| r.on_screen(ctx)),
@@ -70,11 +70,20 @@ const STEPS: [Step; 7] = [
         still: SOON,
         then: |r| {
             r.shared.state().asking = None;
+            r.action(Action::Pen);
+        },
+    },
+    Step {
+        name: "6-pen",
+        ready: |a, _| a.recorder.as_ref().is_some_and(|r| r.shared.state().pen.drawing),
+        still: SOON,
+        then: |r| {
+            r.action(Action::Pen);
             r.action(Action::Board);
         },
     },
     Step {
-        name: "6-whiteboard",
+        name: "7-whiteboard",
         ready: |a, _| {
             a.recorder
                 .as_ref()
@@ -87,7 +96,7 @@ const STEPS: [Step; 7] = [
         },
     },
     Step {
-        name: "7-editor",
+        name: "8-editor",
         ready: |a, _| a.recorder.is_none() && a.editor.is_some(),
         still: SOON,
         then: |_| {},
@@ -106,6 +115,8 @@ pub struct Run {
     /// Since when the current step is waited for, and since when it is there.
     asked: Instant,
     there: Option<Instant>,
+    /// How many times each window had been drawn at that moment.
+    drawn: [(&'static str, u64); 5],
     photo: Option<std::thread::JoinHandle<anyhow::Result<Picture>>>,
     /// Where the pictures go.
     folder: Option<PathBuf>,
@@ -123,13 +134,14 @@ impl Run {
         let before = takeo_capture::thumbnail(&Source::Display(main.id), 1024)?;
         if let Some(f) = &folder {
             std::fs::create_dir_all(f)?;
-            crate::recorder::let_others_see();
+            takeo_capture::let_others_see();
         }
         Ok(Self {
             app,
             step: 0,
             asked: Instant::now(),
             there: None,
+            drawn: Default::default(),
             photo: None,
             folder,
             before,
@@ -146,6 +158,12 @@ impl Run {
         let Some(there) = self.there else {
             if (step.ready)(&self.app, ctx) {
                 self.there = Some(Instant::now());
+                self.drawn = self
+                    .app
+                    .recorder
+                    .as_ref()
+                    .map(|r| r.drawn(ctx))
+                    .unwrap_or_default();
             } else if self.asked.elapsed() > PATIENCE {
                 bail!("{} did not come: {:?}", step.name, phase(&self.app));
             }
@@ -166,6 +184,26 @@ impl Run {
             .take()
             .map(|p| p.join().expect("a photograph"))
             .transpose()?;
+        if let ("2-countdown" | "6-pen", Some(p)) = (step.name, &photo) {
+            // On Linux it takes a compositor, which a bare display has not.
+            let (before, now) = (light(&self.before), light(p));
+            println!("rehearsal: {}, light {now:.0} of {before:.0}", step.name);
+            let seen = cfg!(target_os = "linux") || now > before * 0.5;
+            ensure!(seen, "{}: the screen is not seen behind it", step.name);
+        }
+        if let Some(r) = &self.app.recorder {
+            let mut now = r.drawn(ctx);
+            for (n, before) in now.iter_mut().zip(self.drawn) {
+                n.1 -= before.1.min(n.1);
+            }
+            println!(
+                "rehearsal: {}, drawn in {:.1?}: {now:?}",
+                step.name,
+                there.elapsed()
+            );
+            let alive = step.name != "3-recording" || now[0].1 >= 3;
+            ensure!(alive, "the clock stands still");
+        }
         if step.name == "3-recording" {
             self.look(photo.as_ref())?;
         }
@@ -197,19 +235,24 @@ impl Run {
         }
         Ok(())
     }
-    /// Nothing of ours may be in what was recorded.
+    /// Nothing of ours may be in what was recorded: not the controls, nor what covers the screen with the pen.
     fn check(&self, projects: &Path) -> anyhow::Result<()> {
         let all = std::fs::read_dir(projects)?.flatten();
         let mut takes = all.map(|d| d.path().join("take-1-screen.mp4"));
         let take = takes.find(|t| t.exists()).context("no recording")?;
         let mut v = open_video(&take, DecodeOptions { max_size: Some(1024) })?;
-        v.seek(2 * SEC)?;
-        let f = v.next_frame()?.context("no picture")?;
-        let video = (f.width, f.height, nv12_to_rgba(&f)?);
-        for (name, at) in &self.ours {
-            let d = difference(&self.before, &video, *at);
-            println!("rehearsal: {name} in the video, different by {d:.1}");
-            ensure!(d < 6.0, "{name}: in the recording");
+        for t in (1..v.info().duration / SEC).map(|s| s * SEC) {
+            v.seek(t)?;
+            let f = v.next_frame()?.context("no picture")?;
+            let video = (f.width, f.height, nv12_to_rgba(&f)?);
+            for (name, at) in &self.ours {
+                let d = difference(&self.before, &video, *at);
+                println!(
+                    "rehearsal: {name} in the video at {} s, different by {d:.1}",
+                    t / SEC
+                );
+                ensure!(d < 6.0, "{name}: in the recording");
+            }
         }
         Ok(())
     }
@@ -235,12 +278,17 @@ impl eframe::App for Run {
             Ok(last)
         });
         match end {
-            Ok(false) => return,
-            Ok(true) => {}
-            Err(e) => eprintln!("rehearsal: {e:#}"),
+            Ok(false) => {}
+            Ok(true) => {
+                self.over = true;
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+            }
+            // In the middle of a recording the window would not close.
+            Err(e) => {
+                eprintln!("rehearsal: {e:#}");
+                std::process::exit(2);
+            }
         }
-        self.over = true;
-        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
     }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.app.ui(ui, frame);
@@ -284,18 +332,23 @@ fn photograph(to: &Path) -> anyhow::Result<Picture> {
     let all = all.to_rgba8();
     Ok((all.width(), all.height(), all.into_raw()))
 }
+/// How bright a picture is, 0..255 on average.
+fn light(p: &Picture) -> f32 {
+    let black = (p.0, p.1, vec![0; p.2.len()]);
+    difference(p, &black, Rect::UNIT)
+}
 /// How much a part of the display changed from one picture to the other, 0..255 on average.
 fn difference(a: &Picture, b: &Picture, part: Rect) -> f32 {
-    let light = |(w, h, px): &Picture, x: f32, y: f32| {
-        let at = |v: f32, n: u32| ((v * n as f32) as usize).min(n as usize - 1);
-        let i = (at(y, *h) * *w as usize + at(x, *w)) * 4;
+    let at = |(w, h, px): &Picture, x: f32, y: f32| {
+        let nth = |v: f32, n: u32| ((v * n as f32) as usize).min(n as usize - 1);
+        let i = (nth(y, *h) * *w as usize + nth(x, *w)) * 4;
         px[i] as f32 * 0.3 + px[i + 1] as f32 * 0.59 + px[i + 2] as f32 * 0.11
     };
     const N: usize = 48;
     let k = |i: usize| (i as f32 + 0.5) / N as f32;
     let all = (0..N * N).map(|i| {
         let (x, y) = (part.x + part.w * k(i % N), part.y + part.h * k(i / N));
-        (light(a, x, y) - light(b, x, y)).abs()
+        (at(a, x, y) - at(b, x, y)).abs()
     });
     all.sum::<f32>() / (N * N) as f32
 }

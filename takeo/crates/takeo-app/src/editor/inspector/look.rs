@@ -2,14 +2,23 @@
 
 use super::tune;
 use crate::editor::desk::{Ask, Desk};
+use crate::editor::engine::Engine;
 use crate::editor::kit::{self, percent, Slide};
 use crate::editor::text::*;
+use crate::i18n::lang;
 use crate::icons::regular as ic;
+use crate::said::said;
 use crate::theme::Tokens;
-use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Stroke, StrokeKind, Ui};
+use egui::epaint::RectShape;
+use egui::{
+    pos2, vec2, Align2, Color32, ColorImage, FontId, Id, Painter, Pos2, Rect, Stroke, StrokeKind,
+    TextureHandle, TextureOptions, Ui,
+};
+use std::path::Path;
 use takeo_core::geom::Color;
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
+use takeo_scenery::{Category, Scenery};
 
 pub const ASPECTS: [(Aspect, &str); 6] = [
     (Aspect::Wide, "16:9"),
@@ -120,7 +129,83 @@ pub fn sample(p: &egui::Painter, r: Rect, b: &Background) {
     }
 }
 
-pub fn show(ui: &mut Ui, d: &mut Desk) {
+/// The landscapes of one category at a time: the one that the person looks at, or that of the landscape in use when
+/// this changes (another project, an undo, the assistant). Returns the path of the one that was clicked.
+fn landscapes(ui: &mut Ui, now: &str) -> Option<String> {
+    let id = Id::unique("landscapes");
+    let used = takeo_scenery::from_path(now);
+    let slug = used.map_or("", |s| s.slug);
+    let (before, mut shown) = ui.data(|d| d.get_temp(id)).unwrap_or(("", Category::Mountains));
+    if let Some(s) = used.filter(|_| slug != before) {
+        shown = s.category;
+    }
+    let options: Vec<_> = takeo_scenery::categories()
+        .map(|c| (c[0].category, c[0].category.name()[lang() as usize]))
+        .collect();
+    kit::segments(ui, t(K::Landscapes), &mut shown, &options);
+    ui.data_mut(|d| d.insert_temp(id, (slug, shown)));
+    let some = takeo_scenery::categories().find(|c| c[0].category == shown);
+    let mut pick = None;
+    kit::grid(ui, 2, 16.0 / 9.0, some.unwrap_or_default(), |ui, size, s| {
+        let name = s.name[lang() as usize];
+        if kit::thumb(ui, size, slug == s.slug, name, |p, r| thumbnail(p, r, s)).clicked() {
+            pick = Some(s.path());
+        }
+    });
+    pick
+}
+/// Made once, for the size it is seen at.
+fn thumbnail(p: &Painter, r: Rect, s: &Scenery) {
+    let ctx = p.ctx();
+    let [w, h] = [r.width(), r.height()].map(|v| (v * ctx.pixels_per_point()).round() as u32);
+    let id = Id::unique(("landscape", s.slug, w));
+    let known: Option<TextureHandle> = ctx.data(|d| d.get_temp(id));
+    let texture = known.unwrap_or_else(|| {
+        let img = image::load_from_memory(s.thumb).unwrap_or_default();
+        let img = img
+            .resize_exact(w, h, image::imageops::FilterType::Triangle)
+            .into_rgb8();
+        let img = ColorImage::from_rgb([w as usize, h as usize], &img);
+        let texture = ctx.load_texture(s.slug, img, TextureOptions::LINEAR);
+        ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+        texture
+    });
+    let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+    p.add(RectShape::filled(r, 8, Color32::WHITE).with_texture(texture.id(), whole));
+}
+
+/// Offers the background of this video to the next recordings.
+fn always(ui: &mut Ui, d: &mut Desk, engine: &dyn Engine, always: &mut Option<Background>) {
+    let now = d.p().canvas.background.clone();
+    // They already start with this one.
+    if always.is_none() && now == Background::default() {
+        return;
+    }
+    // Each one has its own copy of a picture of the person, with the same name.
+    let named = |b: &Background| match b {
+        Background::Image { path, .. } => {
+            let name = Path::new(path).file_name().unwrap_or_default();
+            b.picture(name.to_string_lossy().into_owned())
+        }
+        _ => b.clone(),
+    };
+    let mut on = always.as_ref().map(named) == Some(named(&now));
+    if !kit::switch_hint(ui, t(K::BgAlways), t(K::BgAlwaysHint), &mut on).changed() {
+        return;
+    }
+    let mut new = on.then_some(now);
+    if let Some(Background::Image { path, .. }) = &mut new {
+        if !path.starts_with(takeo_scenery::PREFIX) {
+            match engine.keep(&d.doc.dir.resolve(path)) {
+                Ok(kept) => *path = kept.to_string_lossy().into_owned(),
+                Err(e) => return d.complain(said(&e)),
+            }
+        }
+    }
+    *always = new;
+}
+
+pub fn show(ui: &mut Ui, d: &mut Desk, engine: &dyn Engine, default: &mut Option<Background>) {
     kit::title(ui, t(K::Format));
     let now = d.p().canvas.clone();
     let mut chosen = None;
@@ -169,9 +254,18 @@ pub fn show(ui: &mut Ui, d: &mut Desk) {
     }
 
     kit::title(ui, t(K::Background));
-    let presets = presets();
     let bg = d.p().canvas.background.clone();
     let mut pick: Option<Background> = None;
+    kit::caption(ui, t(K::Landscapes));
+    let path = match &bg {
+        Background::Image { path, .. } => path,
+        _ => "",
+    };
+    if let Some(path) = landscapes(ui, path) {
+        pick = Some(bg.picture(path));
+    }
+    kit::caption(ui, t(K::Colors));
+    let presets = presets();
     kit::grid(ui, 4, 1.45, &presets, |ui, size, (name, b)| {
         let on = match (b, &bg) {
             (Background::BlurredScreen { .. }, Background::BlurredScreen { .. }) => true,
@@ -183,7 +277,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk) {
         }
     });
     if let Some(background) = pick {
-        tune(d, d.p().canvas.clone(), canvas, |c| c.background = background);
+        tune(d, d.p().canvas.clone(), canvas, |c| c.set_background(background));
         d.doc.seal();
     }
     if kit::wide(ui, &format!("{}  {}", ic::IMAGE, t(K::BgImage))).clicked() {
@@ -192,6 +286,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk) {
     egui::CollapsingHeader::new(t(K::Adjust))
         .id_salt("background")
         .show_unindented(ui, |ui| background(ui, d));
+    always(ui, d, engine, default);
 
     // Smart crop fills the picture: there is no window to frame.
     if d.p().canvas.fit == ScreenFit::Contain {
@@ -274,15 +369,23 @@ fn background(ui: &mut Ui, d: &mut Desk) {
                 }
                 .show(ui, speed);
             }
-            Background::Image { blur, .. } => {
+            Background::Image { blur, dim, .. } => {
                 Slide {
                     label: t(K::Blur),
-                    range: (0.0, 0.1),
+                    range: (0.0, 0.3),
                     default: 0.0,
                     step: 0.0,
-                    fmt: &|v| percent(v * 10.0),
+                    fmt: &|v| percent(v / 0.3),
                 }
                 .show(ui, blur);
+                Slide {
+                    label: t(K::Darken),
+                    range: (0.0, 0.6),
+                    default: 0.0,
+                    step: 0.0,
+                    fmt: &percent,
+                }
+                .show(ui, dim);
             }
             Background::BlurredScreen { blur, dim } => {
                 Slide {

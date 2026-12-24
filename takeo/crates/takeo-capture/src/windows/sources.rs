@@ -389,6 +389,20 @@ fn file_description(path: &str) -> Option<String> {
     }
 }
 
+/// # Safety
+/// `h` is a window of this process.
+unsafe fn exclude(h: HWND) -> windows::core::Result<()> {
+    // Windows 10 refuses ("not enough memory") the windows that let the clicks through, until it is told how opaque
+    // they are.
+    if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 != 0 {
+        SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA)?;
+    }
+    if crate::others_see() {
+        return Ok(());
+    }
+    SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE)
+}
+
 /// Keeps every window of this program out of all captures while it lives; new ones are found by `refresh`.
 #[derive(Default)]
 pub struct Unseen {
@@ -413,7 +427,7 @@ impl Unseen {
                 {
                     continue;
                 }
-                match SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE) {
+                match exclude(h) {
                     Ok(()) => self.hidden.push(h.0 as isize),
                     Err(e) => {
                         if !self.refused.contains(&(h.0 as isize)) {

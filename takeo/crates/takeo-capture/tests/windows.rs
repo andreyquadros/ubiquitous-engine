@@ -2,6 +2,9 @@
 //! skipped, unless `TAKEO_REQUIRE_CAPTURE` is set.
 #![cfg(target_os = "windows")]
 
+mod common;
+
+use common::{assert_recorded, tone, wait, Player};
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -12,9 +15,10 @@ use takeo_core::geom::Rect;
 use takeo_core::model::Take;
 use takeo_core::telemetry::Telemetry;
 use takeo_media::{os, Nv12Frame};
-use windows::core::w;
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Media::Audio::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -57,7 +61,7 @@ fn show_window(colour: u32, title: &str, orders: std::sync::mpsc::Receiver<Strin
         let h = CreateWindowExW(
             WS_EX_TOPMOST,
             w!("TakeoTest"),
-            windows::core::PCWSTR(title.as_ptr()),
+            PCWSTR(title.as_ptr()),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             100,
             100,
@@ -539,4 +543,74 @@ fn window_recording() {
             .any(|c| (c.x - x).abs() < 0.02 && (c.y - y).abs() < 0.03)
     };
     assert!(seen(0.5, 0.5) && seen(0.75, 0.5), "{:?}", tel.cursor);
+}
+
+/// `how` says whether it waits for the end.
+fn play(file: &Path, how: SND_FLAGS) -> bool {
+    let name = os::sys::wide(file);
+    // SAFETY: the name outlives the call, which copies what it needs of it.
+    unsafe { PlaySoundW(PCWSTR(name.as_ptr()), None, SND_FILENAME | SND_NODEFAULT | how) }.as_bool()
+}
+/// Not a test: the other program that plays a sound.
+#[test]
+#[ignore = "started by the other tests"]
+fn helper_sound() {
+    if let Some(file) = std::env::var_os("TAKEO_TEST_SOUND") {
+        assert!(play(Path::new(&file), SND_SYNC));
+    }
+}
+#[test]
+fn what_plays_is_noticed_and_recorded_from_the_moment_it_is_turned_on() {
+    let _one = alone();
+    let dir = tempfile::tempdir().unwrap();
+    let display = displays().unwrap().into_iter().find(|d| d.primary).unwrap();
+    let Some(mut r) = try_start(config(Source::Display(display.id), dir.path(), false)) else {
+        return;
+    };
+    // A camera that is not there changes nothing.
+    match r.add(Extra::Camera("nada".into())) {
+        Ok(()) => drop(wait(&*r, "no camera", |s| {
+            s.warnings.iter().any(|w| w.starts_with("a câmera não ligou"))
+        })),
+        Err(e) => assert!(matches!(e, CaptureError::Permission(Permission::Camera)), "{e}"),
+    }
+    assert_eq!(r.status().parts, Parts::default());
+
+    let file = dir.path().join("tone.wav");
+    std::fs::write(&file, tone(60)).unwrap();
+    if let Err(e) = listen_system() {
+        eprintln!("SKIPPED: this machine plays nothing: {e}");
+        r.add(Extra::System).unwrap();
+        wait(&*r, "no sound", |s| {
+            s.warnings
+                .iter()
+                .any(|w| w.starts_with("o som do sistema não ligou"))
+        });
+        let t = r.stop().unwrap();
+        assert!(t.system.is_none() && !dir.path().join("take-1-system.wav").exists());
+        return;
+    }
+    // What we play ourselves is not news.
+    let (ours, from) = (play(&file, SND_ASYNC), Instant::now());
+    while from.elapsed() < Duration::from_secs(5) {
+        assert_eq!(r.status().missing, []);
+        sleep(50);
+    }
+    // SAFETY: no pointers. It stops what this program plays.
+    let _ = unsafe { PlaySoundW(None, None, SND_FLAGS(0)) };
+    assert!(ours, "this machine has a sound card that does not play");
+    let other = Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "helper_sound"])
+        .env("TAKEO_TEST_SOUND", &file)
+        .stdout(Stdio::null())
+        .spawn();
+    let _playing = Player(other.unwrap());
+    wait(&*r, "it plays", |s| s.missing == [Missing::Playing]);
+    r.add(Extra::System).unwrap();
+    let on = wait(&*r, "it is recorded", |s| s.parts.system);
+    sleep(2000);
+    let s = r.status();
+    assert!(s.missing.is_empty() && s.failure.is_none(), "{s:?}");
+    let t = r.stop().unwrap();
+    assert_recorded(dir.path(), &t, on);
 }

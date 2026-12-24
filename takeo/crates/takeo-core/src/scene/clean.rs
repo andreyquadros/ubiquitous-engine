@@ -87,7 +87,10 @@ fn background(b: &mut Background) {
             colors.iter_mut().for_each(color);
             num(speed, 0.0, 10.0, 1.0);
         }
-        Background::Image { blur, .. } => num(blur, 0.0, 1.0, 0.0),
+        Background::Image { blur, dim, .. } => {
+            num(blur, 0.0, 1.0, 0.0);
+            num(dim, 0.0, 1.0, 0.0);
+        }
         Background::BlurredScreen { blur, dim } => {
             num(blur, 0.0, 1.0, 0.5);
             num(dim, 0.0, 1.0, 0.3);

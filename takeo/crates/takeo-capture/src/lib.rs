@@ -6,6 +6,7 @@
 
 use parking_lot::Mutex;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::ink::{BoardStyle, InkTool};
@@ -92,7 +93,7 @@ pub struct RecordConfig {
     /// Prefix of the files (`take-1`).
     pub prefix: String,
     /// Receives the camera's pictures while it records, so that the person sees themselves: many cameras cannot be
-    /// opened a second time just for that.
+    /// opened a second time just for that. Also of a camera that is turned on later.
     pub view: Option<CameraView>,
 }
 
@@ -149,6 +150,21 @@ pub trait Level: Send {
     fn level(&self) -> f32;
 }
 
+/// What there is besides the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Parts {
+    pub camera: bool,
+    pub mic: bool,
+    pub system: bool,
+}
+/// Something that was left out, to be recorded from now on. Devices by their id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Extra {
+    Camera(String),
+    Mic(String),
+    System,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RecordStatus {
     /// Take time: pauses do not count.
@@ -164,6 +180,11 @@ pub struct RecordStatus {
     pub failure: Option<String>,
     /// Things that went missing without stopping the recording (camera unplugged...).
     pub warnings: Vec<String>,
+    /// What is being recorded now. A device that was unplugged is still there: it is waited for.
+    pub parts: Parts,
+    /// What the video is losing now, and the person probably does not know. Nothing during a pause. It is found out by
+    /// looking: read the status some times a second.
+    pub missing: Vec<Missing>,
 }
 
 /// Positions are in global desktop coordinates, like `DisplayInfo::bounds`.
@@ -194,11 +215,22 @@ pub trait Recording: Send {
     fn mark(&mut self);
     /// Drawing over the screen. The window that shows it must be excluded from the capture.
     fn draw(&mut self, e: InkEvent);
+    /// Records this too, from now on. Does not wait for the device: `RecordStatus` says when it is there (`parts`), or
+    /// why it is not (`warnings` gets one more, also when the same thing fails again). Without the permission it is
+    /// `Err(Permission)` at once, for the interface to ask for it.
+    ///
+    /// Nothing happens when there is already one of the kind, or one on its way. Another microphone is the exception: it
+    /// takes the place of the one that is on, in the same track, because the usual reason for `Missing::Muted` and
+    /// `Missing::NoVoice` is that the wrong one was chosen. The one before goes on until the new one works, and stays if
+    /// it does not.
+    fn add(&mut self, what: Extra) -> Result<()>;
     fn status(&self) -> RecordStatus;
     fn stop(self: Box<Self>) -> Result<Take>;
 }
 
 mod common;
+pub mod watch;
+pub use watch::Missing;
 #[cfg(target_os = "macos")]
 #[path = "macos/mod.rs"]
 mod os;
@@ -244,16 +276,34 @@ pub fn listen_system() -> Result<Box<dyn Level>> {
     os::listen_system()
 }
 /// Blocks until the first frame arrives or fails (up to a few seconds): call it from a worker thread.
-pub fn start(cfg: RecordConfig) -> Result<Box<dyn Recording>> {
+pub fn start(mut cfg: RecordConfig) -> Result<Box<dyn Recording>> {
     if cfg.prefix.is_empty() || cfg.prefix.contains(['/', '\\']) {
         return Err(CaptureError::Backend("nome de arquivo inválido".into()));
     }
     std::fs::create_dir_all(&cfg.dir)?;
+    // Also when nobody looks at it: that is how a covered camera is noticed.
+    cfg.view.get_or_insert_default();
     Ok(Box::new(os::start(cfg)?))
 }
-/// Take time of the first picture of the camera, for a recording in `dir` that was interrupted.
-pub fn camera_offset(dir: &std::path::Path, prefix: &str) -> Option<Us> {
-    common::camera_offset(dir, prefix)
+/// Take time where each file begins, when it is not the beginning of the take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Starts {
+    pub camera: Option<Us>,
+    pub mic: Option<Us>,
+    pub system: Option<Us>,
+}
+/// Of a recording in `dir` that was interrupted, and has no `Take` to say it.
+pub fn starts(dir: &std::path::Path, prefix: &str) -> Starts {
+    common::starts(dir, prefix)
+}
+/// The windows of this program stay out of every capture while it records. Not in a rehearsal that takes pictures of the
+/// display to see whether they are there.
+static SEEN: AtomicBool = AtomicBool::new(false);
+pub fn let_others_see() {
+    SEEN.store(true, Relaxed);
+}
+pub fn others_see() -> bool {
+    SEEN.load(Relaxed)
 }
 /// Small RGBA picture of a source, for the picker: `(width, height, pixels)`.
 pub fn thumbnail(source: &Source, max_side: u32) -> Result<(u32, u32, Vec<u8>)> {

@@ -46,6 +46,8 @@ pub trait Engine: Send + Sync + 'static {
     fn waveform(&self, dir: &ProjectDir, path: &str, per_second: u32) -> Result<Vec<f32>>;
     fn save(&self, dir: &ProjectDir, p: &Project) -> Result<()>;
     fn import(&self, dir: &ProjectDir, file: &Path) -> Result<String>;
+    /// A copy of a picture that stays when its project is deleted.
+    fn keep(&self, file: &Path) -> Result<PathBuf>;
     fn import_video(&self, dir: &ProjectDir, file: &Path) -> Result<Take>;
     /// What was recorded next to the picture: pointer, clicks, keys.
     fn telemetry(&self, dir: &ProjectDir, path: &str) -> Result<Telemetry>;
@@ -130,7 +132,7 @@ impl Playback for NativePlayback {
         self.player.set_preview_size(w, h)
     }
     fn needs_repaint(&self) -> bool {
-        self.player.needs_repaint()
+        self.player.needs_repaint() || self.renderer.needs_repaint()
     }
     fn warnings(&self) -> Vec<String> {
         self.player.warnings()
@@ -166,6 +168,9 @@ impl Engine for Native {
     }
     fn import(&self, dir: &ProjectDir, file: &Path) -> Result<String> {
         dir.import(file)
+    }
+    fn keep(&self, file: &Path) -> Result<PathBuf> {
+        crate::settings::Settings::keep_picture(file)
     }
     fn import_video(&self, dir: &ProjectDir, file: &Path) -> Result<Take> {
         dir.import_video(file)

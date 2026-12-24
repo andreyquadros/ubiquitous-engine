@@ -1,14 +1,14 @@
 //! Microphone and system sound through WASAPI.
 
 use super::rules::Drift;
-use crate::common::{AudioTrack, Health, Peak, RATE};
+use crate::common::{Feed, Health, Peak, RATE};
 use crate::*;
 use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use takeo_media::os::sys::{self, err, qpc_hns, Ctx, ThreadCtx, HNS};
-use windows::core::{w, HSTRING};
+use windows::core::{w, Interface, HSTRING};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::E_ACCESSDENIED;
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
@@ -174,13 +174,13 @@ pub struct Capture {
 }
 impl Capture {
     /// Fails when the device cannot be opened now. If it goes away later it is a warning, and it is opened again.
-    pub fn start(input: Input, track: Arc<AudioTrack>, health: Arc<Health>) -> Result<Self> {
+    pub fn start(input: Input, feed: Feed, health: Arc<Health>) -> Result<Self> {
         let mic = input != Input::System;
         let first = input.clone();
         Self::spawn(
             if mic { "takeo-mic" } else { "takeo-system" },
             move || Client::open(&first),
-            move |c, stop| run(input, c, &track, &health, stop),
+            move |c, stop| run(input, c, &feed, &health, stop),
         )
         .map_err(|e| match e.hr {
             E_ACCESSDENIED if mic => CaptureError::Permission(Permission::Microphone),
@@ -229,31 +229,70 @@ impl Drop for Capture {
     }
 }
 
-/// How loud the computer is, from the meter of its output: nothing is captured.
-pub fn listen() -> Result<(Peak, Capture)> {
-    let open = || -> sys::Result<IAudioMeterInformation> {
-        // SAFETY: getters that return owned objects.
+/// The meter of an output, or the one of each program that plays there, which does not know its volume.
+struct Meters(Vec<(IAudioMeterInformation, Option<ISimpleAudioVolume>)>);
+impl Meters {
+    fn open(ourselves: bool) -> sys::Result<Self> {
+        // SAFETY: getters that return owned objects or plain values.
         unsafe {
-            enumerator()?
+            let output = enumerator()?
                 .GetDefaultAudioEndpoint(eRender, eConsole)
-                .ctx("nenhuma saída de som")?
-                .Activate(CLSCTX_ALL, None)
-                .ctx("IMMDevice::Activate")
+                .ctx("nenhuma saída de som")?;
+            if ourselves {
+                let all = output.Activate(CLSCTX_ALL, None).ctx("IMMDevice::Activate")?;
+                return Ok(Self(vec![(all, None)]));
+            }
+            let programs: IAudioSessionManager2 =
+                output.Activate(CLSCTX_ALL, None).ctx("IMMDevice::Activate")?;
+            let list = programs.GetSessionEnumerator()?;
+            let mut meters = vec![];
+            for i in 0..list.GetCount()? {
+                let Ok(program) = list.GetSession(i) else { continue };
+                let who = program
+                    .cast::<IAudioSessionControl2>()
+                    .and_then(|p| p.GetProcessId());
+                if who.is_ok_and(|id| id == std::process::id()) {
+                    continue;
+                }
+                if let (Ok(meter), Ok(volume)) = (program.cast(), program.cast()) {
+                    meters.push((meter, Some(volume)));
+                }
+            }
+            Ok(Self(meters))
         }
-    };
+    }
+    /// An output that is gone is silent.
+    fn peak(&self) -> f32 {
+        // SAFETY: getters.
+        let volume = |v: &ISimpleAudioVolume| unsafe {
+            match v.GetMute() {
+                Ok(mute) if mute.as_bool() => 0.0,
+                _ => v.GetMasterVolume().unwrap_or(1.0),
+            }
+        };
+        let one = |(meter, program): &(IAudioMeterInformation, Option<ISimpleAudioVolume>)| {
+            // SAFETY: a getter.
+            let loud = unsafe { meter.GetPeakValue() }.unwrap_or(0.0);
+            loud * program.as_ref().map_or(1.0, volume)
+        };
+        self.0.iter().map(one).fold(0.0, f32::max)
+    }
+}
+
+/// How loud the computer is, from its meters: nothing is captured. What we play ourselves is not always of interest.
+pub fn listen(ourselves: bool) -> Result<(Peak, Capture)> {
+    let open = move || Meters::open(ourselves);
     let peak = Peak::default();
     let shown = peak.clone();
-    let meter = Capture::spawn("takeo-level", open, move |mut meter, stop| {
+    let meter = Capture::spawn("takeo-level", open, move |mut meters, stop| {
         let mut checked = Instant::now();
         while !stop.load(Acquire) {
-            // An output that is gone is silent.
-            // SAFETY: a getter.
-            shown.push(unsafe { meter.GetPeakValue() }.unwrap_or(0.0));
-            // Headphones plugged in: the sound is there from now on.
+            shown.push(meters.peak());
+            // Headphones plugged in, or a program that opens now: the sound is there from now on.
             if checked.elapsed() > Duration::from_secs(1) {
                 checked = Instant::now();
                 if let Ok(m) = open() {
-                    meter = m;
+                    meters = m;
                 }
             }
             std::thread::sleep(Duration::from_millis(15));
@@ -263,7 +302,7 @@ pub fn listen() -> Result<(Peak, Capture)> {
     Ok((peak, meter))
 }
 
-fn run(input: Input, first: Client, track: &AudioTrack, health: &Health, stop: &AtomicBool) {
+fn run(input: Input, first: Client, feed: &Feed, health: &Health, stop: &AtomicBool) {
     let zeros = vec![0f32; RATE as usize / 100 * CHANNELS];
     let (what, flow) = match input {
         Input::System => ("o som do sistema", eRender),
@@ -290,7 +329,7 @@ fn run(input: Input, first: Client, track: &AudioTrack, health: &Health, stop: &
                 } else if nudge > 0 {
                     buf.extend_from_within((frames - 1) * CHANNELS..);
                 }
-                track.push(at, &buf);
+                feed.push(at, &buf);
             });
             if let Err(e) = r {
                 // Unplugged, disabled, or its format was changed in the control panel.
@@ -307,6 +346,7 @@ fn run(input: Input, first: Client, track: &AudioTrack, health: &Health, stop: &
                     Input::Microphone(Some(_)) => Client::open(&Input::Microphone(None)),
                     _ => Err(e),
                 })
+                .inspect(|c| drop(feed.works(&c.id)))
                 .ok();
         }
         if stopping {
@@ -323,6 +363,7 @@ fn run(input: Input, first: Client, track: &AudioTrack, health: &Health, stop: &
             if let (Some(c), Some(now)) = (&client, now) {
                 if now != c.id {
                     if let Ok(c) = Client::open(&input) {
+                        let _ = feed.works(&c.id);
                         client = Some(c);
                     }
                 }
@@ -335,7 +376,7 @@ fn run(input: Input, first: Client, track: &AudioTrack, health: &Health, stop: &
             for _ in 0..(missing as usize * CHANNELS / zeros.len()).min(1000) {
                 if let Some(at) = drift.next() {
                     drift.fill(zeros.len() / CHANNELS);
-                    track.push(at, &zeros);
+                    feed.push(at, &zeros);
                 }
             }
         }
@@ -346,7 +387,7 @@ fn run(input: Input, first: Client, track: &AudioTrack, health: &Health, stop: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::SessionClock;
+    use crate::common::{AudioTrack, SessionClock};
 
     /// With whatever devices the machine has; without any it says so.
     #[test]
@@ -356,14 +397,16 @@ mod tests {
         for (input, name) in [(Input::Microphone(None), "mic"), (Input::System, "system")] {
             let clock = Arc::new(SessionClock::default());
             let path = dir.path().join(format!("{name}.wav"));
-            let track = Arc::new(AudioTrack::create(&path, clock.clone()).unwrap());
-            let capture = match Capture::start(input, track.clone(), Arc::default()) {
+            let track = Arc::new(AudioTrack::new(path.clone(), clock.clone()));
+            let feed = track.feed();
+            let capture = match Capture::start(input, feed.clone(), Arc::default()) {
                 Ok(c) => c,
                 Err(e) => {
                     eprintln!("SKIPPED {name}: {e}");
                     continue;
                 }
             };
+            feed.works(name).unwrap();
             std::thread::sleep(Duration::from_millis(300));
             let from = qpc_hns() * 100;
             clock.anchor(from);
@@ -372,9 +415,6 @@ mod tests {
             let end = qpc_hns() * 100;
             clock.pause(end);
             drop(capture);
-            let track = Arc::try_unwrap(track)
-                .ok()
-                .expect("the thread still holds the track");
             if track.finish().unwrap().is_none() {
                 println!("{name}: nothing was heard, and no file was left");
                 assert!(!path.exists());

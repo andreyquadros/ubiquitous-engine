@@ -4,7 +4,7 @@
 //! automatic edit or the director again must not take it away.
 
 use crate::client::{Ask, Client, Effort, Stop, Tool, ToolResult, Turn};
-use crate::director::{card_time, reading_time, top_text, Apply};
+use crate::director::{card_time, landscapes, reading_time, top_text, Apply};
 use crate::json::{self, clean, clean_lines, r1, text, token, tokens};
 use crate::snapshot::{replace_words, words_of, Snapshot};
 use crate::{AiError, AssistantReply, ChatMessage, Result};
@@ -264,7 +264,11 @@ fn tools() -> Vec<Tool> {
                     ),
                     (
                         "background",
-                        string("`mesh`, `blurred_screen`, or one or two colours: `#112233` or `#112233,#445566`."),
+                        string(&format!(
+                            "`mesh`, `blurred_screen`, one or two colours (`#112233` or `#112233,#445566`), or a \
+                             landscape: {}.",
+                            landscapes().join(", ")
+                        )),
                     ),
                     ("padding", number("Space around the recording, 0 to 0.4; 0.07 is usual.")),
                     (
@@ -528,7 +532,8 @@ impl<'a> Desk<'a> {
             "elements": self.elements(),
             "style": {
                 "captions": p.captions.enabled, "caption_style": p.captions.template, "caption_position": p.captions.position,
-                "aspect": p.canvas.aspect, "padding": r2(p.canvas.padding), "has_camera": p.takes.iter().any(|t| t.camera.is_some()),
+                "aspect": p.canvas.aspect, "background": background(&p.canvas.background),
+                "padding": r2(p.canvas.padding), "has_camera": p.takes.iter().any(|t| t.camera.is_some()),
                 "camera_visible": p.camera.enabled, "cursor_size": r2(p.cursor.size), "shortcuts": p.keys.enabled,
                 "brand_color": p.brand.primary,
                 "camera_shape": shape_name(p.camera.shape), "camera_corners": r2(p.camera.roundness()),
@@ -1329,11 +1334,11 @@ impl<'a> Desk<'a> {
         }
         match text(v, "background").trim() {
             "" => {}
-            "mesh" => canvas.background = Background::default(),
-            "blurred_screen" => canvas.background = Background::BlurredScreen { blur: 0.6, dim: 0.3 },
+            "mesh" => canvas.set_background(Background::default()),
+            "blurred_screen" => canvas.set_background(Background::BlurredScreen { blur: 0.6, dim: 0.3 }),
             s => {
                 let colors: Option<Vec<Color>> = s.split(',').map(Color::parse).collect();
-                canvas.background = match colors.as_deref() {
+                canvas.set_background(match colors.as_deref() {
                     Some([color]) => Background::Solid { color: *color },
                     Some([from, to]) => Background::Gradient {
                         from: *from,
@@ -1341,11 +1346,13 @@ impl<'a> Desk<'a> {
                         angle: 135.0,
                     },
                     _ => {
-                        return Err(
-                            "background must be mesh, blurred_screen, or one or two #RRGGBB colours".into(),
-                        )
+                        let s = takeo_scenery::find(s).ok_or(
+                            "background must be mesh, blurred_screen, one or two #RRGGBB colours, or the name of a \
+                             landscape",
+                        )?;
+                        canvas.background.picture(s.path())
                     }
-                };
+                });
             }
         }
         if canvas != p.canvas {
@@ -1408,6 +1415,18 @@ impl<'a> Desk<'a> {
     }
 }
 
+/// In the words of `set_style`.
+fn background(b: &Background) -> String {
+    match b {
+        Background::Mesh { .. } => "mesh".into(),
+        Background::BlurredScreen { .. } => "blurred_screen".into(),
+        Background::Solid { color } => color.to_hex(),
+        Background::Gradient { from, to, .. } => format!("{},{}", from.to_hex(), to.to_hex()),
+        Background::Image { path, .. } => takeo_scenery::from_path(path)
+            .map_or("a file of the author", |s| s.slug)
+            .into(),
+    }
+}
 fn r2(v: f32) -> f64 {
     (v as f64 * 100.0).round() / 100.0
 }

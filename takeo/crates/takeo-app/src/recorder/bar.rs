@@ -10,7 +10,7 @@ use egui::{
     pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role, Sense,
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, WidgetInfo, WindowLevel,
 };
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_capture::RecordStatus;
@@ -36,6 +36,7 @@ crate::messages! {
     Loses: "O que foi gravado até agora será apagado.", "What was recorded so far will be deleted.";
     StartOver: "Recomeçar", "Start over";
     Keep: "Continuar gravando", "Keep recording";
+    Back: "Voltar", "Back";
     Starting: "Preparando a gravação", "Getting ready";
     StartsIn: "Começa em {n}", "Starts in {n}";
     Cancel: "Cancelar", "Cancel";
@@ -49,6 +50,10 @@ crate::messages! {
 pub const SIZE: Vec2 = vec2(526.0, 118.0);
 /// Under what is born at the bottom of a display: the dock and the taskbar stay in front of our windows.
 pub const BELOW: f32 = if cfg!(target_os = "macos") { 88.0 } else { 64.0 };
+
+/// What moves a window, or is drawn upon. Without the focus that `click_and_drag` adds: Tab would stop where there is
+/// nothing to see, nor to do.
+pub const SURFACE: Sense = Sense::CLICK.union(Sense::DRAG);
 
 /// The left corner at the bottom: in sight, and out of the middle, where the lesson is. The other corner is for the
 /// camera.
@@ -71,11 +76,6 @@ pub fn window(id: &str, size: Vec2) -> ViewportBuilder {
         .with_taskbar(false)
         .with_window_level(WindowLevel::AlwaysOnTop)
 }
-/// For the rehearsal, which has the system take pictures of the display.
-static SEEN: AtomicBool = AtomicBool::new(false);
-pub fn let_others_see() {
-    SEEN.store(true, Relaxed);
-}
 /// Once per window: it must not be in the recording. (The capture also leaves our program out, because newer
 /// versions of macOS do not obey this alone.) The same viewport is another window each time it is declared again.
 /// False in its first pass, where nothing may be drawn: the order only arrives after it is painted.
@@ -83,14 +83,14 @@ pub fn let_others_see() {
 pub fn protect(ctx: &egui::Context) -> bool {
     let first = ctx.cumulative_frame_nr() == 0;
     if first {
-        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(!SEEN.load(Relaxed)));
+        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(!takeo_capture::others_see()));
         crate::spaces::join(super::t(super::K::WindowTitle));
         ctx.request_repaint();
     }
     !first
 }
 
-pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
+pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
     let (builder, hidden) = {
         let s = sh.state();
         // While drawing, the overlay owns every click over its display: the controls are drawn there instead.
@@ -105,6 +105,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
     let sh = sh.clone();
     ctx.show_viewport_deferred(bar_id(), builder, move |ui, class| {
         let ctx = ui.ctx().clone();
+        sh.controls_wait.store(false, Relaxed);
         if !protect(&ctx) {
             return;
         }
@@ -128,6 +129,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
     });
+    bar_id()
 }
 /// The time where the system shows the names of the windows. It changes once a second.
 fn title(ctx: &egui::Context, s: &State) {
@@ -157,7 +159,7 @@ impl State {
 pub fn contents(ui: &mut Ui, sh: &Shared) -> Response {
     let full = ui.max_rect();
     // Registered first, so that everything else is on top of it.
-    let bg = ui.interact(full, ui.unique_id().with("move"), Sense::click_and_drag());
+    let bg = ui.interact(full, ui.unique_id().with("move"), SURFACE);
     if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(full) {
         sh.job(super::Job::Press);
     }
@@ -475,7 +477,13 @@ fn question(ui: &mut Ui, sh: &Shared, r: Rect, ask: Ask) {
                 Ask::Restart => sh.restart(),
             }
         }
-        let keep = sized_button(ui, Kind::Secondary, "", t(K::Keep), vec2(0.0, 40.0));
+        // In a pause it goes on paused.
+        let no = if sh.state().status.paused {
+            K::Back
+        } else {
+            K::Keep
+        };
+        let keep = sized_button(ui, Kind::Secondary, "", t(no), vec2(0.0, 40.0));
         if keep.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             sh.state().asking = None;
         }

@@ -5,7 +5,7 @@ use super::*;
 use crate::fake::{device, display, look, speak, until, Fake, Said};
 use crate::i18n::Lang;
 use egui::{vec2, Key, Modifiers, Pos2, Role, Vec2};
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::{By, NodeT, Queryable};
 use egui_kittest::Harness;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
@@ -135,6 +135,24 @@ fn whole(h: &Harness<Desk>, name: &str, hidden: &[egui::Rect]) {
             assert!(seen, "{name}: {:?} {:?} is at {r:?}", n.label(), n.value());
         }
     }
+}
+/// Where Tab stops, by what is read aloud there, until it comes round.
+fn stops(h: &mut Harness<Desk>) -> Vec<String> {
+    let (mut ids, mut names) = (vec![], vec![]);
+    for _ in 0..60 {
+        h.key_press(Key::Tab);
+        h.run_steps(2);
+        let Some(id) = h.ctx.memory(|m| m.focused()) else {
+            continue;
+        };
+        if ids.contains(&id) {
+            break;
+        }
+        ids.push(id);
+        let here = h.query(By::new().predicate(|n| n.is_focused()));
+        names.push(here.and_then(|n| n.accesskit_node().label()).unwrap_or_default());
+    }
+    names
 }
 /// What is in the folder of the projects.
 fn projects(h: &Harness<Desk>) -> Vec<PathBuf> {
@@ -434,6 +452,70 @@ fn choosing_an_area() {
     }
 }
 
+/// The parts that move a window, or that are drawn upon, are for the pointer.
+#[test]
+fn the_keyboard_goes_from_control_to_control() {
+    let _turn = speak(Lang::PtBr);
+    let named = |h: &mut Harness<Desk>, what: &str| {
+        let all = stops(h);
+        assert!(
+            !all.is_empty() && all.iter().all(|n| !n.is_empty()),
+            "{what}: {all:?}"
+        );
+        all
+    };
+    {
+        let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+        let sh = shared(&h);
+        until(&mut h, "alive", |_| sh.state().look == Look::Live);
+        // As it is read, and the button that begins at the end.
+        assert_eq!(
+            named(&mut h, "card"),
+            [
+                "Fechar o gravador",
+                "Tela",
+                "Janela",
+                "Área",
+                "Trocar de tela",
+                "Gravar com a câmera",
+                "Câmera: Câmera FaceTime HD",
+                "Gravar o microfone",
+                "Microfone: Yeti Stereo Microphone",
+                "Testar",
+                "Gravar o som do computador",
+                "Tocar um som",
+                "Contagem: Sem",
+                "Contagem: 3 s",
+                "Contagem: 5 s",
+                "Opções e atalhos",
+                "Gravar",
+            ]
+        );
+        for page in [Page::Displays, Page::Windows, Page::Options] {
+            sh.open(Some(page));
+            h.run_steps(3);
+            named(&mut h, &format!("{page:?}"));
+        }
+        sh.open(None);
+        start(&mut h);
+        named(&mut h, "controls and image");
+        sh.ask(Ask::Restart);
+        named(&mut h, "question");
+    }
+    {
+        let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, |ui, sh| {
+            overlay::contents(ui, sh)
+        });
+        start(&mut h).toggle_pen();
+        named(&mut h, "pen");
+    }
+    let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, |ui, sh| {
+        overlay::chooser(ui, sh, &display(1, "", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0))
+    });
+    shared(&h).state().prefs.region = Some((1, Rect::new(0.2, 0.2, 0.4, 0.4)));
+    assert_eq!(named(&mut h, "area"), ["Usar esta área", "Cancelar"]);
+}
+
 #[test]
 fn an_area_too_small_is_not_an_area() {
     let _turn = speak(Lang::PtBr);
@@ -524,16 +606,11 @@ fn from_the_first_click_to_the_project() {
 #[test]
 fn what_the_hand_draws_reaches_the_recording_in_global_units() {
     let _turn = speak(Lang::PtBr);
-    let mut h = desk(Fake::default(), Lang::PtBr, SCREEN, 1.0, |ui, sh| {
-        overlay::contents(ui, sh)
-    });
-    // The second display, larger than this window: one point here is 1.5 units there.
+    // Beside another display, and larger than this window: one point here is 1.5 units there.
+    let fake = Fake::default();
+    fake.displays.lock()[0].bounds = Rect::new(1440.0, 0.0, 2160.0, 1350.0);
+    let mut h = desk(fake, Lang::PtBr, SCREEN, 1.0, |ui, sh| overlay::contents(ui, sh));
     let sh = start(&mut h);
-    {
-        let mut s = sh.state();
-        s.on_display = Rect::new(1440.0, 0.0, 2160.0, 1350.0);
-        s.area = s.on_display;
-    }
     sh.toggle_pen();
     h.run_steps(2);
     h.key_press(Key::Num5);
@@ -937,7 +1014,8 @@ fn starting_over_asks_and_then_records_the_same_from_zero() {
         click(&mut h, "Reiniciar");
         assert!(sees(&h, "Recomeçar do zero?"));
         assert!(sees(&h, "O que foi gravado até agora será apagado."));
-        click(&mut h, "Continuar gravando");
+        // It is paused, and stays so.
+        click(&mut h, "Voltar");
         assert_eq!(sh.state().phase, Phase::Recording);
         assert_eq!(sh.state().asking, None);
         click(&mut h, "Reiniciar");
@@ -1491,7 +1569,7 @@ impl Desktop {
         let out = Default::default();
         Self { ctx, out }
     }
-    fn declare(&mut self, show: impl FnOnce(&egui::Context)) -> Vec<&'static str> {
+    fn declare<T>(&mut self, show: impl FnOnce(&egui::Context) -> T) -> Vec<&'static str> {
         let show = std::cell::Cell::new(Some(show));
         self.out = self.ctx.run_ui(Default::default(), |ui| {
             if let Some(f) = show.take() {
@@ -1524,6 +1602,10 @@ impl Desktop {
         input.viewports.insert(id, Default::default());
         let mut out = self.ctx.run_ui(input, |ui| draw(ui));
         out.textures_delta.clear();
+        for (other, w) in &out.viewport_output {
+            let known = [id, egui::ViewportId::ROOT].contains(other);
+            assert!(known || w.viewport_ui_cb.is_some(), "nobody declared it");
+        }
         let drawn = out.shapes.iter().any(|s| s.shape != egui::Shape::Noop);
         (drawn, out.viewport_output[&id].commands.clone())
     }
@@ -1572,6 +1654,51 @@ fn each_moment_has_its_windows_and_none_is_recorded() {
     assert_eq!(now(&h), all);
     sh.set_phase(Phase::Saving);
     assert_eq!(now(&h), ["bar"]);
+}
+
+/// For a window that it does not know, egui makes one up as soon as somebody asks to draw it again. It would open empty,
+/// with a frame, over the lesson.
+#[test]
+fn no_window_opens_that_nobody_declared() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut settings = Settings {
+        projects: folder.path().into(),
+        ..Default::default()
+    };
+    settings.record.countdown = 0;
+    settings.record.camera_on = true;
+    let fake = Arc::new(Fake::default());
+    let mut screen = Desktop::new();
+    let mut rec = Recorder::open(&screen.ctx, fake.clone(), &settings, None);
+    let sh = rec.shared.clone();
+    // As in the program: each window has passes of its own, and only those of the main one declare them.
+    let mut until = |phase: Phase, windows: &[&str]| {
+        for _ in 0..600 {
+            for (id, w) in screen.out.viewport_output.clone() {
+                if let Some(draw) = &w.viewport_ui_cb {
+                    screen.pass(id, draw);
+                }
+            }
+            let now = screen.declare(|ctx| {
+                rec.logic(ctx, &mut settings);
+                rec.show(ctx);
+            });
+            if rec.phase() == phase && now == windows {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("never {phase:?} with {windows:?}");
+    };
+    until(Phase::Setup, &["card"]);
+    sh.record();
+    until(Phase::Recording, &["bar", "face", "overlay"]);
+    sh.notice(Tone::Info, "Um aviso".into());
+    until(Phase::Recording, &["bar", "face", "notice", "overlay"]);
+    sh.show_face(false);
+    until(Phase::Recording, &["bar", "notice", "overlay"]);
+    sh.discard();
+    until(Phase::Setup, &["card"]);
 }
 
 #[test]

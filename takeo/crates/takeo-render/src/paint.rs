@@ -897,7 +897,8 @@ impl Painter<'_> {
         if !finite(&arr(rect)) || rect.w <= 0.0 || rect.h <= 0.0 {
             return;
         }
-        let Some(p) = self.images.get(self.gpu, self.pipes, &i.path) else {
+        // Without `xf`: a movement does not ask for a bigger picture halfway.
+        let Some(p) = self.images.get(self.gpu, self.pipes, &i.path, i.rect) else {
             return;
         };
         let id = p.id;

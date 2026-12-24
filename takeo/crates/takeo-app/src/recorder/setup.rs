@@ -1,7 +1,7 @@
 //! The card before recording: what will be recorded, who will be seen and what will be heard, all of it alive, so that
 //! nobody finds out at the end of a lesson that it was the wrong microphone.
 
-use super::bar::{grip, protect, window};
+use super::bar::{grip, protect, window, SURFACE};
 use super::camera::{portrait, Look};
 use super::trial::{Chime, Trial};
 use super::{card_id, chosen, panel, place, shown_display, source, Mode, Page, Phase, Shared, State};
@@ -147,7 +147,7 @@ fn returned(ctx: &egui::Context, sh: &Shared) {
     };
 }
 
-pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
+pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
     let builder = {
         let s = sh.state();
         window("card", s.card.born.size())
@@ -181,13 +181,14 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
     });
+    card_id()
 }
 
 /// Returns the empty parts, which move the card.
 pub fn contents(ui: &mut Ui, sh: &Arc<Shared>) -> Response {
     let full = ui.max_rect();
     // Registered first, so that everything else is on top of it.
-    let bg = ui.interact(full, ui.unique_id().with("move"), Sense::click_and_drag());
+    let bg = ui.interact(full, ui.unique_id().with("move"), SURFACE);
     let page = sh.state().page;
     // A list that is open takes this Escape for itself.
     if !egui::Popup::is_any_open(ui.ctx()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -212,22 +213,23 @@ pub fn contents(ui: &mut Ui, sh: &Arc<Shared>) -> Response {
         foot.top(),
         Stroke::new(1.0, Tokens::LINE),
     );
-    footer(&mut piece(ui, foot, "foot"), sh);
     body.max.y -= banner(ui, sh, body);
-    let mut ui = piece(ui, body, "body");
+    let mut inside = piece(ui, body, "body");
     if let Some(p) = page {
-        panel::contents(&mut ui, sh, p);
+        panel::contents(&mut inside, sh, p);
     } else {
         let left = body.with_max_x(body.right() - RIGHT - PAD);
-        scene(&mut piece(&mut ui, left, "scene"), sh);
+        scene(&mut piece(&mut inside, left, "scene"), sh);
         let right = body.with_min_x(body.right() - RIGHT);
-        devices(&mut piece(&mut ui, right, "devices"), sh);
+        devices(&mut piece(&mut inside, right, "devices"), sh);
         let s = sh.state();
         if s.prefs.mic_on || s.prefs.system_audio {
             // The levels.
             ui.ctx().request_repaint_after(Duration::from_millis(50));
         }
     }
+    // Last: Tab goes through the card in the order in which it is drawn.
+    footer(&mut piece(ui, foot, "foot"), sh);
     bg
 }
 
@@ -916,7 +918,7 @@ mod tests {
     #[test]
     fn the_card_is_centred_and_whole_on_every_display() {
         // In points: two laptops of Apple, a large display, and 1920 x 1080 and 1366 x 768 enlarged by Windows.
-        for (w, h, scale) in [
+        let all = [
             (1470.0, 956.0, 2.0),
             (1280.0, 800.0, 2.0),
             (2560.0, 1440.0, 1.0),
@@ -924,7 +926,10 @@ mod tests {
             (1280.0, 720.0, 1.5),
             (960.0, 540.0, 2.0),
             (911.0, 512.0, 1.5),
-        ] {
+        ];
+        // A Mac has none of the last two, and leaves less room at the top and at the bottom.
+        let some = if cfg!(target_os = "macos") { 5 } else { 7 };
+        for (w, h, scale) in all.into_iter().take(some) {
             let k = place::units_of(scale);
             let b = geom::Rect::new(-w * k, 100.0, w * k, h * k);
             let r = home(b, k);

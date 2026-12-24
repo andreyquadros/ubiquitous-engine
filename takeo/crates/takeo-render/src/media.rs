@@ -2,13 +2,18 @@
 
 use crate::pipes::{mip_count, texture, view, write, Pipes, Pool, Surface, TARGET};
 use crate::{FrameSource, Gpu};
+use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageReader};
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use takeo_core::geom::Rect;
 use takeo_core::scene::VideoRef;
 use takeo_media::{ColorSpace, Matrix, Nv12Frame};
+use takeo_scenery::Scenery;
 use wgpu::util::DeviceExt;
 use wgpu::{BindGroup, BufferUsages, Texture, TextureFormat, TextureUsages};
 
@@ -29,10 +34,17 @@ enum Entry {
 }
 const RETRY: Duration = Duration::from_secs(2);
 const BUDGET: u64 = 512 << 20;
+/// Landscapes kept open, 44 MB each in full: a card may have its own, and the person tries one after the other.
+const SCENERY: usize = 3;
 
 pub struct Images {
     base: PathBuf,
     map: HashMap<String, Entry>,
+    /// The last one drawn comes first.
+    scenery: Vec<(&'static str, Picture)>,
+    opening: Option<(&'static Scenery, JoinHandle<image::RgbaImage>)>,
+    /// A landscape takes a moment to open. The export waits for it; the preview shows it small meanwhile.
+    pub wait: bool,
     next: u64,
     clock: u64,
 }
@@ -41,6 +53,9 @@ impl Images {
         Self {
             base,
             map: HashMap::new(),
+            scenery: vec![],
+            opening: None,
+            wait: true,
             next: 0,
             clock: 0,
         }
@@ -48,7 +63,7 @@ impl Images {
     pub fn forget(&mut self) {
         self.map.clear();
     }
-    pub fn begin_frame(&mut self) {
+    pub fn begin_frame(&mut self, gpu: &Gpu, pipes: &Pipes) {
         self.clock += 1;
         let size = |e: &Entry| if let Entry::Ready(p) = e { p.bytes } else { 0 };
         if self.map.values().map(size).sum::<u64>() > BUDGET {
@@ -56,10 +71,20 @@ impl Images {
             self.map
                 .retain(|_, e| !matches!(e, Entry::Ready(p) if p.used < last));
         }
+        // Even when nothing shows it any more: while it waits here, `sharper` asks for another drawing.
+        if let Some((of, work)) = self.opening.take_if(|(_, work)| work.is_finished()) {
+            if let Ok(img) = work.join() {
+                self.keep(gpu, pipes, of, &img);
+            }
+        }
     }
-    pub fn get(&mut self, gpu: &Gpu, pipes: &Pipes, path: &str) -> Option<&mut Picture> {
+    /// `rect` is where it goes, which tells how big a landscape has to be.
+    pub fn get(&mut self, gpu: &Gpu, pipes: &Pipes, path: &str, rect: Rect) -> Option<&mut Picture> {
         if path.is_empty() {
             return None;
+        }
+        if path.starts_with(takeo_scenery::PREFIX) {
+            return self.landscape(gpu, pipes, takeo_scenery::from_path(path)?, rect);
         }
         let first = match self.map.get(path) {
             Some(Entry::Ready(_)) => None,
@@ -70,22 +95,7 @@ impl Images {
         if let Some(first) = first {
             let limit = gpu.device.limits().max_texture_dimension_2d.min(8192);
             let entry = match load(&self.base.join(path), limit) {
-                Ok(img) => {
-                    self.next += 1;
-                    let size = (img.width(), img.height());
-                    let mips = mip_count(size.0, size.1);
-                    let usage = TARGET | TextureUsages::COPY_DST;
-                    let surface = Surface::new(&gpu.device, pipes, "image", size, mips, usage);
-                    write(&gpu.queue, &surface.texture, (0, 0), &img, size.0 * 4, size);
-                    let bytes = u64::from(size.0) * u64::from(size.1) * 16 / 3;
-                    Entry::Ready(Picture {
-                        id: self.next,
-                        surface,
-                        mips_ready: false,
-                        used: 0,
-                        bytes,
-                    })
-                }
+                Ok(img) => Entry::Ready(self.upload(gpu, pipes, &img)),
                 Err(e) => {
                     if first {
                         tracing::warn!(path, "imagem não desenhada: {e}");
@@ -103,6 +113,78 @@ impl Images {
             _ => None,
         }
     }
+
+    fn landscape(
+        &mut self,
+        gpu: &Gpu,
+        pipes: &Pipes,
+        s: &'static Scenery,
+        rect: Rect,
+    ) -> Option<&mut Picture> {
+        let width = rect.w.max(rect.h * 16.0 / 9.0);
+        let need = [640, 1920]
+            .into_iter()
+            .find(|w| width <= *w as f32)
+            .unwrap_or(3840);
+        let known = self.scenery.iter().position(|(slug, _)| *slug == s.slug);
+        let have = known.map_or(0, |i| self.scenery[i].1.surface.size.0);
+        if have < need {
+            if self.wait {
+                self.keep(gpu, pipes, s, &open(s, need));
+            } else {
+                if have == 0 {
+                    self.keep(gpu, pipes, s, &open(s, 640));
+                }
+                if need > 640 && self.opening.is_none() {
+                    let work = std::thread::Builder::new().name("takeo-scenery".into());
+                    self.opening = work.spawn(move || open(s, need)).ok().map(|work| (s, work));
+                }
+            }
+        }
+        let at = self.scenery.iter().position(|(slug, _)| *slug == s.slug)?;
+        self.scenery[..=at].rotate_right(1);
+        self.scenery.first_mut().map(|(_, p)| p)
+    }
+    /// In the place of a smaller one of the same landscape, or of the one that was drawn longest ago.
+    fn keep(&mut self, gpu: &Gpu, pipes: &Pipes, s: &Scenery, img: &image::RgbaImage) {
+        let p = self.upload(gpu, pipes, img);
+        self.scenery.retain(|(slug, _)| *slug != s.slug);
+        self.scenery.truncate(SCENERY - 1);
+        self.scenery.insert(0, (s.slug, p));
+    }
+    /// The landscape that was drawn small can be drawn sharp now.
+    pub fn sharper(&self) -> bool {
+        self.opening.as_ref().is_some_and(|(_, work)| work.is_finished())
+    }
+
+    fn upload(&mut self, gpu: &Gpu, pipes: &Pipes, img: &image::RgbaImage) -> Picture {
+        self.next += 1;
+        let size = img.dimensions();
+        let mips = mip_count(size.0, size.1);
+        let usage = TARGET | TextureUsages::COPY_DST;
+        let surface = Surface::new(&gpu.device, pipes, "image", size, mips, usage);
+        write(&gpu.queue, &surface.texture, (0, 0), img, size.0 * 4, size);
+        Picture {
+            id: self.next,
+            surface,
+            mips_ready: false,
+            used: 0,
+            bytes: u64::from(size.0) * u64::from(size.1) * 16 / 3,
+        }
+    }
+}
+
+fn open(s: &Scenery, width: u32) -> image::RgbaImage {
+    let lost = |e: &std::io::Error| tracing::warn!("landscape {}: {e}", s.slug);
+    let full = (width > 640).then(|| s.full().inspect_err(lost).ok()).flatten();
+    // A landscape without detail is better than none, when the installation lost its file.
+    let img = image::load_from_memory(full.as_deref().unwrap_or(s.thumb)).unwrap_or_default();
+    let img = match img.width().cmp(&width) {
+        Ordering::Equal => img,
+        Ordering::Greater => img.thumbnail_exact(width, width * 9 / 16),
+        Ordering::Less => img.resize_exact(width, width * 9 / 16, FilterType::CatmullRom),
+    };
+    img.into_rgba8()
 }
 
 /// Decodes to premultiplied RGBA, upright, no side above `limit`.
@@ -112,7 +194,7 @@ fn load(path: &Path, limit: u32) -> image::ImageResult<image::RgbaImage> {
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
     if img.width().max(img.height()) > limit {
-        img = img.resize(limit, limit, image::imageops::FilterType::Triangle);
+        img = img.resize(limit, limit, FilterType::Triangle);
     }
     let mut img = img.into_rgba8();
     for px in img.pixels_mut() {
@@ -304,6 +386,41 @@ mod tests {
         ] {
             assert!((got * 224.0 / 255.0 - want).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn a_landscape_is_as_big_as_it_is_drawn_and_the_preview_does_not_wait_for_it() {
+        let gpu = Gpu::headless().expect("no adapter: install mesa-vulkan-drivers");
+        let pipes = Pipes::new(&gpu.device);
+        let mut all = Images::new(PathBuf::new());
+        let width = |all: &mut Images, slug: &str, w: f32, h: f32| {
+            let path = format!("{}{slug}", takeo_scenery::PREFIX);
+            all.begin_frame(&gpu, &pipes);
+            let p = all.get(&gpu, &pipes, &path, Rect::new(0.0, 0.0, w, h))?;
+            Some(p.surface.size.0)
+        };
+        assert_eq!(width(&mut all, "moon", 640.0, 360.0), None);
+        assert_eq!(width(&mut all, "dunes", 640.0, 360.0), Some(640));
+        assert_eq!(width(&mut all, "dunes", 1920.0, 1080.0), Some(1920));
+        // An upright video shows a slice of it, as tall as the picture.
+        assert_eq!(width(&mut all, "dunes", 1080.0, 1920.0), Some(3840));
+        assert_eq!(width(&mut all, "dunes", 640.0, 360.0), Some(3840), "it was open");
+
+        all.wait = false;
+        assert_eq!(width(&mut all, "fjord", 1920.0, 1080.0), Some(640));
+        let start = Instant::now();
+        while !all.sharper() {
+            assert!(start.elapsed() < Duration::from_secs(60), "never opened");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(width(&mut all, "fjord", 1920.0, 1080.0), Some(1920));
+        assert!(!all.sharper(), "nothing else to open");
+
+        for slug in ["lagoon", "aurora", "silk-coral"] {
+            width(&mut all, slug, 64.0, 36.0);
+        }
+        assert_eq!(all.scenery.len(), SCENERY);
+        assert_eq!(all.scenery[0].0, "silk-coral");
     }
 
     #[test]

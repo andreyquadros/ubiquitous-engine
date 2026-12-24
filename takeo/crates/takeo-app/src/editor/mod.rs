@@ -354,7 +354,7 @@ impl Editor {
             .exact_size(inspector::WIDTH)
             .frame(Frame::new().fill(Tokens::BG1))
             .show(ui, |ui| {
-                inspector::show(ui, &mut self.desk, ai.is_some(), settings)
+                inspector::show(ui, &mut self.desk, ai.is_some(), &*self.engine, settings)
             });
         if self.side_free {
             let roomy = size.x >= 1240.0;

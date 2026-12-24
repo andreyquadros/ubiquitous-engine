@@ -154,6 +154,7 @@ crate::messages! {
     FitFollow: "Seguir o cursor", "Follow the pointer";
     FitFollowHint: "A gravação preenche o vídeo e a imagem acompanha o que você faz.", "The recording fills the video and the picture follows what you do.";
     Background: "Fundo", "Background";
+    Landscapes: "Paisagens", "Landscapes";
     BgTakeo: "Takeo", "Takeo";
     BgAurora: "Aurora", "Aurora";
     BgDusk: "Entardecer", "Dusk";
@@ -167,6 +168,8 @@ crate::messages! {
     BgInk: "Tinta", "Ink";
     BgBlur: "A própria tela, desfocada", "The screen itself, blurred";
     BgImage: "Usar uma imagem", "Use an image";
+    BgAlways: "Usar sempre este fundo", "Always use this background";
+    BgAlwaysHint: "Nas próximas gravações também.", "In the next recordings too.";
     Adjust: "Ajustar o fundo", "Adjust the background";
     Color: "Cor", "Color";
     ColorFrom: "Primeira cor", "First color";

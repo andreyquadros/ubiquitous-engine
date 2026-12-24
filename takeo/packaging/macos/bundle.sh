@@ -16,13 +16,14 @@ TAKEO_VERSION="$VERSION" cargo build --release --locked -p takeo-app -p takeo-cl
 OUT="${CARGO_TARGET_DIR:-target}/release"
 rm -rf dist && mkdir -p dist
 APP="dist/Takeo.app"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/scenery"
 sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
 cp "$OUT/takeo-app" "$APP/Contents/MacOS/Takeo"
 # The command-line tool cannot sit next to the app: file names are case-insensitive on macOS.
 mkdir -p "$APP/Contents/Helpers"
 cp "$OUT/takeo" "$APP/Contents/Helpers/takeo"
 cp packaging/macos/Takeo.icns "$APP/Contents/Resources/"
+cp assets/scenery/*.webp "$APP/Contents/Resources/scenery/"
 cp THIRD-PARTY-NOTICES.md "$APP/Contents/Resources/"
 
 SIGN=(codesign --force --options runtime --entitlements packaging/macos/entitlements.plist --sign "$IDENTITY")

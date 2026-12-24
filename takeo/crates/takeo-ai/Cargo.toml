@@ -9,6 +9,7 @@ authors.workspace = true
 
 [dependencies]
 takeo-core.workspace = true
+takeo-scenery.workspace = true
 serde.workspace = true
 # Models write a JSON object in the order of its schema: the operation's name has to come first.
 serde_json = { workspace = true, features = ["preserve_order"] }
