@@ -83,6 +83,26 @@ jobs:
       - name: Tests (native codecs, no ffmpeg on the machine)
         if: ${{ !cancelled() }}
         run: cargo test --workspace --locked --no-fail-fast
+      - name: This machine's own screen, recorded, edited and exported
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
+        run: |
+          cargo test --locked -p takeo-capture --test macos -- --ignored --nocapture
+          cargo test --locked -p takeo-cli --test real_screen -- --ignored --nocapture
+      - name: The same pictures in the log
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/seen" || exit 0
+          for f in *; do echo "::group::seen $f"; base64 < "$f" | tr -d '\r\n' | fold -w 4000; echo; echo "::endgroup::"; done
+      # So that somebody without such a computer can look at it.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Seen-on-${{ runner.os }}
+          path: ${{ runner.temp }}/seen
+          if-no-files-found: warn
       # With the model the app downloads, from the address the app uses.
       - uses: actions/cache@v4
         with:
@@ -129,6 +149,25 @@ jobs:
         timeout-minutes: 30
         if: ${{ !cancelled() }}
         run: cargo test --workspace --locked --no-fail-fast
+      - name: This machine's own screen, recorded, edited and exported
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
+        run: |
+          cargo test --locked -p takeo-cli --test real_screen -- --ignored --nocapture
+      - name: The same pictures in the log
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/seen" || exit 0
+          for f in *; do echo "::group::seen $f"; base64 < "$f" | tr -d '\r\n' | fold -w 4000; echo; echo "::endgroup::"; done
+      # So that somebody without such a computer can look at it.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Seen-on-${{ runner.os }}
+          path: ${{ runner.temp }}/seen
+          if-no-files-found: warn
       # With the model the app downloads, from the address the app uses.
       - uses: actions/cache@v4
         with:
