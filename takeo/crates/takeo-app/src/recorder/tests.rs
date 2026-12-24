@@ -244,6 +244,36 @@ fn the_card_in_every_state() {
     }
 }
 
+/// Its sign is amber, and the words must not say the contrary.
+#[test]
+fn what_is_broken_is_not_said_to_go_into_the_video() {
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        let fake = Fake {
+            camera_fails: true.into(),
+            ..Default::default()
+        };
+        let mut h = desk(fake, lang, setup::SIZE, 1.0, FRONT);
+        let sh = shared(&h);
+        until(&mut h, "refused", |_| sh.state().look == Look::Failed);
+        h.run_steps(2);
+        let [camera, both] = match lang {
+            Lang::PtBr => [
+                "Vai para o vídeo: microfone, som do computador. Com problema: câmera.",
+                "Vai para o vídeo: microfone. Com problema: câmera, som do computador.",
+            ],
+            Lang::En => [
+                "Goes into the video: microphone, computer sound. Problem with: camera.",
+                "Goes into the video: microphone. Problem with: camera, computer sound.",
+            ],
+        };
+        assert!(sees(&h, camera));
+        sh.state().deaf = true;
+        h.run_steps(2);
+        assert!(sees(&h, both));
+    }
+}
+
 #[test]
 fn the_controls_in_every_state() {
     for (l, lang) in LANGS {
