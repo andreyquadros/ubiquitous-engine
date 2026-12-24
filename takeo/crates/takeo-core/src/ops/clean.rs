@@ -27,6 +27,7 @@ pub const MAX_KEYS: usize = 256;
 pub const MAX_WORDS: usize = 200_000;
 pub const MAX_CUES: usize = 50_000;
 pub const MAX_TRANSLATIONS: usize = 50;
+pub const MAX_FACES: usize = 50_000;
 pub const MIN_CARD: Us = 200 * MS;
 pub const MAX_CARD: Us = 300 * SEC;
 /// Highest linear gain (+12 dB).
@@ -724,7 +725,29 @@ impl Cleaner {
         self.num32(&mut c.margin, 0.0, 0.5, 0.035, "margem da câmera")?;
         self.unit(&mut c.shadow, 0.5, "sombra da câmera")?;
         self.num32(&mut c.border, 0.0, 0.1, 0.0, "borda da câmera")?;
+        if let Some(k) = &mut c.corners {
+            self.unit(k, 0.4, "cantos da câmera")?;
+        }
+        self.num32(&mut c.zoom, 1.0, 4.0, 1.0, "aproximação da câmera")?;
+        self.color(&mut c.shadow_color)?;
+        self.color_opt(&mut c.border_color_to)?;
         self.color(&mut c.border_color)
+    }
+    /// The faces found in a camera's picture. They come from a computation, so what is wrong just goes.
+    pub fn faces(&mut self, v: &mut Vec<FaceAt>) {
+        let n = v.len();
+        v.retain(|f| {
+            let r = f.at;
+            let numbers = [r.x, r.y, r.w, r.h]
+                .iter()
+                .all(|n| n.is_finite() && (-0.5..=1.5).contains(n));
+            numbers && r.w > 0.0 && r.h > 0.0 && (-MAX_TIME..=MAX_TIME).contains(&f.t)
+        });
+        v.sort_by_key(|f| f.t);
+        v.truncate(MAX_FACES);
+        if v.len() != n {
+            self.note("rosto na câmera");
+        }
     }
     pub fn cursor(&mut self, c: &mut CursorStyle) -> R {
         self.num32(&mut c.size, 0.2, 8.0, 1.6, "tamanho do cursor")?;

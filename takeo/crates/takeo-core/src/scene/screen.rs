@@ -1,5 +1,6 @@
 //! The recording on its page: background, window, hidden areas, pointer, clicks and the camera.
 
+use super::camera;
 use super::draw::*;
 use super::ease;
 use super::overlays::{screen_boards, screen_overlays, Place};
@@ -25,12 +26,7 @@ fn screen_ref(take: &Take, src: Us) -> VideoRef {
 }
 /// `aspect` cropped to fill `rect`, in 0..1 of the source.
 fn cover(aspect: f32, rect: Rect) -> Rect {
-    let r = rect.w / rect.h.max(1e-3) / aspect.max(1e-3);
-    Rect::UNIT.sub(Rect::from_center(
-        Vec2::new(0.5, 0.5),
-        r.min(1.0),
-        (1.0 / r).min(1.0),
-    ))
+    camera::framing(aspect, rect.w / rect.h.max(1e-3), None, 1.0)
 }
 
 /// Everything a take shows at `t`, in segment `i`.
@@ -65,29 +61,16 @@ pub fn take_layers(
         out.append(&mut front);
     }
     if let (Some(c), Some(media)) = (cam, &take.camera) {
-        let style = &ctx.project.camera;
-        let short = c.rect.w.min(c.rect.h);
-        out.push(Draw::Video(Video {
-            uv: cover(take.camera_aspect(), c.rect),
-            radius: c.round * short,
-            mirror: style.mirror,
-            shadow: (style.shadow * c.bubble > 0.0).then(|| Shadow {
-                offset: Vec2::new(0.0, short * 0.05),
-                blur: short * 0.08,
-                spread: 0.0,
-                color: Color::BLACK.alpha(0.6 * style.shadow * c.bubble),
-            }),
-            stroke: (style.border > 0.0 && c.round > 0.0)
-                .then_some((style.border * cv.s, style.border_color)),
-            opacity: c.opacity,
-            ..Video::new(
-                VideoRef {
-                    path: media.path.clone(),
-                    t: file_time(src, media.offset),
-                },
-                c.rect,
-            )
-        }));
+        camera::draw(
+            &ctx.project.camera,
+            take,
+            media,
+            ctx.faces_of(i),
+            src,
+            &c,
+            cv,
+            &mut out,
+        );
     }
     out
 }

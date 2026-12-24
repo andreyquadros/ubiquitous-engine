@@ -291,6 +291,7 @@ impl Engine for Fake {
                 retakes_cut: 1,
                 sped_up: 3,
                 zooms: 9,
+                camera: 0,
                 warnings: vec![],
             },
             summary: "Dei um título a cada parte e destaquei o botão de exportar.".into(),

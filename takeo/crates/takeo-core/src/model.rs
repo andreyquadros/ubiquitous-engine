@@ -174,6 +174,10 @@ pub struct Take {
     pub translations: Vec<Translation>,
     /// Part of the recording that is shown, 0..1.
     pub crop: Rect,
+    /// Where the person's face is in the camera's picture, in order: only the moments at which it changed place.
+    /// Empty when it was looked for and nobody was there, `None` when nobody looked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub faces: Option<Vec<FaceAt>>,
 }
 impl Default for Take {
     fn default() -> Self {
@@ -194,8 +198,17 @@ impl Default for Take {
             transcript: None,
             translations: vec![],
             crop: Rect::UNIT,
+            faces: None,
         }
     }
+}
+/// A face in the camera's picture, from the eyebrows to the chin.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FaceAt {
+    /// Take time.
+    pub t: Us,
+    /// 0..1 of the picture as recorded, not mirrored.
+    pub at: Rect,
 }
 impl Take {
     /// Width over height of the camera's picture.
@@ -660,6 +673,16 @@ pub struct CameraStyle {
     pub shadow: f32,
     pub border: f32,
     pub border_color: Color,
+    /// With a second colour the outline goes from one to the other.
+    pub border_color_to: Option<Color>,
+    /// A dark one is a shadow, a light one a glow.
+    pub shadow_color: Color,
+    /// 0 = straight corners, 1 = as round as they get. `None`: as the shape asks. A circle has none.
+    pub corners: Option<f32>,
+    /// Keeps the face in the middle, when it is known where it is.
+    pub center_face: bool,
+    /// How close: 1 = as much of the camera's picture as fits.
+    pub zoom: f32,
     /// Shrinks while the screen is zoomed, to stay out of the way.
     pub shrink_on_zoom: bool,
 }
@@ -677,6 +700,11 @@ impl Default for CameraStyle {
             shadow: 0.5,
             border: 0.0,
             border_color: Color::WHITE,
+            border_color_to: None,
+            shadow_color: Color::BLACK,
+            corners: None,
+            center_face: true,
+            zoom: 1.0,
             shrink_on_zoom: true,
         }
     }

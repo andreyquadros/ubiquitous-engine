@@ -278,6 +278,10 @@ fn project(p: &mut Project) {
             c.h = y1 - c.y;
         }
         t.crop = if c.w < 0.01 || c.h < 0.01 { Rect::UNIT } else { c };
+        for f in t.faces.iter_mut().flatten() {
+            time(&mut f.t);
+            rect(&mut f.at, Rect::new(0.4, 0.3, 0.2, 0.3));
+        }
         for w in t.transcript.iter_mut().flat_map(|t| &mut t.words) {
             time(&mut w.start);
             time(&mut w.end);
@@ -314,6 +318,12 @@ fn project(p: &mut Project) {
     num(&mut c.shadow, 0.0, 1.0, 0.5);
     num(&mut c.border, 0.0, 0.1, 0.0);
     color(&mut c.border_color);
+    color_opt(&mut c.border_color_to);
+    color(&mut c.shadow_color);
+    if let Some(k) = &mut c.corners {
+        num(k, 0.0, 1.0, 0.4);
+    }
+    num(&mut c.zoom, 1.0, 4.0, 1.0);
     for s in &mut p.camera_spans {
         span(&mut s.span);
         layout(&mut s.layout);

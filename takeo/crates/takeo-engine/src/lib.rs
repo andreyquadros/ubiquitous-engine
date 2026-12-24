@@ -1,6 +1,7 @@
 //! Puts the pieces together, without an interface: project folders, the preview player, the export and the
 //! one-click "record, and the video comes out finished" pipeline. The app and the CLI are thin layers over it.
 
+mod camera;
 mod decode;
 mod demo;
 mod export;
@@ -11,6 +12,7 @@ mod sound;
 mod still;
 mod waveform;
 
+pub use camera::{camera_moments, find_faces, CameraMoments};
 pub use demo::demo_project;
 pub use export::{bitrate, video_codec, ExportJob, ExportProgress};
 pub use pipeline::{auto_edit, AutoOutcome, AutoRequest, Stage, Transcriber};

@@ -42,6 +42,10 @@ pub struct AutoEditOptions {
     pub opening_card: bool,
     pub closing_card: bool,
     pub camera_layouts: bool,
+    /// The camera takes the whole picture while the person only talks: nothing is done on the screen for at least
+    /// `talk_after`. Part of `camera_layouts`.
+    pub talk_full: bool,
+    pub talk_after: Us,
     /// The recording takes the whole canvas while a slide show or a player covered the display.
     pub full_screen: bool,
     pub music: bool,
@@ -61,6 +65,8 @@ impl Default for AutoEditOptions {
             opening_card: true,
             closing_card: false,
             camera_layouts: true,
+            talk_full: true,
+            talk_after: 8 * SEC,
             full_screen: true,
             music: false,
         }
@@ -87,6 +93,9 @@ pub struct TakeAnalysis {
     pub levels: Option<LevelTrack>,
     /// Level of what the computer was playing (`Take::system`), `offset` not applied either.
     pub system: Option<LevelTrack>,
+    /// When the picture of the screen changed with nobody touching anything (a video, an animation, a program at
+    /// work): there is something to see. In take time, in order.
+    pub moving: Vec<TimeRange>,
 }
 
 /// What was done, to show to the person ("3 min 12 s removidos").
@@ -101,6 +110,9 @@ pub struct AutoEditReport {
     pub retakes_cut: usize,
     pub sped_up: usize,
     pub zooms: usize,
+    /// Moments at which the camera takes the whole picture.
+    #[serde(default)]
+    pub camera: usize,
     /// What was deliberately left undone and why, ready to show.
     #[serde(default)]
     pub warnings: Vec<String>,

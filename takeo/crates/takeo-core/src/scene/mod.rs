@@ -8,11 +8,13 @@
 //! the same group, so no movement can separate them), elements stuck to the recording, pointer, camera; then,
 //! over the whole video, the elements of the canvas, the key badges and the captions.
 
+mod camera;
 mod captions;
 mod cards;
 mod clean;
 mod draw;
 mod ease;
+mod face;
 mod graphics;
 mod ink;
 mod keys;
@@ -38,6 +40,7 @@ use crate::motion::progress;
 use crate::telemetry::Telemetry;
 use crate::time::{merge_ranges, to_secs, TimeRange, Us, MS};
 use crate::timeline::TimelineMap;
+use face::FacePath;
 use pointer::Pointer;
 use stage::{Look, Schedule, Stage, Subject};
 use std::collections::HashMap;
@@ -81,6 +84,7 @@ struct ClipScene {
     zoom: ZoomPath,
     /// Centre of the smart crop, 0..1 of the part of the recording that is shown.
     pan: Option<Follow>,
+    faces: Option<FacePath>,
 }
 enum ClipKind {
     /// Index in `Project::takes`.
@@ -276,6 +280,7 @@ impl SceneContext {
                 subject,
                 zoom: ZoomPath::default(),
                 pan: None,
+                faces: None,
             });
         }
         let mut zooms: Vec<(TimeRange, usize)> = vec![];
@@ -286,6 +291,7 @@ impl SceneContext {
         let cv = Canvas::new(w, h);
         for c in &mut clips {
             let ClipKind::Take(take) = c.kind else { continue };
+            c.faces = FacePath::new(&p.takes[take]);
             let crop = p.takes[take].crop;
             let shown = |q: Vec2| {
                 Vec2::new(
@@ -392,6 +398,10 @@ impl SceneContext {
             &clip.zoom.at(t),
             p.camera.shrink_on_zoom,
         ))
+    }
+    /// The face in the camera's picture of the clip of segment `i`.
+    fn faces_of(&self, i: usize) -> Option<&FacePath> {
+        self.clips.get(self.clip_of(i)?)?.faces.as_ref()
     }
     fn view_before(&self, i: usize, t: Us, by: Us, cv: &Canvas) -> Option<View> {
         let (j, s) = self.segment_before(i, t, by)?;

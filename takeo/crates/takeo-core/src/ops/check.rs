@@ -199,6 +199,9 @@ fn take(t: &mut Take, c: &mut Cleaner) -> R {
         }
     }
     c.crop(&mut t.crop)?;
+    if let Some(f) = &mut t.faces {
+        c.faces(f);
+    }
     if let Some(tr) = &mut t.transcript {
         c.transcript(tr, t.duration)?;
     }
