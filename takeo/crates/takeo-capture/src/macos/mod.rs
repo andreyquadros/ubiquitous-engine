@@ -13,10 +13,11 @@ mod sources;
 mod stream;
 #[cfg(test)]
 mod tests;
+mod view;
 
-use crate::common::{Backend, BackendFiles, Session};
+use crate::common::{join_for, until, Backend, BackendFiles, Session, Viewer};
 use crate::{rules, *};
-use av::{Device, Kind};
+use av::{Device, Kind, To};
 use input::Input;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
@@ -54,13 +55,25 @@ fn granted(p: Permission) -> bool {
     permission(p) == PermissionState::Granted
 }
 
-pub fn preview_camera(_: &str, _: CameraView) -> Result<Box<dyn Send>> {
-    Err(CaptureError::Device("a câmera não pode ser mostrada".into()))
+pub fn preview_camera(id: &str, view: CameraView) -> Result<Box<dyn Send>> {
+    if !granted(Permission::Camera) {
+        return Err(CaptureError::Permission(Permission::Camera));
+    }
+    let (viewer, pictures) = Viewer::start(view, view::small)?;
+    let to = To {
+        view: Some(pictures),
+        sink: None,
+    };
+    let camera = Keeper::start(Kind::Camera, id, to)?;
+    // An iPhone takes its time.
+    viewer.first(8)?;
+    Ok(Box::new((camera, viewer)))
 }
 pub fn listen_system() -> Result<Box<dyn Level>> {
-    Err(CaptureError::Backend(
-        "o som do computador não pode ser ouvido".into(),
-    ))
+    if !granted(Permission::Screen) {
+        return Err(CaptureError::Permission(Permission::Screen));
+    }
+    autoreleasepool(|_| Ok(Box::new(stream::listen()?) as Box<dyn Level>))
 }
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
     av::devices(Kind::Camera)
@@ -135,18 +148,26 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
         size: (plan.width, plan.height),
         files: (files.screen.clone(), files.camera.clone()),
         devices: vec![],
+        viewer: None,
         streams: None,
         input: None,
         ticker: None,
         _awake: Awake::new(),
         done: false,
     };
+    let mut to = To {
+        sink: Some(sink.clone()),
+        view: None,
+    };
     // Devices first, because they take long to start: when the screen comes in, everything is already flowing.
     if let Some(id) = &cfg.mic {
-        mac.devices.push(Keeper::start(Kind::Microphone, id, &sink)?);
+        mac.devices.push(Keeper::start(Kind::Microphone, id, to.clone())?);
     }
     if let Some(id) = &cfg.camera {
-        mac.devices.push(Keeper::start(Kind::Camera, id, &sink)?);
+        // To be seen is a comfort: without it the recording goes on.
+        let viewer = cfg.view.clone().and_then(|v| Viewer::start(v, view::small).ok());
+        (mac.viewer, to.view) = viewer.unzip();
+        mac.devices.push(Keeper::start(Kind::Camera, id, to)?);
         if !until(3, || sink.has_camera()) {
             shared.health.warn("a câmera ainda não enviou nenhuma imagem");
         }
@@ -176,16 +197,6 @@ fn run(cfg: RecordConfig, plan: Plan, files: &Files) -> Result<Session> {
     mac.ticker = Some(Ticker::start(sink, Some(plan.follow))?);
     Ok(Session::new(cfg, shared, Box::new(mac)))
 }
-fn until(secs: u64, mut ok: impl FnMut() -> bool) -> bool {
-    let from = Instant::now();
-    while !ok() {
-        if from.elapsed() > Duration::from_secs(secs) {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    true
-}
 
 /// While it lives the system neither sleeps, nor turns the screen off, nor slows our timers down because the
 /// window of the app is hidden.
@@ -214,22 +225,33 @@ struct Keeper {
     thread: Option<JoinHandle<()>>,
 }
 impl Keeper {
-    fn start(kind: Kind, id: &str, sink: &Arc<Sink>) -> Result<Self> {
-        let mut device = Some(Device::start(kind, id, sink.clone())?);
+    /// Returns when the device works. One that hangs is left to its thread, which turns it off if it ever answers.
+    fn start(kind: Kind, id: &str, to: To) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
-        let (quit, id, sink) = (stop.clone(), id.to_string(), sink.clone());
+        let (tx, started) = mpsc::channel();
+        let (quit, id) = (stop.clone(), id.to_string());
         let thread = std::thread::Builder::new()
             .name("takeo-device".into())
             .spawn(move || {
+                let mut device = match Device::start(kind, &id, to.clone()) {
+                    Ok(d) => Some(d),
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        return;
+                    }
+                };
+                let _ = tx.send(Ok(()));
                 let (mut gone, mut tried) = (Instant::now(), Instant::now());
                 while !quit.load(Relaxed) {
                     autoreleasepool(|_| {
                         if device.as_ref().is_some_and(|d| !d.alive()) {
-                            sink.health.warn(kind.gone_message());
+                            if let Some(s) = &to.sink {
+                                s.health.warn(kind.gone_message());
+                            }
                             device = None;
                             (gone, tried) = (Instant::now(), Instant::now());
-                            if kind == Kind::Microphone {
-                                sink.mic_gone();
+                            if let (Kind::Microphone, Some(s)) = (kind, &to.sink) {
+                                s.mic_gone();
                             }
                         } else if device.is_none() && tried.elapsed() > Duration::from_secs(1) {
                             let all = av::devices(kind).unwrap_or_default();
@@ -237,25 +259,28 @@ impl Keeper {
                             let any = kind == Kind::Microphone;
                             device = rules::stand_ins(&id, &all, gone.elapsed(), any)
                                 .into_iter()
-                                .find_map(|id| Device::start(kind, id, sink.clone()).ok());
+                                .find_map(|id| Device::start(kind, id, to.clone()).ok());
                             tried = Instant::now();
                         }
                     });
-                    std::thread::sleep(Duration::from_millis(100));
+                    std::thread::park_timeout(Duration::from_millis(100));
                 }
             })?;
-        Ok(Self {
+        let me = Self {
             stop,
             thread: Some(thread),
-        })
+        };
+        wait(&started, 10, kind.name())??;
+        Ok(me)
     }
 }
 impl Drop for Keeper {
-    /// After this no sample arrives any more.
+    /// After this the device is off and no sample arrives any more, or its driver has hung.
     fn drop(&mut self) {
         self.stop.store(true, Relaxed);
-        if self.thread.take().is_some_and(|t| t.join().is_err()) {
-            tracing::error!("the thread of a device died");
+        if let Some(t) = self.thread.take() {
+            t.thread().unpark();
+            join_for(t, Duration::from_secs(5), "device");
         }
     }
 }
@@ -321,6 +346,7 @@ struct Mac {
     /// Screen and camera.
     files: (PathBuf, PathBuf),
     devices: Vec<Keeper>,
+    viewer: Option<Viewer>,
     streams: Option<Streams>,
     input: Option<Input>,
     ticker: Option<Ticker>,
@@ -328,11 +354,12 @@ struct Mac {
     done: bool,
 }
 impl Mac {
-    /// Nothing reaches the sink after this.
+    /// Nothing reaches the sink, nor whoever looks at the camera, after this.
     fn silence(&mut self) {
         self.ticker = None;
         self.streams = None;
         self.devices.clear();
+        self.viewer = None;
         self.input = None;
         self.sink.release_sound();
     }

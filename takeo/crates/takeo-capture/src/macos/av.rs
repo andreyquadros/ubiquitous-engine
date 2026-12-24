@@ -3,6 +3,7 @@
 
 use super::sink::{Sink, Track, Voice};
 use crate::*;
+use crossbeam_channel::Sender;
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
@@ -15,6 +16,7 @@ use objc2_core_media::{
     CMAudioFormatDescriptionGetStreamBasicDescription, CMClock, CMSampleBuffer,
     CMVideoFormatDescriptionGetDimensions,
 };
+use objc2_core_video::CVPixelBuffer;
 use objc2_foundation::NSString;
 use std::sync::Arc;
 use takeo_media::apple::*;
@@ -25,6 +27,12 @@ pub enum Kind {
     Microphone,
 }
 impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Camera => "câmera",
+            Kind::Microphone => "microfone",
+        }
+    }
     pub fn gone_message(self) -> &'static str {
         match self {
             Kind::Camera => "a câmera foi desconectada",
@@ -73,9 +81,29 @@ fn dims(f: &AVCaptureDeviceFormat) -> (u32, u32) {
     (d.width.max(0) as u32, d.height.max(0) as u32)
 }
 
+/// Where a device delivers.
+#[derive(Clone, Default)]
+pub struct To {
+    /// The recording.
+    pub sink: Option<Arc<Sink>>,
+    /// Whoever looks at the camera.
+    pub view: Option<Sender<HeldBuffer>>,
+}
+impl To {
+    pub fn picture(&self, buf: &CVPixelBuffer, at: i64) {
+        // Before the recording has its say: people also look at themselves before the start and during a pause.
+        if let Some(v) = &self.view {
+            let _ = v.try_send(hold(buf));
+        }
+        if let Some(s) = &self.sink {
+            s.video(Track::Camera, buf, at);
+        }
+    }
+}
+
 struct Ivars {
     kind: Kind,
-    sink: Arc<Sink>,
+    to: To,
     /// Its clock may be the one of the audio device, not the host's.
     session: Retained<AVCaptureSession>,
 }
@@ -105,10 +133,10 @@ define_class!(
                 let Some(at) = to_host_ns(time, clock.as_deref()) else {
                     return;
                 };
-                match (v.kind, image) {
-                    (Kind::Camera, Some(i)) => v.sink.video(Track::Camera, &i, at),
-                    (Kind::Camera, None) => {}
-                    (Kind::Microphone, _) => v.sink.sound(Voice::Mic, sample, at),
+                match (v.kind, image, &v.to.sink) {
+                    (Kind::Camera, Some(i), _) => v.to.picture(&i, at),
+                    (Kind::Microphone, _, Some(s)) => s.sound(Voice::Mic, sample, at),
+                    _ => {}
                 }
             })
         }
@@ -130,15 +158,11 @@ unsafe impl Send for Device {}
 impl Device {
     /// Blocks for 0.3 to 2 s with a camera. The permission has been granted: without it the session would run and
     /// deliver black frames or silence.
-    pub fn start(kind: Kind, id: &str, sink: Arc<Sink>) -> Result<Self> {
-        autoreleasepool(|_| Self::start_inner(kind, id, sink))
+    pub fn start(kind: Kind, id: &str, to: To) -> Result<Self> {
+        autoreleasepool(|_| Self::start_inner(kind, id, to))
     }
-    fn start_inner(kind: Kind, id: &str, sink: Arc<Sink>) -> Result<Self> {
-        let what = match kind {
-            Kind::Camera => "câmera",
-            Kind::Microphone => "microfone",
-        };
-        let fail = |e: String| CaptureError::Device(format!("{what}: {e}"));
+    fn start_inner(kind: Kind, id: &str, to: To) -> Result<Self> {
+        let fail = |e: String| CaptureError::Device(format!("{}: {e}", kind.name()));
         // SAFETY: inputs and outputs are added only after `canAdd…` agrees; the dictionaries carry values of the
         // documented types; the delegate outlives the session (see `Device`), and its queue is serial.
         unsafe {
@@ -152,7 +176,7 @@ impl Device {
             let session = AVCaptureSession::new();
             let output = Output::alloc().set_ivars(Ivars {
                 kind,
-                sink,
+                to,
                 session: session.clone(),
             });
             let output: Retained<Output> = msg_send![super(output), init];

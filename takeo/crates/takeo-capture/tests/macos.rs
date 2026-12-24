@@ -78,6 +78,80 @@ fn sources_that_do_not_exist_are_errors_and_leave_no_files() {
 }
 
 #[test]
+fn a_camera_that_does_not_exist_is_an_error_and_shows_nothing() {
+    let view = CameraView::default();
+    view.show(1, 1, vec![9; 4]);
+    let e = preview_camera("nada", view.clone()).err().unwrap();
+    let expected = matches!(
+        e,
+        CaptureError::Device(_) | CaptureError::Permission(Permission::Camera)
+    );
+    assert!(expected, "{e}");
+    assert!(view.latest().is_none(), "nobody films that face any more");
+}
+
+/// Twice, because a recording opens the camera right after its preview.
+#[test]
+fn a_camera_is_seen_while_it_is_open() {
+    let camera = cameras().unwrap().into_iter().next();
+    let Some(camera) = camera.filter(|_| permission(Permission::Camera) == PermissionState::Granted) else {
+        eprintln!("SKIPPED: no camera, or no permission to use it");
+        return;
+    };
+    for _ in 0..2 {
+        let view = CameraView::default();
+        let from = Instant::now();
+        let preview = preview_camera(&camera.id, view.clone()).unwrap();
+        let first = view.latest().unwrap();
+        println!(
+            "{camera:?}: {}x{} after {:?}",
+            first.width,
+            first.height,
+            from.elapsed()
+        );
+        assert!(first.width.max(first.height) <= 640);
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(view.latest().unwrap().number > first.number);
+        let from = Instant::now();
+        drop(preview);
+        println!("closed in {:?}", from.elapsed());
+        let last = view.latest().unwrap().number;
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(view.latest().unwrap().number, last);
+    }
+}
+
+#[test]
+fn the_sound_of_the_computer_has_a_level() {
+    match listen_system() {
+        Ok(l) => {
+            std::thread::sleep(Duration::from_millis(500));
+            assert!((0.0..=1.0).contains(&l.level()));
+        }
+        // The machines of CI may have no sound at all.
+        Err(e) => eprintln!("SKIPPED: {e}"),
+    }
+}
+
+#[test]
+#[ignore = "needs screen recording permission and plays a sound"]
+fn a_sound_moves_the_level() {
+    let system = listen_system().unwrap();
+    let mut sound = std::process::Command::new("afplay")
+        .arg("/System/Library/Sounds/Ping.aiff")
+        .spawn()
+        .unwrap();
+    let mut peak = 0f32;
+    while sound.try_wait().unwrap().is_none() {
+        peak = peak.max(system.level());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(peak > 0.01, "{peak}");
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(system.level() < 0.01, "{}", system.level());
+}
+
+#[test]
 #[ignore = "needs screen recording permission"]
 fn records_the_screen_for_two_seconds() {
     let dir = tempfile::tempdir().unwrap();
