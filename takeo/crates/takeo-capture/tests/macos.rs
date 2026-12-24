@@ -97,8 +97,9 @@ fn records_the_screen_for_two_seconds() {
     let s = r.status();
     assert_eq!(s.failure, None);
     assert!(s.frames > 0, "{s:?}");
-    let take = r.stop().unwrap();
+    // Before stopping, which waits for the files to be finished.
     let real = from.elapsed().as_micros() as i64 - 500_000;
+    let take = r.stop().unwrap();
     assert!((take.duration - real).abs() < 400_000, "{} {real}", take.duration);
 
     let i = takeo_media::probe(&dir.path().join(&take.screen.path)).unwrap();
