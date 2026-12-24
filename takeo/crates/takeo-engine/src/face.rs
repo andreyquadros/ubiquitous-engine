@@ -197,26 +197,31 @@ fn price(a: Rect, b: Rect) -> f32 {
 }
 
 /// Only the changes of place, each with the average of the looks until the next one: a head is never quite still.
+/// Two looks make a change, because now and then the detector is wrong about where a face ends.
 fn places(path: &[(Us, Rect)]) -> Vec<FaceAt> {
     let mut out: Vec<FaceAt> = vec![];
     let mut looks = 0.0;
-    for &(t, at) in path {
-        let same = |f: &&mut FaceAt| {
-            let (far, size) = apart(f.at, at);
-            far < 0.2 && size < 1.2
-        };
-        if let Some(f) = out.last_mut().filter(same) {
-            looks += 1.0;
-            let mix = |a: f32, b: f32| a + (b - a) / looks;
-            f.at = Rect::new(
-                mix(f.at.x, at.x),
-                mix(f.at.y, at.y),
-                mix(f.at.w, at.w),
-                mix(f.at.h, at.h),
-            );
-        } else {
-            looks = 1.0;
-            out.push(FaceAt { t, at });
+    let same = |a: Rect, b: Rect| {
+        let (far, size) = apart(a, b);
+        far < 0.2 && size < 1.2
+    };
+    for (i, &(t, at)) in path.iter().enumerate() {
+        match out.last_mut() {
+            Some(f) if same(f.at, at) => {
+                looks += 1.0;
+                let mix = |a: f32, b: f32| a + (b - a) / looks;
+                f.at = Rect::new(
+                    mix(f.at.x, at.x),
+                    mix(f.at.y, at.y),
+                    mix(f.at.w, at.w),
+                    mix(f.at.h, at.h),
+                );
+            }
+            Some(f) if path.get(i + 1).is_none_or(|next| same(f.at, next.1)) => {}
+            _ => {
+                looks = 1.0;
+                out.push(FaceAt { t, at });
+            }
         }
     }
     out
@@ -364,6 +369,28 @@ mod tests {
         let v = watch(24 * SEC, 1.0, |t| vec![jump(t)]);
         assert!(v.len() == 2 && is_at(&v[0], jump(0.0)) && is_at(&v[1], jump(20.0)));
         assert_eq!(v[1].t, 12 * SEC);
+    }
+
+    #[test]
+    fn a_change_of_place_is_seen_twice() {
+        let places = |sizes: &[f32]| {
+            let looks = sizes.iter().enumerate();
+            let looks = looks.map(|(i, h)| {
+                (
+                    i as Us * SEC,
+                    Rect::from_center(Vec2::new(0.5, 0.45), h * 0.6, *h),
+                )
+            });
+            places(&looks.collect::<Vec<_>>())
+        };
+        let still = places(&[0.4, 0.4, 0.4, 0.4]);
+        assert_eq!(still.len(), 1);
+        // Now and then the detector takes the hair for a part of the face, or the last look is at who gets up.
+        assert_eq!(places(&[0.4, 0.4, 0.52, 0.4, 0.4]), still);
+        assert_eq!(places(&[0.4, 0.4, 0.4, 0.52]), still);
+        let closer = places(&[0.4, 0.4, 0.52, 0.52]);
+        assert!(closer.len() == 2 && closer[1].t == 2 * SEC && closer[1].at.h == 0.52);
+        assert_eq!(places(&[0.4]), still);
     }
 
     #[test]
