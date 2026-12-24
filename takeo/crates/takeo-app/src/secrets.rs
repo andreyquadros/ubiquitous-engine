@@ -54,17 +54,17 @@ fn read(name: &str) -> keyring::Result<Option<String>> {
 }
 fn write(name: &str, key: &str) -> keyring::Result<()> {
     let e = Entry::new(SERVICE, name)?;
-    // Written over, it would still belong to who saved it first.
-    if MAC || key.is_empty() {
-        match e.delete_credential() {
-            Ok(()) | Err(Error::NoEntry) => {}
-            Err(e) => return Err(e),
-        }
+    if key.is_empty() {
+        return match e.delete_credential() {
+            Ok(()) | Err(Error::NoEntry) => Ok(()),
+            Err(e) => Err(e),
+        };
     }
-    match key.is_empty() {
-        true => Ok(()),
-        false => e.set_password(key),
+    if MAC {
+        // Written over, it would still belong to who saved it first.
+        let _ = e.delete_credential();
     }
+    e.set_password(key)
 }
 
 /// `None` where the system never asks the person anything. On the Mac what it would ask for fails instead.
