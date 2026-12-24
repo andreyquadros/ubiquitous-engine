@@ -97,11 +97,18 @@ jobs:
         run: |
           cargo test --locked -p takeo-capture --test macos -- --ignored --nocapture
           cargo test --locked -p takeo-cli --test real_screen -- --ignored --nocapture
-      - name: The same pictures in the log
+      # Twice: with its windows in the pictures, to look at, and as for everybody, without them in the video.
+      - name: The recorder's own windows on this machine's screen
         if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
         run: |
-          cd "$RUNNER_TEMP/seen" || exit 0
-          for f in *; do echo "::group::seen $f"; base64 < "$f" | tr -d '\r\n' | fold -w 4000; echo; echo "::endgroup::"; done
+          cargo build --locked -p takeo-app
+          for to in "$RUNNER_TEMP/seen/recorder" ""; do
+            target/debug/takeo-app --rehearsal $to | tee "$RUNNER_TEMP/said"
+            grep -qx "rehearsal: ok" "$RUNNER_TEMP/said"
+          done
       # So that somebody without such a computer can look at it.
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -162,11 +169,18 @@ jobs:
           TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
         run: |
           cargo test --locked -p takeo-cli --test real_screen -- --ignored --nocapture
-      - name: The same pictures in the log
+      # Twice: with its windows in the pictures, to look at, and as for everybody, without them in the video.
+      - name: The recorder's own windows on this machine's screen
         if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
         run: |
-          cd "$RUNNER_TEMP/seen" || exit 0
-          for f in *; do echo "::group::seen $f"; base64 < "$f" | tr -d '\r\n' | fold -w 4000; echo; echo "::endgroup::"; done
+          cargo build --locked -p takeo-app
+          for to in "$RUNNER_TEMP/seen/recorder" ""; do
+            target/debug/takeo-app --rehearsal $to | tee "$RUNNER_TEMP/said"
+            grep -qx "rehearsal: ok" "$RUNNER_TEMP/said"
+          done
       # So that somebody without such a computer can look at it.
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
