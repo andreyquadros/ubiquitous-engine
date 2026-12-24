@@ -166,6 +166,16 @@ fn an_unfit_version_changes_nothing() {
         let r = w.get(&file[..file.len() / 2]);
         assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
         assert!(failed(&w.updates.dir).is_none() && w.installed() == OLD);
+        // Whole when it arrived, and spoiled while it waited.
+        w.get(&file).unwrap();
+        fs::remove_file(
+            w.app()
+                .with_file_name(".takeo-update/Takeo.app/Contents/Info.plist"),
+        )
+        .unwrap();
+        w.close_and_change(true);
+        w.expect(&["start 0.1.2", "window 0.1.2"]);
+        w.clean(OLD);
     }
 }
 

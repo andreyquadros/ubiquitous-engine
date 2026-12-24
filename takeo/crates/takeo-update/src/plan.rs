@@ -119,13 +119,16 @@ pub fn worker_main(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
         return Some(1);
     };
     let r = match undo {
-        true => system::back(&plan).and(Err(Error::Silent)),
+        true => Err(Error::Silent),
         false => finish(&plan, &dir),
     };
     let Err(why) = r else {
         return Some(0);
     };
-    // From here on, the old version is the one in its place.
+    if system::back(&plan).is_err() {
+        // Nothing is thrown away: the next start tries again.
+        return Some(1);
+    }
     let open = undo || wants_to_open(&dir);
     note(&dir, plan.version, &why, true);
     let _ = fs::remove_file(dir.join(PLAN));
@@ -153,7 +156,6 @@ fn finish(plan: &Plan, dir: &Path) -> Result<()> {
             false => start.elapsed() > PATIENCE,
         };
         if over {
-            system::back(plan)?;
             return Err(Error::Silent);
         }
         std::thread::sleep(Duration::from_millis(200));

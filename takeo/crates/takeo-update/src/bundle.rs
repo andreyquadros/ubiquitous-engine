@@ -66,11 +66,15 @@ pub fn prepare(_app: &Path, room: &Path, archive: &Path, version: Version) -> Re
     check(&new, version)
 }
 
-fn check(app: &Path, version: Version) -> Result<()> {
+/// What the bundle says of itself.
+fn is(app: &Path, version: Version) -> Result<bool> {
     let plist = fs::read_to_string(app.join("Contents/Info.plist"))?;
     // Ours is always written like this, one entry per line.
     let has = |key, value| plist.contains(&format!("<key>{key}</key><string>{value}</string>"));
-    if !has("CFBundleIdentifier", IDENTIFIER) || !has("CFBundleShortVersionString", &version.to_string()) {
+    Ok(has("CFBundleIdentifier", IDENTIFIER) && has("CFBundleShortVersionString", &version.to_string()))
+}
+fn check(app: &Path, version: Version) -> Result<()> {
+    if !is(app, version)? {
         return Err(Error::Unfit("Info.plist".into()));
     }
     if cfg!(target_os = "macos") {
@@ -115,10 +119,17 @@ pub fn before(room: &Path) -> PathBuf {
 pub fn put(plan: &Plan, _archive: &Path) -> Result<()> {
     // Again: it may have been waiting there since yesterday.
     check(&plan.room.join(BUNDLE), plan.version)?;
-    back(plan)
+    exchange(plan)
+}
+/// The version before has its place again, if it ever left it.
+pub fn back(plan: &Plan) -> Result<()> {
+    match is(&plan.app, plan.version)? {
+        true => exchange(plan),
+        false => Ok(()),
+    }
 }
 /// The two bundles change places.
-pub fn back(plan: &Plan) -> Result<()> {
+fn exchange(plan: &Plan) -> Result<()> {
     renameat_with(CWD, &plan.app, CWD, plan.room.join(BUNDLE), RenameFlags::EXCHANGE)
         .map_err(|e| Error::Io(e.into()))
 }

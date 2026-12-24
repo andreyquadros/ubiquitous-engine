@@ -80,15 +80,8 @@ pub fn before(room: &Path) -> PathBuf {
     room.join(PROGRAM)
 }
 
+/// May stop half way.
 pub fn put(plan: &Plan, setup: &Path) -> Result<()> {
-    let r = install(plan, setup);
-    if r.is_err() {
-        // It may have stopped half way.
-        back(plan)?;
-    }
-    r
-}
-fn install(plan: &Plan, setup: &Path) -> Result<()> {
     // NSIS wants the folder at the end and without quotes, also when it has spaces.
     let folder = format!("/D={}", plan.app.display());
     let mut setup = Command::new(setup).raw_arg("/S").raw_arg(folder).spawn()?;
@@ -113,6 +106,7 @@ fn install(plan: &Plan, setup: &Path) -> Result<()> {
         false => Err(Error::Unfit(format!("{status}, {says}"))),
     }
 }
+/// The version before has its place again, if it ever left it.
 pub fn back(plan: &Plan) -> Result<()> {
     copy(&plan.room, &plan.app)
 }
