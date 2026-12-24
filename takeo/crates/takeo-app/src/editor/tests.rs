@@ -308,8 +308,15 @@ impl Engine for Fake {
             ],
         })
     }
-    fn find_faces(&self, _: &ProjectDir, take: &Take, cancel: &AtomicBool) -> Result<Vec<FaceAt>> {
+    fn find_faces(
+        &self,
+        _: &ProjectDir,
+        take: &Take,
+        progress: &mut dyn FnMut(f32),
+        cancel: &AtomicBool,
+    ) -> Result<Vec<FaceAt>> {
         self.looked.lock().push(take.id.clone());
+        progress(0.4);
         while self.search.load(Relaxed) && !cancel.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(3));
         }
@@ -320,8 +327,10 @@ impl Engine for Fake {
         _: &ProjectDir,
         p: &Project,
         options: &AutoEditOptions,
+        progress: &mut dyn FnMut(f32),
         cancel: &AtomicBool,
     ) -> Result<CameraMoments> {
+        progress(0.7);
         while self.search.load(Relaxed) && !cancel.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(3));
         }

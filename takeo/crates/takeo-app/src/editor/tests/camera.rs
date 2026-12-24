@@ -47,6 +47,15 @@ impl Rig {
         }
         self.settle();
     }
+    /// How far the job says it is; it runs on another thread.
+    fn told(&mut self, percent: &str) {
+        let end = Instant::now() + self.patience;
+        while self.h.query_by_label(percent).is_none() {
+            assert!(Instant::now() < end, "nobody says {percent}");
+            std::thread::sleep(Duration::from_millis(5));
+            self.h.run_steps(2);
+        }
+    }
     fn looked(&self) -> Vec<Id> {
         self.fake.looked.lock().clone()
     }
@@ -330,6 +339,7 @@ fn what_is_done_while_the_face_is_looked_for_stays() {
     r.settle();
     // In the panel and next to the way to stop it.
     assert_eq!(r.h.get_all_by_label(t(K::FindingFace)).count(), 2);
+    r.told("40%");
     r.click(t(K::LookNeon));
     r.d().doc.op(EditOp::Rename { name: "Meu".into() });
     let mine = r.p().clone();
@@ -484,6 +494,7 @@ fn moments_found_late_or_cancelled_respect_what_was_done() {
     r.fake.search.store(true, Relaxed);
     r.click(t(K::TalkCut));
     r.h.get_by_label(t(K::FindingTalk));
+    r.told("70%");
     r.click(t(K::Cancel));
     r.finished();
     assert_eq!(*r.p(), before);

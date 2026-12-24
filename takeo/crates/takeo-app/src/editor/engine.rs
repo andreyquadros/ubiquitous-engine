@@ -58,13 +58,20 @@ pub trait Engine: Send + Sync + 'static {
         cancel: &AtomicBool,
     ) -> Result<AutoOutcome>;
     /// Where the person's face is along a take; empty when nobody is seen.
-    fn find_faces(&self, dir: &ProjectDir, take: &Take, cancel: &AtomicBool) -> Result<Vec<FaceAt>>;
+    fn find_faces(
+        &self,
+        dir: &ProjectDir,
+        take: &Take,
+        progress: &mut dyn FnMut(f32),
+        cancel: &AtomicBool,
+    ) -> Result<Vec<FaceAt>>;
     /// What the automatic edit does with the camera, over the project as it is.
     fn camera_moments(
         &self,
         dir: &ProjectDir,
         p: &Project,
         options: &AutoEditOptions,
+        progress: &mut dyn FnMut(f32),
         cancel: &AtomicBool,
     ) -> Result<CameraMoments>;
     fn export(
@@ -176,17 +183,24 @@ impl Engine for Native {
     ) -> Result<AutoOutcome> {
         takeo_engine::auto_edit(dir, p, req, progress, cancel)
     }
-    fn find_faces(&self, dir: &ProjectDir, take: &Take, cancel: &AtomicBool) -> Result<Vec<FaceAt>> {
-        takeo_engine::find_faces(dir, take, &mut |_| {}, cancel)
+    fn find_faces(
+        &self,
+        dir: &ProjectDir,
+        take: &Take,
+        progress: &mut dyn FnMut(f32),
+        cancel: &AtomicBool,
+    ) -> Result<Vec<FaceAt>> {
+        takeo_engine::find_faces(dir, take, progress, cancel)
     }
     fn camera_moments(
         &self,
         dir: &ProjectDir,
         p: &Project,
         options: &AutoEditOptions,
+        progress: &mut dyn FnMut(f32),
         cancel: &AtomicBool,
     ) -> Result<CameraMoments> {
-        takeo_engine::camera_moments(dir, p, options, &mut |_| {}, cancel)
+        takeo_engine::camera_moments(dir, p, options, progress, cancel)
     }
     fn export(
         &self,

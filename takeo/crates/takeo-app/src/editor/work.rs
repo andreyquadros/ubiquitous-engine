@@ -3,15 +3,16 @@
 
 use super::desk::{Ask, Desk, Sel, Tab};
 use super::engine::Engine;
+use super::kit::percent;
 use super::text::*;
 use crate::icons::regular as ic;
 use crate::said::said;
-use crate::theme::Tokens;
+use crate::theme::{mono, Tokens};
 use crate::widgets::icon_button;
 use egui::{RichText, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use takeo_ai::AiConfig;
@@ -39,12 +40,14 @@ enum Done {
     Meta(Metadata),
     Motion(MotionScene),
 }
+/// From 0 to 1, as the bits of an `f32`.
+type Progress = Arc<AtomicU32>;
 struct Job {
     label: String,
     cancel: Arc<AtomicBool>,
     rx: Receiver<Result<Done, String>>,
-    /// It looks for the face of the person: only one does.
-    face: bool,
+    /// Only one looks for the face of the person. In a long recording it takes minutes, so it says how far it is.
+    face: Option<Progress>,
 }
 #[derive(Default)]
 pub struct Work {
@@ -115,7 +118,7 @@ impl Work {
             label,
             cancel,
             rx,
-            face: false,
+            face: None,
         });
         let last = self.jobs.len() - 1;
         &mut self.jobs[last]
@@ -199,7 +202,7 @@ impl Work {
     }
 
     pub fn looking(&self) -> bool {
-        self.jobs.iter().any(|j| j.face)
+        self.jobs.iter().any(|j| j.face.is_some())
     }
     /// Looks for the face in the recordings in which nobody did. By itself only once for each: when it was stopped or
     /// failed, the person asks for it `again`.
@@ -218,12 +221,19 @@ impl Work {
         }
         self.looked.extend(takes.iter().map(|t| t.id.clone()));
         let (engine, dir) = (engine.clone(), d.doc.dir.clone());
+        let done = Progress::default();
+        let told = done.clone();
         self.run(ctx, t(K::FindingFace).into(), move |stop| {
-            let look = |t: Take| Ok((t.id.clone(), engine.find_faces(&dir, &t, stop)?));
-            let found: anyhow::Result<_> = takes.into_iter().map(look).collect();
-            Ok(Done::Faces(found?))
+            let count = takes.len() as f32;
+            let mut found = HashMap::new();
+            for (n, t) in takes.into_iter().enumerate() {
+                let tell = &mut |k: f32| told.store(((n as f32 + k) / count).to_bits(), Relaxed);
+                let faces = engine.find_faces(&dir, &t, tell, stop)?;
+                found.insert(t.id, faces);
+            }
+            Ok(Done::Faces(found))
         })
-        .face = true;
+        .face = Some(done);
     }
     /// The camera of the automatic edit alone, over the cuts as they are.
     pub fn talk(
@@ -235,10 +245,10 @@ impl Work {
     ) {
         // It finds the face on the way, and asking twice is asking again.
         self.jobs.retain(|j| {
-            if j.face {
+            if j.face.is_some() {
                 j.cancel.store(true, Relaxed);
             }
-            !j.face
+            j.face.is_none()
         });
         self.looked.extend(d.p().takes.iter().map(|t| t.id.clone()));
         let options = AutoEditOptions {
@@ -247,11 +257,14 @@ impl Work {
             ..options.clone()
         };
         let (engine, dir, p) = (engine.clone(), d.doc.dir.clone(), d.doc.p().clone());
+        let done = Progress::default();
+        let told = done.clone();
         self.run(ctx, t(K::FindingTalk).into(), move |stop| {
-            let moments = engine.camera_moments(&dir, &p, &options, stop)?;
+            let tell = &mut |k: f32| told.store(k.to_bits(), Relaxed);
+            let moments = engine.camera_moments(&dir, &p, &options, tell, stop)?;
             Ok(Done::Talk(moments, options.talk_after))
         })
-        .face = true;
+        .face = Some(done);
     }
 
     pub fn ask(&mut self, ctx: &egui::Context, d: &Desk, engine: &Arc<dyn Engine>, cfg: AiConfig, what: Ask) {
@@ -316,6 +329,10 @@ impl Work {
             ui.add_space(6.0);
             if icon_button(ui, ic::X, t(K::Cancel)).clicked() {
                 stop = Some(self.jobs.len() - 1);
+            }
+            if let Some(done) = &j.face {
+                let done = percent(f32::from_bits(done.load(Relaxed)));
+                ui.label(RichText::new(done).font(mono(12.0)).color(Tokens::TEXT2));
             }
             ui.scope(|ui| {
                 ui.set_max_width(190.0);
