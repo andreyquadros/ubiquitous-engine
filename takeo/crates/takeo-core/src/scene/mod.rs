@@ -289,9 +289,9 @@ impl SceneContext {
         }
         let (w, h) = p.output_size(1080);
         let cv = Canvas::new(w, h);
+        let mut faces: HashMap<usize, Option<FacePath>> = HashMap::new();
         for c in &mut clips {
             let ClipKind::Take(take) = c.kind else { continue };
-            c.faces = FacePath::new(&p.takes[take]);
             let crop = p.takes[take].crop;
             let shown = |q: Vec2| {
                 Vec2::new(
@@ -301,6 +301,9 @@ impl SceneContext {
             };
             let (first, last) = c.segs;
             let segs = &self.map.segments[first..=last];
+            let pieces = merge_ranges(segs.iter().map(|s| s.src).collect(), 0);
+            let found = faces.entry(take).or_insert_with(|| FacePath::new(&p.takes[take]));
+            c.faces = found.clone().map(|f| f.cut_to(&pieces));
             let pointer = |t: Us| {
                 let t = t.clamp(c.out.start, c.out.end - 1);
                 let j = segs.partition_point(|s| s.out.end <= t).min(segs.len() - 1);
