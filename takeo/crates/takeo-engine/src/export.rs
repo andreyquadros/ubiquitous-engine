@@ -47,6 +47,7 @@ pub struct ExportJob {
     thread: Option<JoinHandle<()>>,
 }
 
+#[derive(Default)]
 struct State {
     progress: Mutex<ExportProgress>,
     stop: AtomicBool,
@@ -61,9 +62,10 @@ impl State {
         self.failure.lock().get_or_insert(e);
         self.stop.store(true, Ordering::Relaxed);
     }
-    /// Runs one stage. When it returns early its ends of the queues close, which stops its neighbours.
-    fn stage(&self, f: impl FnOnce() -> Result<()>) {
-        if let Err(e) = f() {
+    /// Runs one stage, which writes to the queue `out`. When it returns early the queue closes, which stops who reads
+    /// from it; only after its failure is known, because the reader may fail too: it was left with nothing.
+    fn stage<T>(&self, out: T, f: impl FnOnce(&T) -> Result<()>) {
+        if let Err(e) = f(&out) {
             self.fail(e);
         }
     }
@@ -86,8 +88,7 @@ impl ExportJob {
                 total: plan.total,
                 ..Default::default()
             }),
-            stop: AtomicBool::new(false),
-            failure: Mutex::new(None),
+            ..Default::default()
         });
         let shared = state.clone();
         let thread = std::thread::Builder::new()
@@ -351,14 +352,14 @@ fn run(plan: &Plan, state: &State) -> Result<()> {
     // Two seconds of sound: the encoder never waits for it, and it weighs nothing.
     let (snd_tx, snd_rx) = bounded::<Vec<f32>>(4);
     std::thread::scope(|s| {
-        s.spawn(|| state.stage(|| scenes(plan, state, job_tx)));
-        s.spawn(|| state.stage(|| compose(plan, state, job_rx, pic_tx)));
+        s.spawn(|| state.stage((), |()| scenes(plan, state, job_tx)));
+        s.spawn(|| state.stage(pic_tx, |tx| compose(plan, state, job_rx, tx)));
         if plan.audio {
-            s.spawn(|| state.stage(|| sound(plan, state, snd_tx)));
+            s.spawn(|| state.stage(snd_tx, |tx| sound(plan, state, tx)));
         } else {
             drop(snd_tx);
         }
-        s.spawn(|| state.stage(|| encode(plan, state, &part, pic_rx, snd_rx)));
+        s.spawn(|| state.stage((), |()| encode(plan, state, &part, pic_rx, snd_rx)));
     });
     if let Some(e) = state.failure.lock().take() {
         return Err(e);
@@ -502,7 +503,7 @@ fn pin(layers: &mut [Draw], at: &HashMap<VideoRef, Us>) {
     }
 }
 
-fn compose(plan: &Plan, state: &State, rx: Receiver<Job>, tx: Sender<Picture>) -> Result<()> {
+fn compose(plan: &Plan, state: &State, rx: Receiver<Job>, tx: &Sender<Picture>) -> Result<()> {
     let gpu = Gpu::headless()?;
     let info = gpu.device.adapter_info();
     if info.device_type == wgpu::DeviceType::Cpu {
@@ -605,7 +606,7 @@ fn compose(plan: &Plan, state: &State, rx: Receiver<Job>, tx: Sender<Picture>) -
     Ok(())
 }
 
-fn sound(plan: &Plan, state: &State, tx: Sender<Vec<f32>>) -> Result<()> {
+fn sound(plan: &Plan, state: &State, tx: &Sender<Vec<f32>>) -> Result<()> {
     let pool = AudioPool::new(Some(plan.dir.cache_dir()));
     let dir = &plan.dir;
     state.progress.lock().preparing = Some(0.0);
@@ -799,6 +800,24 @@ fn free_name(f: &Path, tag: &str) -> PathBuf {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_first_thing_that_went_wrong_is_the_one_told() {
+        for _ in 0..200 {
+            let state = State::default();
+            let (tx, rx) = bounded::<()>(1);
+            std::thread::scope(|s| {
+                s.spawn(|| state.stage(tx, |_| Err(anyhow!("the file is broken"))));
+                s.spawn(|| {
+                    state.stage((), |()| {
+                        let _ = rx.recv();
+                        Err(anyhow!("nothing came"))
+                    })
+                });
+            });
+            let e = state.failure.lock().take().expect("failure");
+            assert_eq!(e.to_string(), "the file is broken");
+        }
+    }
     #[test]
     fn codec_follows_the_size() {
         use ExportFormat::*;
