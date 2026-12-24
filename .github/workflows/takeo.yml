@@ -141,7 +141,7 @@ jobs:
   windows:
     name: Windows (tests and installer)
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       # No Visual C++ redistributable to install.
       RUSTFLAGS: "-C target-feature=+crt-static"
@@ -157,6 +157,9 @@ jobs:
           # A failed test is no reason to compile everything again.
           cache-on-failure: true
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Without a cache this takes almost as long as the tests, whose limit is for one that hangs.
+      - run: cargo test --workspace --locked --no-run
+        if: ${{ !cancelled() }}
       - name: Tests
         # A test that hangs shows its name in the log only when the step ends.
         timeout-minutes: 30
