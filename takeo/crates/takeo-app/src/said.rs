@@ -239,6 +239,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("de {} horas atrás", "{} hours ago"),
     ("de {} dias atrás", "{} days ago"),
     ("O caminho {} saía da pasta do projeto.", "The path {} led out of the folder of the project."),
+    ("O fundo é uma paisagem de uma versão mais nova do Takeo: atualize o programa para vê-la.", "The background is a landscape from a newer version of Takeo: update the program to see it."),
     ("Arquivo não encontrado: {}", "File not found: {}"),
     ("arquivo não encontrado: {}", "file not found: {}"),
     ("nome de arquivo inválido: {}", "invalid file name: {}"),

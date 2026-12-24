@@ -247,6 +247,9 @@ impl Engine for Fake {
     fn import(&self, _: &ProjectDir, f: &Path) -> Result<String> {
         Ok(format!("media/{}", f.file_name().unwrap().to_string_lossy()))
     }
+    fn keep(&self, file: &Path) -> Result<PathBuf> {
+        Ok(Path::new("/kept").join(file.file_name().unwrap()))
+    }
     fn import_video(&self, _: &ProjectDir, _: &Path) -> Result<Take> {
         wait(&self.copy);
         Ok(Take {
@@ -1181,6 +1184,64 @@ fn what_is_dropped_lands_where_it_belongs() {
     r.h.state_mut().e.import(vec!["/x/planilha.xlsx".into()]);
     r.settle();
     r.h.get_by_label_contains("planilha.xlsx");
+}
+
+/// The way from the gallery to the video, and to the videos that come after it.
+#[test]
+fn a_landscape_can_be_the_background_of_this_video_and_of_the_next() {
+    // Tall enough for the whole page.
+    let mut r = rig_with(Lang::PtBr, (1440.0, 1500.0), 1.0, demo(), Fake::default(), false);
+    let back = |r: &Rig| r.p().canvas.background.clone();
+    let picture = |path: &str, dim| Background::Image {
+        path: path.into(),
+        blur: 0.0,
+        dim,
+    };
+    let always = |r: &Rig| r.h.state().shell.settings.background.clone();
+    let standard = back(&r);
+    let offer = |r: &Rig| r.h.query_by_label(t(K::BgAlways)).is_some();
+    assert!(!offer(&r), "it already is the one of every recording");
+
+    r.click("Paisagens: Água");
+    assert_eq!(back(&r), standard, "looking changes nothing");
+    r.click("Fiorde");
+    assert_eq!(back(&r), picture("builtin:scenery/fjord", 0.0));
+    r.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(back(&r), standard);
+    r.key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    // The gallery opens where the one in use is, also when it was not chosen there.
+    let mut canvas = r.p().canvas.clone();
+    canvas.background = picture("builtin:scenery/aurora", 0.3);
+    canvas.fit = ScreenFit::SmartCrop;
+    r.d().doc.op(EditOp::SetCanvas { canvas });
+    r.settle();
+    r.click("Via Láctea");
+    let stars = picture("builtin:scenery/milky-way", 0.3);
+    assert_eq!(back(&r), stars, "the adjustments stay");
+    assert_eq!(
+        r.p().canvas.fit,
+        ScreenFit::Contain,
+        "the recording would hide it"
+    );
+
+    assert_eq!(always(&r), None);
+    r.click(t(K::BgAlways));
+    assert_eq!(always(&r), Some(stars.clone()));
+    assert_eq!(back(&r), stars);
+    r.click("Takeo");
+    assert_eq!(always(&r), Some(stars.clone()), "only this video changed");
+    r.click("Aurora boreal");
+    assert_eq!(back(&r), picture("builtin:scenery/aurora", 0.0));
+    r.click("Takeo");
+    r.click(t(K::BgAlways));
+    assert_eq!(always(&r), Some(standard));
+    // A picture of the person is kept away from the project, which may be deleted.
+    r.click(&format!("{}  {}", ic::IMAGE, t(K::BgImage)));
+    assert_eq!(back(&r), picture("media/file.png", 0.0));
+    r.click(t(K::BgAlways));
+    assert_eq!(always(&r), Some(picture("/kept/file.png", 0.0)));
+    r.click(t(K::BgAlways));
+    assert_eq!(always(&r), None, "it was the one in use, and is not any more");
 }
 
 // ------------------------------------------------------------------------------ the editor in the program

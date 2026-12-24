@@ -207,17 +207,25 @@ pub fn switch_hint(ui: &mut Ui, label: &str, hint: &str, on: &mut bool) -> Respo
     resp
 }
 
-/// Two to four options side by side. `label` names the group for screen readers.
+/// Up to four options side by side, more in rows of three. `label` names the group for screen readers.
 pub fn segments<T: PartialEq + Copy>(ui: &mut Ui, label: &str, v: &mut T, options: &[(T, &str)]) -> bool {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+    let columns = if options.len() > 4 {
+        3
+    } else {
+        options.len().max(1)
+    };
+    let h = ROW - 6.0;
+    let size = vec2(
+        ui.available_width(),
+        h * options.len().div_ceil(columns) as f32 + 6.0,
+    );
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, R, Tokens::BG2);
-    let w = (rect.width() - 6.0) / options.len().max(1) as f32;
+    let w = (rect.width() - 6.0) / columns as f32;
     let mut changed = false;
     for (i, (opt, text)) in options.iter().enumerate() {
-        let r = Rect::from_min_size(
-            pos2(rect.left() + 3.0 + i as f32 * w, rect.top() + 3.0),
-            vec2(w, rect.height() - 6.0),
-        );
+        let at = vec2((i % columns) as f32 * w, (i / columns) as f32 * h);
+        let r = Rect::from_min_size(rect.min + vec2(3.0, 3.0) + at, vec2(w, h));
         let resp = ui.interact(r, ui.scope_id().with((label, i)), Sense::click());
         let on = *v == *opt;
         resp.widget_info(|| {
@@ -323,6 +331,9 @@ fn frame(ui: &Ui, r: Rect, selected: bool, resp: &Response, paint: impl FnOnce(&
     // Inside the line around it, so nothing shows outside the round corners.
     paint(&ui.painter_at(r.shrink(0.75).intersect(ui.clip_rect())), r);
     let line = if selected {
+        // A gap, for the pictures that have the colour of the line.
+        let gap = Stroke::new(1.5, Tokens::BG1);
+        p.rect_stroke(r.shrink(2.0), R - 2, gap, StrokeKind::Inside);
         Stroke::new(2.0, Tokens::FOCUS)
     } else if resp.hovered() {
         Stroke::new(1.0, Tokens::TEXT3)

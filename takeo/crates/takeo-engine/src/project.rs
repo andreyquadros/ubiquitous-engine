@@ -113,7 +113,9 @@ impl ProjectDir {
             }
         };
         let before = notes.len();
+        let mut newer = false;
         for_each_path(&mut project, &mut |p, _| {
+            newer |= p.starts_with(takeo_scenery::PREFIX) && takeo_scenery::from_path(p).is_none();
             if let Some(clean) = confined(p) {
                 notes.push(format!("O caminho {p} saía da pasta do projeto."));
                 *p = clean;
@@ -122,6 +124,13 @@ impl ProjectDir {
         notes.extend(validate(&project));
         if notes.len() > before {
             repair(&mut project);
+        }
+        if newer {
+            // It stays in the document, for when the program is updated.
+            notes.push(
+                "O fundo é uma paisagem de uma versão mais nova do Takeo: atualize o programa para vê-la."
+                    .into(),
+            );
         }
         for m in me.missing(&project, false) {
             notes.push(format!("Arquivo não encontrado: {m}"));
@@ -824,6 +833,36 @@ mod tests {
     }
 
     #[test]
+    fn a_landscape_that_only_a_newer_version_has_is_told_once_and_kept() {
+        let (_t, d) = folder();
+        let open = |path: &str| {
+            let background = Background::Image {
+                path: path.into(),
+                blur: 0.0,
+                dim: 0.0,
+            };
+            let card = Card {
+                background: Some(background.clone()),
+                ..Default::default()
+            };
+            let mut p = Project::default();
+            p.canvas.background = background;
+            p.clips.push(Clip::card(card, 1_000_000));
+            d.save(&p).unwrap();
+            let o = ProjectDir::open_with_notes(&d.dir).unwrap();
+            assert_eq!(o.project.canvas.background, p.canvas.background);
+            assert!(
+                d.missing(&o.project, true).is_empty(),
+                "an export does not stop for it"
+            );
+            o.notes
+        };
+        assert_eq!(open("builtin:scenery/aurora"), [""; 0]);
+        let notes = open("builtin:scenery/moon");
+        assert!(matches!(&notes[..], [n] if n.contains("mais nova")), "{notes:?}");
+    }
+
+    #[test]
     fn a_full_path_is_not_followed() {
         let (t, d) = folder();
         let secret = t.path().join("segredo.png");
@@ -833,6 +872,7 @@ mod tests {
         p.canvas.background = Background::Image {
             path: path.clone(),
             blur: 0.0,
+            dim: 0.0,
         };
         p.brand.logo = Some(path.clone());
         p.takes.push(Take {

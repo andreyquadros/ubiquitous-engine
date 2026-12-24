@@ -3,10 +3,10 @@
 use crate::i18n::Lang;
 use crate::recorder::{FaceSize, Mode, Spot};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use takeo_core::autoedit::AutoEditOptions;
 use takeo_core::geom::Rect;
-use takeo_core::model::{BrandKit, ExportSettings};
+use takeo_core::model::{Background, BrandKit, ExportSettings};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -27,6 +27,8 @@ pub struct Settings {
     /// Applied to new projects.
     pub brand: BrandKit,
     pub export: ExportSettings,
+    /// `None` is the standard look.
+    pub background: Option<Background>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -49,6 +51,7 @@ impl Default for Settings {
                 resolution: 2160,
                 ..Default::default()
             },
+            background: None,
         }
     }
 }
@@ -196,12 +199,16 @@ impl Settings {
         std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
         Ok(std::fs::rename(&tmp, &f)?)
     }
+    fn data_dir() -> PathBuf {
+        dirs::data_local_dir().unwrap_or_default().join("Takeo")
+    }
     /// Downloaded speech models.
     pub fn models_dir() -> PathBuf {
-        dirs::data_local_dir()
-            .unwrap_or_default()
-            .join("Takeo")
-            .join("models")
+        Self::data_dir().join("models")
+    }
+    /// Copies the picture of `background` to where deleting its project does not reach it.
+    pub fn keep_picture(file: &Path) -> anyhow::Result<PathBuf> {
+        keep(&Self::data_dir().join("background"), file)
     }
     pub fn remember(&mut self, project: PathBuf) {
         self.recent.retain(|p| *p != project);
@@ -210,9 +217,47 @@ impl Settings {
     }
 }
 
+/// `dir` is only for this: once the new one is there, the one before is not used any more.
+fn keep(dir: &Path, file: &Path) -> anyhow::Result<PathBuf> {
+    // It gets its name last: for a Mac and for Windows, `Praia.jpg` and `praia.jpg` are the same file.
+    let (new, to) = (dir.join("new"), dir.join(file.file_name().unwrap_or_default()));
+    let copy = || {
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(&new, std::fs::read(file)?)?;
+        for old in std::fs::read_dir(dir)?.flatten().filter(|f| f.path() != new) {
+            let _ = std::fs::remove_file(old.path());
+        }
+        std::fs::rename(&new, &to)
+    };
+    copy().map_err(|e: std::io::Error| {
+        takeo_engine::explain(e.into(), &format!("não foi possível copiar {}", file.display()))
+    })?;
+    Ok(to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_last_picture_is_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let (dir, project) = (t.path().join("background"), t.path().join("Aula.takeo"));
+        std::fs::create_dir(&project).unwrap();
+        // The last two are the same file for a Mac and for Windows.
+        for name in ["escola.png", "Praia.jpg", "praia.jpg"] {
+            std::fs::write(project.join(name), name).unwrap();
+            let kept = keep(&dir, &project.join(name)).unwrap();
+            assert_eq!(kept, dir.join(name));
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "{name}");
+        }
+        let why = keep(&dir, &project.join("nada.png")).unwrap_err();
+        assert!(why.to_string().starts_with("não foi possível copiar"), "{why}");
+        // One that cannot be written, as when the disk is full: the settings still name the other.
+        std::fs::create_dir(dir.join("new")).unwrap();
+        assert!(keep(&dir, &project.join("escola.png")).is_err());
+        std::fs::remove_dir_all(&project).unwrap();
+        assert_eq!(std::fs::read(dir.join("praia.jpg")).unwrap(), b"praia.jpg");
+    }
     #[test]
     fn a_file_from_another_version_keeps_what_it_can() {
         let s: Settings =

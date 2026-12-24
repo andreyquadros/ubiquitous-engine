@@ -4,7 +4,7 @@ use parking_lot::{Mutex, MutexGuard};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::model::{Align, CursorSkin, FontFamily};
 use takeo_core::scene::*;
@@ -601,9 +601,80 @@ fn images_cover_fit_and_survive_missing_files() {
     });
     let mid = p.at(50, 50);
     assert!(mid[0] > 90 && mid[0] < 165, "{mid:?}");
-    for path in ["none.png", "bad.png", "", "../../etc/passwd"] {
+    for path in [
+        "none.png",
+        "bad.png",
+        "",
+        "../../etc/passwd",
+        "builtin:scenery/moon",
+    ] {
         assert_eq!(shot(image(path, true)).ink(0), None, "{path}");
     }
+}
+
+#[test]
+fn a_landscape_covers_every_shape_of_video() {
+    let s = takeo_scenery::find("dunes").expect("landscape");
+    let full = image::load_from_memory(s.full).expect("picture").into_rgba8();
+    for (w, h) in [(320, 180), (360, 640), (600, 600)] {
+        let rect = Rect::new(0.0, 0.0, w as f32, h as f32);
+        let p = draw(
+            w,
+            h,
+            vec![Draw::Image(Image {
+                path: s.path(),
+                rect,
+                radius: 0.0,
+                cover: true,
+                blur: 0.0,
+                rotation: 0.0,
+                opacity: 1.0,
+            })],
+        );
+        // The middle of the picture, never stretched.
+        let part = Rect::new(0.0, 0.0, 3840.0, 2160.0).fit(rect.w / rect.h);
+        let [x, y, pw, ph] = [part.x, part.y, part.w, part.h].map(|v| v as u32);
+        let cut = image::imageops::crop_imm(&full, x, y, pw, ph).to_image();
+        let want = image::imageops::thumbnail(&cut, w, h).into_raw();
+        let apart: u64 = p
+            .data
+            .iter()
+            .zip(&want)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        assert!(apart < 2 * want.len() as u64, "{w}×{h}: {apart}");
+    }
+}
+
+/// The preview draws for as long as it is told to: an editor at rest would never rest.
+#[test]
+fn a_landscape_given_up_while_it_opens_is_no_reason_to_go_on_drawing() {
+    let mut r = renderer();
+    let show = |r: &mut Renderer, path: &str| {
+        let picture = Image {
+            path: path.into(),
+            rect: Rect::new(0.0, 0.0, 1000.0, 600.0),
+            radius: 0.0,
+            cover: true,
+            blur: 0.0,
+            rotation: 0.0,
+            opacity: 1.0,
+        };
+        let frame = Frame {
+            width: 1000,
+            height: 600,
+            layers: vec![Draw::Image(picture)],
+        };
+        r.render(&frame, &mut Source::default()).expect("rendered");
+    };
+    show(&mut r, "builtin:scenery/lagoon");
+    let start = Instant::now();
+    while !r.needs_repaint() {
+        assert!(start.elapsed() < Duration::from_secs(60), "never opened");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    show(&mut r, "");
+    assert!(!r.needs_repaint());
 }
 
 // ---------------------------------------------------------------------------------------------- text

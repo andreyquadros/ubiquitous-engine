@@ -87,6 +87,9 @@ enum PlanOp {
         wrong: String,
         right: String,
     },
+    Background {
+        landscape: String,
+    },
 }
 impl PlanOp {
     /// Cuts come before what is checked against the moments that survive them, whatever the order in the answer.
@@ -98,6 +101,15 @@ impl PlanOp {
             _ => 3,
         }
     }
+}
+
+/// The look of the video belongs to the person: only their own words may change it.
+fn may_restyle(o: &DirectorOptions) -> bool {
+    !o.instructions.trim().is_empty()
+}
+/// Their names say what they show.
+pub(crate) fn landscapes() -> Vec<&'static str> {
+    takeo_scenery::ALL.iter().map(|s| s.slug).collect()
 }
 
 fn schema(o: &DirectorOptions) -> Value {
@@ -206,6 +218,9 @@ fn schema(o: &DirectorOptions) -> Value {
             ],
         ));
     }
+    if may_restyle(o) {
+        ops.push(op("background", &[("landscape", one_of(&landscapes(), ""))]));
+    }
     object(&[
         (
             "summary",
@@ -259,6 +274,11 @@ fn system_prompt(o: &DirectorOptions) -> String {
         s.push_str(
             "- zoom: where the result of an action matters and no existing zoom covers it, at most one every 8 \
              seconds.\n",
+        );
+    }
+    if may_restyle(o) {
+        s.push_str(
+            "- background: only when `author_request` asks for a landscape or a place behind the recording.\n",
         );
     }
     s.push_str(
@@ -525,6 +545,7 @@ impl<'a> Board<'a> {
             PlanOp::Chapter { .. } => o.chapters,
             PlanOp::LowerThird { .. } | PlanOp::Callout { .. } => o.overlays,
             PlanOp::Zoom { .. } => o.zooms,
+            PlanOp::Background { .. } => may_restyle(o),
             PlanOp::FixText { .. } => true,
         };
         if !allowed {
@@ -667,6 +688,13 @@ impl<'a> Board<'a> {
                 wrong: w,
                 right,
             } => self.fix(&sentence, &w, &right),
+            PlanOp::Background { landscape } => {
+                let s = takeo_scenery::find(landscape.trim())
+                    .ok_or_else(|| wrong(format!("unknown landscape {landscape:?}")))?;
+                let mut canvas = self.doc.canvas.clone();
+                canvas.set_background(canvas.background.picture(s.path()));
+                self.emit(vec![EditOp::SetCanvas { canvas }], |_| Ok(()))
+            }
         }
     }
 

@@ -559,7 +559,11 @@ fn schemas_fit_the_strict_modes() {
         say(json!({"layers": [{"shape": {"type": "text", "text": "Oi"}}]})),
     ]);
     let ai = s.ai(Provider::Anthropic);
-    run(&ai, &project(), &DirectorOptions::default()).unwrap();
+    let all = DirectorOptions {
+        instructions: "um fiorde no fundo".into(),
+        ..Default::default()
+    };
+    run(&ai, &project(), &all).unwrap();
     ai.motion("um texto", 1.0, &calm()).unwrap();
     for r in s.seen() {
         let mut unions = 0;
@@ -736,6 +740,33 @@ fn switched_off_edits_are_neither_offered_nor_accepted() {
     );
     let schema = s.seen()[0].json()["output_config"].to_string();
     assert!(!schema.contains("cut_speech") && !schema.contains("\"zoom\"") && schema.contains("chapter"));
+}
+
+/// The look of the video is a choice of the person: the automatic edit follows one, and never makes it.
+#[test]
+fn director_changes_the_background_only_when_asked() {
+    let direct = |instructions: &str| {
+        let answer = |name: &str| say(plan(json!([{"op": "background", "landscape": name}])));
+        let s = Server::new(vec![answer("monte-everest"), answer("fjord")]);
+        let o = DirectorOptions {
+            instructions: instructions.into(),
+            ..Default::default()
+        };
+        let p = project();
+        let d = run_by(&s.ai(Provider::Anthropic), &p, &o, ops::apply_ai).unwrap();
+        let sent = s.seen()[0].json();
+        let offered = sent["output_config"].to_string().contains("fjord");
+        assert_eq!(sent["system"].to_string().contains("- background:"), offered);
+        let q = after_by(&p, &d.ops, ops::apply_ai);
+        (offered, q.canvas.background, d.rejected.len())
+    };
+    let fjord = Background::Image {
+        path: "builtin:scenery/fjord".into(),
+        blur: 0.0,
+        dim: 0.0,
+    };
+    assert_eq!(direct("um fiorde atrás da gravação"), (true, fjord, 0));
+    assert_eq!(direct(" "), (false, Background::default(), 1));
 }
 
 #[test]
@@ -1345,6 +1376,39 @@ fn chat_fills_the_picture_for_a_presentation() {
     assert_eq!(q.camera_spans.len(), 1);
     let answers = s.seen()[1].json()["messages"].to_string();
     assert!(answers.contains("what must be") && answers.contains("camera_change"));
+}
+
+#[test]
+fn chat_puts_a_landscape_behind_the_recording() {
+    let calls = [
+        tool("a", "set_style", json!({"background": "aurora"})),
+        tool("b", "set_style", json!({"background": "monte-everest"})),
+    ];
+    let s = Server::new(vec![
+        stream("tool_use", &calls),
+        say(json!("Pronto.")),
+        say(json!("É a aurora boreal.")),
+    ]);
+    let ai = s.ai(Provider::Anthropic);
+    let mut p = project();
+    p.canvas.fit = ScreenFit::SmartCrop;
+    let r = ask_by(&ai, &p, &[(true, "uma aurora no fundo")], ops::apply).unwrap();
+    p = after_by(&p, &r.ops, ops::apply);
+    assert_eq!(p.canvas.fit, ScreenFit::Contain, "nothing would be seen of it");
+    assert!(
+        matches!(&p.canvas.background, Background::Image { path, .. } if path == "builtin:scenery/aurora"),
+        "{:?}",
+        p.canvas.background
+    );
+    ask_by(&ai, &p, &[(true, "que lugar é esse?")], ops::apply).unwrap();
+    // Every one is offered, one that does not exist is explained, and the one in use is known.
+    let seen = s.seen();
+    let offered = seen[0].json()["tools"].to_string();
+    assert!(takeo_scenery::ALL.iter().all(|s| offered.contains(s.slug)));
+    assert_eq!(seen[0].input()["project"]["style"]["background"], "mesh");
+    let answers = seen[1].json()["messages"].to_string();
+    assert!(answers.contains("or the name of a landscape"), "{answers}");
+    assert_eq!(seen[2].input()["project"]["style"]["background"], "aurora");
 }
 
 fn chat_with_an_openai_shaped_server(apply: Edit) {

@@ -4843,6 +4843,7 @@ dependencies = [
  "serde_json",
  "system-configuration",
  "takeo-core",
+ "takeo-scenery",
  "thiserror 2.0.21",
  "tracing",
  "ureq",
@@ -4882,6 +4883,7 @@ dependencies = [
  "takeo-engine",
  "takeo-media",
  "takeo-render",
+ "takeo-scenery",
  "takeo-speech",
  "tempfile",
  "tracing",
@@ -4968,6 +4970,7 @@ dependencies = [
  "takeo-core",
  "takeo-media",
  "takeo-render",
+ "takeo-scenery",
  "takeo-speech",
  "tempfile",
  "thiserror 2.0.21",
@@ -5017,6 +5020,7 @@ dependencies = [
  "sys-locale",
  "takeo-core",
  "takeo-media",
+ "takeo-scenery",
  "tempfile",
  "thiserror 2.0.21",
  "tiny-skia",
@@ -5024,6 +5028,13 @@ dependencies = [
  "unicode-script",
  "unicode-segmentation",
  "wgpu",
+]
+
+[[package]]
+name = "takeo-scenery"
+version = "0.1.0"
+dependencies = [
+ "image",
 ]
 
 [[package]]

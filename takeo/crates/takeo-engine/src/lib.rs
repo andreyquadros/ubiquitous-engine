@@ -46,7 +46,7 @@ fn names(v: &[String]) -> String {
 }
 
 /// The reason of a failure in terms that help the person: what a codec says when the disk fills up does not.
-pub(crate) fn explain(e: anyhow::Error, what: &str) -> anyhow::Error {
+pub fn explain(e: anyhow::Error, what: &str) -> anyhow::Error {
     if e.is::<Error>() {
         return e;
     }

@@ -12,6 +12,7 @@ takeo-core.workspace = true
 takeo-media.workspace = true
 takeo-capture.workspace = true
 takeo-render.workspace = true
+takeo-scenery.workspace = true
 takeo-ai.workspace = true
 takeo-speech.workspace = true
 anyhow.workspace = true
