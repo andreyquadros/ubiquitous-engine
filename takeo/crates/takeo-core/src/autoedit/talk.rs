@@ -185,42 +185,42 @@ pub(super) fn sentences<'a>(words: &'a [&'a Spoken]) -> impl Iterator<Item = &'a
     words.chunk_by(|a, b| !a.ends && b.at.start - a.at.end < PAUSE)
 }
 
-/// What people say when there is something to look at, `a|b` being one word or the other. Only whole expressions:
-/// "aqui" and "here" are said all the time without pointing at anything, "olha só" is how a sentence begins, "neste
-/// vídeo" how a lesson does and "aqui embaixo" how it ends.
-const POINTING: &[&str] = &[
+/// What people say when there is something to look at, by language: expressions between "/", in which `a|b` is one
+/// word or the other. Only whole expressions: "aqui" and "here" are said all the time without pointing at anything,
+/// "olha só" is how a sentence begins, "neste vídeo" how a lesson does and "aqui embaixo" how it ends.
+const POINTING: [&str; 3] = [
     // Portuguese
-    "vocês|você|como|já podem|pode|conseguem|consegue ver|observar|notar|enxergar",
-    "estão|está vendo aqui",
-    "dá pra|para ver",
-    "na|nessa|nesta|essa|esta|minha tela",
-    "repare|reparem|observem|notem|percebam|olhem|vejam",
-    "observe|note|perceba|veja que|como|aqui|esse|essa|este|esta|isso",
-    "olha|olhe aqui|isso|isto|esse|essa|este|esta|como",
-    "aqui temos|vemos|está|estão",
-    "aqui a gente tem|vê",
-    "aqui nós temos|vemos",
-    "canto superior|inferior|esquerdo|direito",
-    "nesse|neste|esse|este|desse|deste gráfico|slide|botão|menu|mapa|diagrama|desenho|esquema|código|texto|ícone",
-    "nessa|nesta|essa|esta|dessa|desta tabela|imagem|figura|planilha|página|janela|foto|aba|fórmula",
+    "vocês|você|como|já podem|pode|conseguem|consegue ver|observar|notar|enxergar / \
+     estão|está vendo aqui / \
+     dá pra|para ver / \
+     na|nessa|nesta|essa|esta|minha tela / \
+     repare|reparem|observem|notem|percebam|olhem|vejam / \
+     observe|note|perceba|veja que|como|aqui|esse|essa|este|esta|isso / \
+     olha|olhe aqui|isso|isto|esse|essa|este|esta|como / \
+     aqui temos|vemos|está|estão / \
+     aqui a gente tem|vê / \
+     aqui nós temos|vemos / \
+     canto superior|inferior|esquerdo|direito / \
+     nesse|neste|esse|este|desse|deste gráfico|slide|botão|menu|mapa|diagrama|desenho|esquema|código|texto|ícone / \
+     nessa|nesta|essa|esta|dessa|desta tabela|imagem|figura|planilha|página|janela|foto|aba|fórmula",
     // English
-    "you can|could see|notice",
-    "as you see",
-    "look at|here|how",
-    "take|have a look",
-    "notice that|how|the|this",
-    "the|my|this|your|on screen",
-    "here you|we have|see",
-    "this|that|these chart|charts|graph|table|slide|picture|image|figure|diagram|button|page|window|map|menu|code",
-    "top|bottom|upper|lower left|right",
+    "you can|could see|notice / \
+     as you see / \
+     look at|here|how / \
+     take|have a look / \
+     notice that|how|the|this / \
+     the|my|this|your|on screen / \
+     here you|we have|see / \
+     this|that|these chart|charts|graph|table|slide|picture|image|figure|diagram|button|page|window|map|menu|code / \
+     top|bottom|upper|lower left|right",
     // Spanish
-    "pueden|puedes|podemos|podéis ver|observar|notar",
-    "como ven|ves|vemos|veis",
-    "la|mi|esta|tu pantalla",
-    "miren|mirad|mira|mire|fíjense|fíjate|fijaos|observen este|esta|esto|aquí|cómo|la|el|en",
-    "aquí tenemos|vemos|está|están",
-    "este|ese gráfico|botón|menú|mapa|diagrama|dibujo|esquema|código|texto|icono",
-    "esta|esa tabla|gráfica|imagen|figura|diapositiva|hoja|página|ventana|foto|fórmula",
+    "pueden|puedes|podemos|podéis ver|observar|notar / \
+     como ven|ves|vemos|veis / \
+     la|mi|esta|tu pantalla / \
+     miren|mirad|mira|mire|fíjense|fíjate|fijaos|observen este|esta|esto|aquí|cómo|la|el|en / \
+     aquí tenemos|vemos|está|están / \
+     este|ese gráfico|botón|menú|mapa|diagrama|dibujo|esquema|código|texto|icono / \
+     esta|esa tabla|gráfica|imagen|figura|diapositiva|hoja|página|ventana|foto|fórmula",
 ];
 
 /// When the person points at the screen with words: that sentence, and a while to look.
@@ -231,6 +231,7 @@ pub(super) fn pointing(words: &[&Spoken]) -> Vec<TimeRange> {
     const UNTIL: Us = 8 * SEC;
     let phrases: Vec<Vec<Vec<&str>>> = POINTING
         .iter()
+        .flat_map(|list| list.split(" / "))
         .map(|p| p.split(' ').map(|w| w.split('|').collect()).collect())
         .collect();
     let mut v = vec![];
