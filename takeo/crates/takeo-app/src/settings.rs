@@ -4,7 +4,7 @@ use crate::i18n::Lang;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use takeo_core::autoedit::AutoEditOptions;
-use takeo_core::model::{BrandKit, ExportSettings};
+use takeo_core::model::{BrandKit, CameraStyle, ExportSettings};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -24,6 +24,8 @@ pub struct Settings {
     pub ai: AiPrefs,
     /// Applied to new projects.
     pub brand: BrandKit,
+    /// `None` is the camera as Takeo draws it.
+    pub camera: Option<CameraStyle>,
     pub export: ExportSettings,
 }
 impl Default for Settings {
@@ -42,6 +44,7 @@ impl Default for Settings {
             speech: SpeechPrefs::default(),
             ai: AiPrefs::default(),
             brand: BrandKit::default(),
+            camera: None,
             // Zooms stay sharp and the platforms compress a 4K upload less, even when the screen is smaller.
             export: ExportSettings {
                 resolution: 2160,

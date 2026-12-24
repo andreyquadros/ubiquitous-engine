@@ -279,6 +279,10 @@ crate::messages! {
     CenterFace: "Centralizar o rosto", "Center my face";
     CenterFaceHint: "Mantém você no meio, mesmo quando se mexe.", "Keeps you in the middle, even when you move.";
     Closeness: "Aproximação", "How close";
+    AlwaysLook: "Usar sempre este estilo", "Always use this style";
+    AlwaysLookHint: "As próximas gravações já começam com a câmera assim.", "The next recordings already start with the camera like this.";
+    AlwaysLookOn: "As próximas gravações começam com a câmera assim.", "The next recordings start with the camera like this.";
+    AlwaysLookOff: "Não usar mais", "Stop using it";
     Mirror: "Espelhar", "Mirror";
     ShrinkOnZoom: "Encolher durante o zoom", "Shrink while zoomed";
     ShrinkOnZoomHint: "Deixa livre o que está sendo mostrado.", "Keeps what is being shown clear.";

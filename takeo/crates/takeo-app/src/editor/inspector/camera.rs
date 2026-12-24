@@ -9,7 +9,9 @@ use crate::editor::kit::{self, percent, Slide};
 use crate::editor::stage::set_layout;
 use crate::editor::text::*;
 use crate::icons::regular as ic;
+use crate::settings::Settings;
 use crate::theme::Tokens;
+use crate::widgets::link;
 use egui::{vec2, Painter, Rect, Ui};
 use takeo_core::geom::Color;
 use takeo_core::model::*;
@@ -153,7 +155,7 @@ fn change(d: &mut Desk, f: impl FnOnce(&mut CameraStyle)) {
     tune(d, d.p().camera.clone(), |camera| EditOp::SetCamera { camera }, f);
 }
 
-pub fn show(ui: &mut Ui, d: &mut Desk) {
+pub fn show(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
     if !d.p().takes.iter().any(|t| t.camera.is_some()) {
         kit::empty(ui, ic::WEBCAM, t(K::NoCamera), t(K::NoCameraHint));
         return;
@@ -189,6 +191,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk) {
             &mut c.shrink_on_zoom,
         );
     });
+    always(ui, d, settings);
 }
 
 fn shape(ui: &mut Ui, d: &mut Desk) {
@@ -355,6 +358,24 @@ fn face(ui: &mut Ui, d: &mut Desk) {
         }
         .show(ui, &mut c.zoom);
     });
+}
+
+/// The look of this camera as that of the next recordings.
+fn always(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
+    ui.add_space(8.0);
+    let now = &d.p().camera;
+    if settings.camera.as_ref() == Some(now) {
+        kit::note(ui, t(K::AlwaysLookOn));
+        if link(ui, t(K::AlwaysLookOff)).clicked() {
+            settings.camera = None;
+        }
+    } else if link(ui, t(K::AlwaysLook))
+        .on_hover_text(t(K::AlwaysLookHint))
+        .clicked()
+    {
+        settings.camera = Some(now.clone());
+        d.say(t(K::AlwaysLookOn), false);
+    }
 }
 
 pub fn moment(ui: &mut Ui, d: &mut Desk, id: &Id) {

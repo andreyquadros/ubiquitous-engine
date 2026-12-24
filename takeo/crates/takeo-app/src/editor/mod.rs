@@ -25,6 +25,7 @@ mod work;
 use crate::app::{Go, Shell};
 use crate::icons::regular as ic;
 use crate::said::said;
+use crate::settings::Settings;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::icon_button;
 use desk::{Ask, Desk, Sel, Side, Tab, Toast};
@@ -249,7 +250,7 @@ impl Editor {
                 self.stage.ui(ui, &mut self.desk, &mut self.preview, &now);
             });
         } else {
-            self.panels(ui, &now, ai.clone(), &mut go);
+            self.panels(ui, &now, ai.clone(), &mut shell.settings, &mut go);
         }
 
         let ctx = ui.ctx().clone();
@@ -312,7 +313,14 @@ impl Editor {
         }
     }
 
-    fn panels(&mut self, ui: &mut Ui, now: &preview::Now, ai: Option<AiConfig>, go: &mut Option<Go>) {
+    fn panels(
+        &mut self,
+        ui: &mut Ui,
+        now: &preview::Now,
+        ai: Option<AiConfig>,
+        settings: &mut Settings,
+        go: &mut Option<Go>,
+    ) {
         let size = ui.available_size();
         Panel::top(egui::Id::unique("bar"))
             .exact_size(52.0)
@@ -333,7 +341,9 @@ impl Editor {
             .resizable(false)
             .exact_size(inspector::WIDTH)
             .frame(Frame::new().fill(Tokens::BG1))
-            .show(ui, |ui| inspector::show(ui, &mut self.desk, ai.is_some()));
+            .show(ui, |ui| {
+                inspector::show(ui, &mut self.desk, ai.is_some(), settings)
+            });
         if self.side_free {
             let roomy = size.x >= 1240.0;
             self.desk.side = (roomy && !self.desk.p().clips.is_empty()).then_some(Side::Transcript);

@@ -49,7 +49,7 @@ fn the_whole_panel_can_be_reached() {
             K::Intensity,
             K::EdgeDistance,
             K::Closeness,
-            K::ShrinkOnZoom,
+            K::AlwaysLook,
         ]
         .into_iter()
         .enumerate()
@@ -58,6 +58,8 @@ fn the_whole_panel_can_be_reached() {
             r.settle();
             r.shot(&format!("camera-small-{n}-{tag}"));
         }
+        r.click(t(K::AlwaysLook));
+        r.h.get_by_label(t(K::AlwaysLookOff));
     }
 }
 
@@ -225,6 +227,26 @@ fn a_click_on_the_webcam_opens_its_panel() {
     r.settle();
     assert_eq!((r.d().tab, r.d().sel.clone()), (Tab::Camera, Sel::None));
     r.h.get_by_label(t(K::LooksTitle));
+}
+
+#[test]
+fn a_look_can_be_that_of_every_recording() {
+    let mut r = panel(Lang::PtBr, TALL);
+    r.click(t(K::LookCard));
+    let mine = r.camera().clone();
+    let before = r.p().clone();
+    r.click(t(K::AlwaysLook));
+    let kept = |r: &Rig| r.h.state().shell.settings.camera.clone();
+    assert_eq!(kept(&r), Some(mine.clone()));
+    assert_eq!(*r.p(), before, "this video is not changed by it");
+    assert_eq!(r.h.query_all_by_label(t(K::AlwaysLook)).count(), 0);
+    // Another look does not change it, and can take its place.
+    r.click(t(K::LookNeon));
+    assert_eq!(kept(&r), Some(mine));
+    r.click(t(K::AlwaysLook));
+    assert_eq!(kept(&r).as_ref(), Some(r.camera()));
+    r.click(t(K::AlwaysLookOff));
+    assert_eq!(kept(&r), None);
 }
 
 #[test]

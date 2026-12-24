@@ -187,6 +187,7 @@ impl Platform for Native {
             take,
             &takeo_engine::NewProject {
                 brand,
+                camera: s.camera.clone(),
                 export: s.export.clone(),
                 ..Default::default()
             },
