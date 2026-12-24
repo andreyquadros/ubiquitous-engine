@@ -175,10 +175,11 @@ impl Images {
 }
 
 fn open(s: &Scenery, width: u32) -> image::RgbaImage {
-    let lost = |e: &std::io::Error| tracing::warn!("landscape {}: {e}", s.slug);
-    let full = (width > 640).then(|| s.full().inspect_err(lost).ok()).flatten();
-    // A landscape without detail is better than none, when the installation lost its file.
-    let img = image::load_from_memory(full.as_deref().unwrap_or(s.thumb)).unwrap_or_default();
+    let large = || image::load_from_memory(&s.full()?);
+    let lost = |e: &image::ImageError| tracing::warn!("landscape {}: {e}", s.slug);
+    let large = (width > 640).then(large).and_then(|r| r.inspect_err(lost).ok());
+    // The large ones are files of the installation, and files get lost: better without detail than without it.
+    let img = large.unwrap_or_else(|| image::load_from_memory(s.thumb).unwrap_or_default());
     let img = match img.width().cmp(&width) {
         Ordering::Equal => img,
         Ordering::Greater => img.thumbnail_exact(width, width * 9 / 16),
@@ -421,6 +422,23 @@ mod tests {
         }
         assert_eq!(all.scenery.len(), SCENERY);
         assert_eq!(all.scenery[0].0, "silk-coral");
+    }
+
+    #[test]
+    fn a_landscape_that_lost_its_file_is_there_without_detail() {
+        let dunes = takeo_scenery::find("dunes").expect("landscape");
+        let lost = Scenery {
+            slug: "lost",
+            ..*dunes
+        };
+        let (whole, small) = (open(dunes, 1280), open(&lost, 1280));
+        assert_eq!(whole.dimensions(), (1280, 720));
+        assert_eq!(small.dimensions(), (1280, 720));
+        let apart = whole
+            .iter()
+            .zip(small.iter())
+            .map(|(a, b)| u64::from(a.abs_diff(*b)));
+        assert!(apart.sum::<u64>() / (whole.len() as u64) < 8);
     }
 
     #[test]
