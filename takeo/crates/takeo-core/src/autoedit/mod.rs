@@ -548,7 +548,7 @@ fn same_moment(a: &Span, b: &Span) -> bool {
 // -------------------------------------------------------------------------------------------- camera
 
 /// Shorter than this, going full screen and back is only agitation.
-const MIN_FULL: Us = 2500 * MS;
+pub const MIN_FULL: Us = 2500 * MS;
 /// Someone may talk for minutes over a slide without touching the mouse, and the slide must be seen: that is as
 /// long as a greeting lasts for whoever did not ask for the camera whenever they only talk.
 const MAX_FULL: Us = 15 * SEC;

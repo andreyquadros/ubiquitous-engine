@@ -5,7 +5,9 @@ use crate::json::{clean, token};
 use crate::json::{r1, tokens};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use takeo_core::model::{Clip, ClipSource, Cut, CutReason, Project, Word};
+use takeo_core::model::{
+    Anchor, CameraLayout, CameraSpan, Clip, ClipSource, Cut, CutReason, Origin, Project, Word,
+};
 use takeo_core::telemetry::{Click, Telemetry};
 use takeo_core::time::{TimeRange, Us, MS, SEC};
 use takeo_core::timeline::TimelineMap;
@@ -28,6 +30,8 @@ pub(crate) struct Snapshot<'a> {
     pub clicks: Vec<(String, String, String, Click)>,
     /// (id, clip, cut)
     pub cuts: Vec<(String, String, Cut)>,
+    /// (id, moment at which the camera fills the picture). Where the face is stays on this computer.
+    pub cameras: Vec<(String, CameraSpan)>,
 }
 
 pub(crate) fn words_of<'a>(p: &'a Project, take: &str) -> &'a [Word] {
@@ -115,12 +119,19 @@ impl<'a> Snapshot<'a> {
                 cuts.push((format!("k{}", cuts.len() + 1), clip.id.clone(), c.clone()));
             }
         }
+        let full =
+            |s: &&CameraSpan| s.layout == CameraLayout::Full && matches!(s.span.anchor, Anchor::Take { .. });
+        let cameras = project.camera_spans.iter().filter(full);
         Self {
             project,
             map: TimelineMap::new(project),
             sentences,
             clicks,
             cuts,
+            cameras: cameras
+                .enumerate()
+                .map(|(i, s)| (format!("f{}", i + 1), s.clone()))
+                .collect(),
         }
     }
 
@@ -194,13 +205,25 @@ impl<'a> Snapshot<'a> {
             v["existing_zooms"] = p
                 .zooms
                 .iter()
-                .filter(|z| z.origin != takeo_core::model::Origin::Ai)
+                .filter(|z| z.origin != Origin::Ai)
                 .filter_map(|z| match &z.span.anchor {
-                    takeo_core::model::Anchor::Take { take }
-                    | takeo_core::model::Anchor::TakePoint { take } => Some(json!({
+                    Anchor::Take { take } | Anchor::TakePoint { take } => Some(json!({
                         "take": self.take_name(take), "start": r1(z.span.start), "end": r1(z.span.end),
                     })),
-                    takeo_core::model::Anchor::Timeline => None,
+                    Anchor::Timeline => None,
+                })
+                .collect();
+        }
+        if !self.cameras.is_empty() {
+            v["full_camera"] = self
+                .cameras
+                .iter()
+                .filter_map(|(id, s)| match &s.span.anchor {
+                    Anchor::Take { take } => Some(json!({
+                        "id": id, "take": self.take_name(take), "start": r1(s.span.start), "end": r1(s.span.end),
+                        "by_author": s.origin == Origin::Manual,
+                    })),
+                    _ => None,
                 })
                 .collect();
         }
