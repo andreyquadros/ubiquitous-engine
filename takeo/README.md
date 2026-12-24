@@ -17,6 +17,8 @@ monta o vídeo. Depois é só ajustar o que quiser e exportar. Para macOS 13 ou 
 - **Edita sozinho**, sem internet e sem chave: cortes de pausas, hesitações e recomeços, zoom nos cliques, zoom que
   segue o mouse, câmera que cresce na saudação, tela cheia durante apresentações, cartão de abertura.
 - **Legenda** com reconhecimento de voz no próprio computador, em cinco estilos.
+- **Webcam do seu jeito**: oito estilos prontos, ou o formato (redondo, quadrado, retangular), os cantos, o contorno de
+  uma ou duas cores e a sombra que você escolher.
 - **Animações**: textos, tarjas, chamadas, setas, destaques, áreas ocultas, cartões, transições e gráficos em movimento.
 - **IA com a sua chave** (Anthropic, OpenAI, Gemini, Groq ou servidor compatível): melhora os cortes, cria títulos,
   capítulos e animações, traduz as legendas e edita por conversa.
