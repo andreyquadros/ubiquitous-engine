@@ -19,6 +19,7 @@ cpal = "0.18.2"
 crossbeam-channel.workspace = true
 image.workspace = true
 parking_lot.workspace = true
+rustface = { version = "=0.1.7", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

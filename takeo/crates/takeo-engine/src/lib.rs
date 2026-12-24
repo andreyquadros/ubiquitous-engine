@@ -5,6 +5,7 @@ mod camera;
 mod decode;
 mod demo;
 mod export;
+mod face;
 mod pipeline;
 mod player;
 mod project;
