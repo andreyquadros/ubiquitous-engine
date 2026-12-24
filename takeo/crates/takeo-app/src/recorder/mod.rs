@@ -30,7 +30,7 @@ pub use place::Spot;
 pub use remind::remind_me;
 
 use crate::platform::{Meter, Platform};
-use crate::said::{said, sentence};
+use crate::said::sentence;
 use crate::settings::{RecordPrefs, Settings};
 use crate::widgets::Tone;
 use camera::{Look, Order};
@@ -66,7 +66,7 @@ crate::messages! {
     NeedMic: "Libere o microfone para gravar a sua voz.", "Allow the microphone to record your voice.";
     NeedInput: "Libere o monitoramento de entrada para gravar os cliques e atalhos.", "Allow input monitoring to record clicks and shortcuts.";
     Gone: "A janela ou a tela escolhida não está mais aberta. Escolha outra.", "The window or display you chose is no longer open. Choose another.";
-    DeviceLost: "Não foi possível usar {name}. Veja se outro programa está com ele.", "Could not use {name}. Check if another program is using it.";
+    NotStarted: "A gravação não começou. {why}", "The recording did not start. {why}";
     Wait: "Um instante: ainda estou procurando a câmera e o microfone.", "One moment: I am still looking for the camera and the microphone.";
     ChooseWindow: "Escolha uma janela.", "Choose a window.";
     ChooseArea: "Escolha uma área da tela.", "Choose an area of the screen.";
@@ -86,7 +86,7 @@ pub fn explain(e: &CaptureError) -> String {
         })
         .into(),
         CaptureError::SourceGone => t(K::Gone).into(),
-        CaptureError::Device(name) => tf(K::DeviceLost, &[("name", &said(name))]),
+        CaptureError::Device(why) => tf(K::NotStarted, &[("why", &sentence(why))]),
         CaptureError::Backend(s) => sentence(s),
         CaptureError::Io(e) => sentence(e),
     }

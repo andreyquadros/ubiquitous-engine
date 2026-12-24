@@ -184,6 +184,8 @@ impl Capture {
         )
         .map_err(|e| match e.hr {
             E_ACCESSDENIED if mic => CaptureError::Permission(Permission::Microphone),
+            // Most of these errors do not say what they are about.
+            _ if mic => CaptureError::Device(format!("microfone: {e}")),
             _ => CaptureError::Device(e.to_string()),
         })
     }

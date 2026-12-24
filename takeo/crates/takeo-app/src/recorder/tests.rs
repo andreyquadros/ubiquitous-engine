@@ -763,8 +763,34 @@ fn a_device_that_fails_goes_back_to_the_choices_and_leaves_nothing_behind() {
         let s = sh.state();
         s.phase == Phase::Setup && s.notice.is_some()
     });
-    assert!(sh.state().current_notice().is_some_and(|n| n.1.contains("Yeti")));
+    let why = sh.state().current_notice().map(|n| n.1.to_owned());
+    let whole = "A gravação não começou. Microfone: o dispositivo não está conectado.";
+    assert_eq!(why.as_deref(), Some(whole));
     assert_eq!(std::fs::read_dir(h.state().folder.path()).unwrap().count(), 0);
+}
+
+/// Windows ends with a code and with words of its own, and the Mac begins with the name of the device.
+#[test]
+fn why_a_recording_did_not_start_is_said_in_one_language() {
+    let all = [
+        (
+            "a câmera não abriu; talvez outro programa a esteja usando (0xC00D3704 In use.)",
+            "A gravação não começou. A câmera não abriu; talvez outro programa a esteja usando (0xC00D3704 In use.).",
+            "The recording did not start. The camera did not open; perhaps another program is using it (0xC00D3704 In use.).",
+        ),
+        (
+            "câmera: o dispositivo não está conectado",
+            "A gravação não começou. Câmera: o dispositivo não está conectado.",
+            "The recording did not start. Camera: the device is not connected.",
+        ),
+    ];
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        for (why, pt, en) in all {
+            let said = explain(&CaptureError::Device(why.into()));
+            assert_eq!(said, if lang == Lang::En { en } else { pt });
+        }
+    }
 }
 
 #[test]
@@ -1224,7 +1250,7 @@ fn when_it_cannot_start_over_the_card_comes_back_and_says_why() {
         s.phase == Phase::Setup && s.notice.is_some()
     });
     h.run_steps(2);
-    assert!(sees(&h, "Não foi possível usar Yeti"));
+    assert!(sees(&h, "A gravação não começou."));
     assert!(projects(&h).is_empty());
     // And everything on it is alive again.
     until(&mut h, "camera", |_| sh.state().look == Look::Live);
