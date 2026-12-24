@@ -219,6 +219,12 @@ fn process_of(h: HWND) -> u32 {
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
     pid
 }
+fn class_of(h: HWND) -> String {
+    let mut c = [0u16; 256];
+    // SAFETY: a query that takes any window handle, and a buffer with its real size.
+    unsafe { GetClassNameW(h, &mut c) };
+    from_wide(&c)
+}
 /// Front to back.
 fn top_level() -> Vec<HWND> {
     unsafe extern "system" fn each(h: HWND, out: LPARAM) -> BOOL {
@@ -264,12 +270,10 @@ pub fn presenting(display: u64) -> bool {
                 if cloaked != 0 {
                     return None;
                 }
-                let mut c = [0u16; 256];
-                GetClassNameW(h, &mut c);
                 (
                     WINDOW_STYLE(GetWindowLongPtrW(h, GWL_STYLE) as u32),
                     WINDOW_EX_STYLE(GetWindowLongPtrW(h, GWL_EXSTYLE) as u32),
-                    from_wide(&c),
+                    class_of(h),
                 )
             };
             // The desktop covers the monitor by nature, and so do the sheets of drawing and performance tools,
@@ -305,10 +309,9 @@ fn describe(h: HWND) -> Option<WindowInfo> {
         if cloaked != 0 {
             return None;
         }
-        let (mut t, mut c) = ([0u16; 512], [0u16; 256]);
+        let mut t = [0u16; 512];
         GetWindowTextW(h, &mut t);
-        GetClassNameW(h, &mut c);
-        (from_wide(&t), from_wide(&c))
+        (from_wide(&t), class_of(h))
     };
     let desktop = [
         "Progman",
@@ -389,6 +392,10 @@ fn file_description(path: &str) -> Option<String> {
     }
 }
 
+/// The class of a window of the event loop that Windows takes for visible and does not draw, because nobody ever told
+/// how opaque it is: `exclude` would put a white square in the corner of the screen.
+const EVENTS: &str = "Winit Thread Event Target";
+
 /// # Safety
 /// `h` is a window of this process.
 unsafe fn exclude(h: HWND) -> windows::core::Result<()> {
@@ -424,6 +431,7 @@ impl Unseen {
                 if !IsWindowVisible(h).as_bool()
                     || GetWindowDisplayAffinity(h, &mut now).is_err()
                     || now != WDA_NONE.0
+                    || class_of(h) == EVENTS
                 {
                     continue;
                 }
@@ -676,5 +684,47 @@ pub fn request_permission(p: Permission) {
     // Up to 32 it is an error code, a leftover of 16-bit Windows.
     if r.0 as usize <= 32 {
         tracing::warn!(code = r.0 as usize, "the settings page did not open");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        DefWindowProcW(h, msg, w, l)
+    }
+    /// The same that winit does.
+    fn window(class: &str) -> HWND {
+        let name = wide(class);
+        // SAFETY: the name lives longer than the calls, and `proc` as long as the program.
+        unsafe {
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(proc),
+                lpszClassName: PCWSTR(name.as_ptr()),
+                ..Default::default()
+            });
+            let ex = WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+            let (name, text) = (PCWSTR(name.as_ptr()), PCWSTR::null());
+            let h = CreateWindowExW(ex, name, text, WS_OVERLAPPED, 0, 0, 0, 0, None, None, None, None);
+            let h = h.expect("window");
+            SetWindowLongPtrW(h, GWL_STYLE, (WS_VISIBLE | WS_POPUP).0 as isize);
+            h
+        }
+    }
+
+    #[test]
+    fn hiding_our_windows_from_the_recording_shows_none_to_the_person() {
+        let (events, sheet) = (window(EVENTS), window("Takeo test sheet"));
+        Unseen::default().refresh();
+        // SAFETY: a query on the windows above, which this thread destroys.
+        let [events_drawn, sheet_drawn] = unsafe {
+            [events, sheet].map(|h| {
+                let told = GetLayeredWindowAttributes(h, None, None, None).is_ok();
+                DestroyWindow(h).expect("destroyed");
+                told
+            })
+        };
+        assert!(sheet_drawn && !events_drawn, "{sheet_drawn} {events_drawn}");
     }
 }
