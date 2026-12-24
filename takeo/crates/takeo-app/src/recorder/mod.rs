@@ -638,6 +638,8 @@ fn loader(sh: &Arc<Shared>, rx: &Receiver<Load>) {
         // Several requests of the same kind while the last one was being answered are one.
         let all: Vec<Load> = first.into_iter().chain(rx.try_iter()).collect();
         if all.contains(&Load::End) {
+            // Here, where nobody waits: the windows, which also hold them, are let go by the interface.
+            sh.stop_listening();
             return;
         }
         let due = sh.state().phase == Phase::Setup && Instant::now() >= lists;
@@ -1108,6 +1110,11 @@ impl Drop for Recorder {
     fn drop(&mut self) {
         // They close now: a thread that is still ending must not call one back.
         self.shared.windows.lock().clear();
+        {
+            // A test that is playing stops.
+            let mut s = self.shared.state();
+            (s.trial, s.chime) = (None, None);
+        }
         // The threads hold the shared state, which holds the channels: they have to be told to end.
         self.shared.job(Job::End);
         self.shared.load(Load::End);

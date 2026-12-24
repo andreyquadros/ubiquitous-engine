@@ -1216,6 +1216,32 @@ fn the_camera_is_open_only_while_it_is_wanted() {
 }
 
 #[test]
+fn nothing_goes_on_after_the_recorder_closes() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "listening", |_| {
+        sh.meter.lock().is_some() && sh.system.lock().is_some()
+    });
+    // Both tests are playing.
+    h.state().fake.play_waits.store(true, Relaxed);
+    click(&mut h, "Testar");
+    until(&mut h, "one", |d| d.fake.played.lock().len() == 1);
+    click(&mut h, "Tocar um som");
+    until(&mut h, "both", |d| d.fake.played.lock().len() == 2);
+    h.state_mut().rec = None;
+    // The windows, like this test, may hold on to it for a moment. The threads do not.
+    let ended = || Arc::strong_count(&sh) == 1 && sh.meter.lock().is_none() && sh.system.lock().is_none();
+    for _ in 0..400 {
+        if ended() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{} still hold it", Arc::strong_count(&sh) - 1);
+}
+
+#[test]
 fn a_camera_that_does_not_open_says_so_and_waits_to_be_told() {
     let _turn = speak(Lang::PtBr);
     let fake = Fake::default();
