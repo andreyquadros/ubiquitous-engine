@@ -9,7 +9,7 @@ use crate::said::said;
 use crate::theme::Tokens;
 use crate::widgets::icon_button;
 use egui::{RichText, Ui};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -31,6 +31,7 @@ enum Done {
     Logo(String),
     Take(Box<Take>),
     Zooms(Vec<Zoom>),
+    Faces(HashMap<Id, Vec<FaceAt>>),
     Translated(Vec<(Id, Translation)>),
     Meta(Metadata),
     Motion(MotionScene),
@@ -39,12 +40,16 @@ struct Job {
     label: String,
     cancel: Arc<AtomicBool>,
     rx: Receiver<Result<Done, String>>,
+    /// It looks for the face of the person: only one does.
+    face: bool,
 }
 #[derive(Default)]
 pub struct Work {
     jobs: Vec<Job>,
     /// Files handed over outside a pass.
     pub later: Vec<PathBuf>,
+    /// Recordings in which the face was already looked for since the project was opened.
+    looked: HashSet<Id>,
 }
 impl Drop for Work {
     fn drop(&mut self) {
@@ -94,7 +99,7 @@ impl Work {
         ctx: &egui::Context,
         label: String,
         f: impl FnOnce(&AtomicBool) -> anyhow::Result<Done> + Send + 'static,
-    ) {
+    ) -> &mut Job {
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let (stop, ctx) = (cancel.clone(), ctx.clone());
@@ -103,7 +108,14 @@ impl Work {
             let _ = tx.send(f(&stop).map_err(|e| said(&e)));
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         });
-        self.jobs.push(Job { label, cancel, rx });
+        self.jobs.push(Job {
+            label,
+            cancel,
+            rx,
+            face: false,
+        });
+        let last = self.jobs.len() - 1;
+        &mut self.jobs[last]
     }
 
     pub fn busy(&self) -> Option<&str> {
@@ -183,6 +195,34 @@ impl Work {
         });
     }
 
+    pub fn looking(&self) -> bool {
+        self.jobs.iter().any(|j| j.face)
+    }
+    /// Looks for the face in the recordings in which nobody did. By itself only once for each: when it was stopped or
+    /// failed, the person asks for it `again`.
+    pub fn face(&mut self, ctx: &egui::Context, d: &Desk, engine: &Arc<dyn Engine>, again: bool) {
+        if self.looking() {
+            return;
+        }
+        if again {
+            self.looked.clear();
+        }
+        let p = d.doc.p().clone();
+        let new = |t: &&Take| t.camera.is_some() && t.faces.is_none() && !self.looked.contains(&t.id);
+        let takes: Vec<Take> = p.takes.iter().filter(new).cloned().collect();
+        if takes.is_empty() {
+            return;
+        }
+        self.looked.extend(takes.iter().map(|t| t.id.clone()));
+        let (engine, dir) = (engine.clone(), d.doc.dir.clone());
+        self.run(ctx, t(K::FindingFace).into(), move |stop| {
+            let look = |t: Take| Ok((t.id.clone(), engine.find_faces(&dir, &t, stop)?));
+            let found: anyhow::Result<_> = takes.into_iter().map(look).collect();
+            Ok(Done::Faces(found?))
+        })
+        .face = true;
+    }
+
     pub fn ask(&mut self, ctx: &egui::Context, d: &Desk, engine: &Arc<dyn Engine>, cfg: AiConfig, what: Ask) {
         let (engine, p) = (engine.clone(), d.doc.p().clone());
         match what {
@@ -214,8 +254,8 @@ impl Work {
                     Ok(Done::Translated(out))
                 })
             }
-            _ => {}
-        }
+            _ => return,
+        };
     }
 
     pub fn poll(&mut self, d: &mut Desk) {
@@ -255,6 +295,13 @@ impl Work {
         if let Some(i) = stop {
             self.jobs.remove(i).cancel.store(true, Relaxed);
         }
+    }
+}
+
+/// Only where nobody had looked: the project may have changed since the job began.
+fn keep_faces(p: &mut Project, mut found: HashMap<Id, Vec<FaceAt>>) {
+    for t in p.takes.iter_mut().filter(|t| t.faces.is_none()) {
+        t.faces = found.remove(&t.id);
     }
 }
 
@@ -346,6 +393,13 @@ fn finish(d: &mut Desk, done: Done) {
                 };
                 d.say(text, true);
             }
+        }
+        Done::Faces(found) => {
+            let seen = found.values().any(|f| !f.is_empty());
+            let mut p = d.p().clone();
+            keep_faces(&mut p, found);
+            d.doc.replace(p);
+            d.say(t(if seen { K::FaceFound } else { K::NoFace }), seen);
         }
         Done::Translated(list) => {
             let mut captions = d.p().captions.clone();

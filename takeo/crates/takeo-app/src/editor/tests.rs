@@ -37,6 +37,11 @@ struct Fake {
     think: AtomicBool,
     copy: AtomicBool,
     begin: AtomicBool,
+    /// The same, for what looks for the person in the camera.
+    search: AtomicBool,
+    /// What it finds, and in which recordings it looked.
+    faces: Mutex<Vec<FaceAt>>,
+    looked: Mutex<Vec<Id>>,
     /// The recording that each automatic edit was limited to.
     only: Mutex<Vec<Option<String>>>,
     fail_save: AtomicBool,
@@ -301,6 +306,13 @@ impl Engine for Fake {
                 "Não foi possível falar com a OpenAI, então títulos e capítulos ficaram de fora.".into(),
             ],
         })
+    }
+    fn find_faces(&self, _: &ProjectDir, take: &Take, cancel: &AtomicBool) -> Result<Vec<FaceAt>> {
+        self.looked.lock().push(take.id.clone());
+        while self.search.load(Relaxed) && !cancel.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        Ok(self.faces.lock().clone())
     }
     fn export(
         &self,
@@ -853,6 +865,8 @@ fn dragging_the_camera_near_a_corner_leaves_it_in_that_corner() {
         "{:?}",
         r.p().camera.layout
     );
+    // The panel that it opened found the face before the button came up: a step of its own, after the whole gesture.
+    r.key(Modifiers::COMMAND, Key::Z);
     r.undone(&before);
 }
 

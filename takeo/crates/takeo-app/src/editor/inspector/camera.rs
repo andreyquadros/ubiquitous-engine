@@ -2,7 +2,7 @@
 
 use super::portrait::{self, CORAL, VIOLET};
 use super::tune;
-use crate::editor::desk::{Desk, Sel};
+use crate::editor::desk::{Ask, Desk, Sel};
 use crate::editor::doc::number;
 use crate::editor::geometry::active;
 use crate::editor::kit::{self, percent, Slide};
@@ -358,6 +358,20 @@ fn face(ui: &mut Ui, d: &mut Desk) {
         }
         .show(ui, &mut c.zoom);
     });
+    if !d.p().camera.center_face {
+        return;
+    }
+    let p = d.doc.p().clone();
+    let mut faces = p.takes.iter().filter(|t| t.camera.is_some()).map(|t| &t.faces);
+    if faces.clone().any(|f| f.is_none()) {
+        if d.looking {
+            kit::note(ui, t(K::FindingFace));
+        } else if kit::wide(ui, t(K::FindFace)).clicked() {
+            d.ask = Some(Ask::Face);
+        }
+    } else if faces.all(|f| f.as_ref().is_some_and(|f| f.is_empty())) {
+        kit::note(ui, t(K::NoFace));
+    }
 }
 
 /// The look of this camera as that of the next recordings.

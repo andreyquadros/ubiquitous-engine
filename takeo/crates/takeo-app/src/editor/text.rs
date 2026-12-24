@@ -279,6 +279,10 @@ crate::messages! {
     CenterFace: "Centralizar o rosto", "Center my face";
     CenterFaceHint: "Mantém você no meio, mesmo quando se mexe.", "Keeps you in the middle, even when you move.";
     Closeness: "Aproximação", "How close";
+    FindingFace: "Procurando o seu rosto…", "Looking for your face…";
+    FindFace: "Procurar o meu rosto", "Look for my face";
+    FaceFound: "Achei o seu rosto: ele fica no meio da câmera.", "Your face was found: it stays in the middle of the camera.";
+    NoFace: "Não achei um rosto nesta gravação.", "No face was found in this recording.";
     AlwaysLook: "Usar sempre este estilo", "Always use this style";
     AlwaysLookHint: "As próximas gravações já começam com a câmera assim.", "The next recordings already start with the camera like this.";
     AlwaysLookOn: "As próximas gravações começam com a câmera assim.", "The next recordings start with the camera like this.";

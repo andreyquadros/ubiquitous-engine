@@ -199,7 +199,10 @@ impl Editor {
         // What arrives during the automatic edit goes on top of its result, or it would be replaced with it.
         if !self.auto.holds() {
             self.assistant.poll(d);
-            self.work.poll(d);
+            // In the middle of a gesture it would cut its undo step in two.
+            if ctx.input(|i| !i.pointer.any_down() && !i.pointer.any_released()) {
+                self.work.poll(d);
+            }
         }
         if let Some((what, rx)) = &self.picking {
             match rx.try_recv() {
@@ -251,6 +254,14 @@ impl Editor {
             });
         } else {
             self.panels(ui, &now, ai.clone(), &mut shell.settings, &mut go);
+            let d = &self.desk;
+            let camera = &d.p().camera;
+            // Whoever comes to dress the camera sees it with the face in the middle, without asking.
+            let wanted = d.tab == Tab::Camera && d.sel == Sel::None && camera.enabled && camera.center_face;
+            if wanted && !self.auto.holds() {
+                self.work.face(ui.ctx(), &self.desk, &self.engine, false);
+            }
+            self.desk.looking = self.work.looking();
         }
 
         let ctx = ui.ctx().clone();
@@ -651,6 +662,7 @@ impl Editor {
             Ask::OpenAiSettings => *go = Some(Go::Settings(crate::prefs::Tab::Ai)),
             Ask::AutoEdit => self.auto.ask(),
             Ask::AutoZoom(scale) => self.work.zooms(ctx, d, &self.engine, scale),
+            Ask::Face => self.work.face(ctx, d, &self.engine, true),
             Ask::Pen => match self.stage.pen.take() {
                 Some(pen) => {
                     pen.commit(d);

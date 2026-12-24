@@ -86,6 +86,8 @@ pub struct Desk {
     /// The transcript scrolls to this moment.
     pub reveal: Option<Us>,
     pub drawing: bool,
+    /// The face of the person is being looked for.
+    pub looking: bool,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
@@ -101,6 +103,8 @@ pub enum Ask {
     OpenAiSettings,
     /// Zooms on the clicks, made again with this strength.
     AutoZoom(f32),
+    /// Looks for the person's face again.
+    Face,
     Translate(String),
     Metadata,
     Motion(String),
@@ -126,6 +130,7 @@ impl Desk {
             ask: None,
             reveal: None,
             drawing: false,
+            looking: false,
         }
     }
     pub fn p(&self) -> &Project {

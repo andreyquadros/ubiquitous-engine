@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use takeo_ai::{AiConfig, AssistantReply, ChatMessage};
-use takeo_core::model::{ExportSettings, Metadata, Project, Take, TextCue};
+use takeo_core::model::{ExportSettings, FaceAt, Metadata, Project, Take, TextCue};
 use takeo_core::motion::MotionScene;
 use takeo_core::scene::Frame;
 use takeo_core::telemetry::Telemetry;
@@ -54,6 +54,8 @@ pub trait Engine: Send + Sync + 'static {
         progress: &mut dyn FnMut(Stage, f32),
         cancel: &AtomicBool,
     ) -> Result<AutoOutcome>;
+    /// Where the person's face is along a take; empty when nobody is seen.
+    fn find_faces(&self, dir: &ProjectDir, take: &Take, cancel: &AtomicBool) -> Result<Vec<FaceAt>>;
     fn export(
         &self,
         dir: &ProjectDir,
@@ -162,6 +164,9 @@ impl Engine for Native {
         cancel: &AtomicBool,
     ) -> Result<AutoOutcome> {
         takeo_engine::auto_edit(dir, p, req, progress, cancel)
+    }
+    fn find_faces(&self, dir: &ProjectDir, take: &Take, cancel: &AtomicBool) -> Result<Vec<FaceAt>> {
+        takeo_engine::find_faces(dir, take, &mut |_| {}, cancel)
     }
     fn export(
         &self,
