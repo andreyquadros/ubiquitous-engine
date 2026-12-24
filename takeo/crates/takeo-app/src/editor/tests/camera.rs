@@ -495,6 +495,41 @@ fn only_a_search_that_was_asked_for_holds_the_project() {
     p.h.get_by_label("Ainda em andamento: Procurando o seu rosto.");
 }
 
+/// It looks for the face too, for as long as it takes to read the whole film, and cuts to the person over its own cuts.
+#[test]
+fn the_automatic_edit_takes_the_place_of_what_was_looked_for() {
+    let mut r = rig_with(Lang::PtBr, TALL, 1.0, demo(), Fake::default(), false);
+    let looking = |r: &Rig| r.h.state().e.work.looking();
+    let begin = |r: &mut Rig| {
+        r.d().ask = Some(Ask::AutoEdit);
+        r.settle();
+        r.click(t(K::AutoBegin));
+    };
+    r.fake.search.store(true, Relaxed);
+    r.fake.hold.store(true, Relaxed);
+    r.d().tab = Tab::Camera;
+    r.settle();
+    assert!(looking(&r));
+    begin(&mut r);
+    assert!(!looking(&r));
+    // It was given up before it told where the face is: the panel looks for it again.
+    r.fake.search.store(false, Relaxed);
+    r.click(t(K::Cancel));
+    r.finished();
+    assert_eq!(r.looked().len(), 2);
+
+    // What was found over the cuts of before does not take the place of what it did.
+    r.fake.search.store(true, Relaxed);
+    r.click(t(K::TalkCut));
+    r.fake.hold.store(false, Relaxed);
+    begin(&mut r);
+    r.click(t(K::SeeResult));
+    r.d().play = Some(false);
+    r.fake.search.store(false, Relaxed);
+    r.finished();
+    assert_eq!((r.p().name.as_str(), full(r.p())), ("Editado", 0));
+}
+
 /// The switch asks for what the panel had no reason to look for.
 #[test]
 fn turning_the_centre_on_looks_for_the_face() {

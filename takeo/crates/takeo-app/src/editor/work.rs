@@ -209,6 +209,16 @@ impl Work {
     pub fn looking(&self) -> bool {
         self.jobs.iter().any(|j| j.face.is_some())
     }
+    /// For what finds the face on its way. If that is given up, the panel looks for it again.
+    pub fn stop_looking(&mut self) {
+        self.jobs.retain(|j| {
+            if j.face.is_some() {
+                j.cancel.store(true, Relaxed);
+                self.looked.clear();
+            }
+            j.face.is_none()
+        });
+    }
     /// Looks for the face in the recordings in which nobody did. By itself only once for each: when it was stopped or
     /// failed, the person asks for it `again`.
     pub fn face(&mut self, ctx: &egui::Context, d: &Desk, engine: &Arc<dyn Engine>, again: bool) {
@@ -248,13 +258,8 @@ impl Work {
         engine: &Arc<dyn Engine>,
         options: &AutoEditOptions,
     ) {
-        // It finds the face on the way, and asking twice is asking again.
-        self.jobs.retain(|j| {
-            if j.face.is_some() {
-                j.cancel.store(true, Relaxed);
-            }
-            j.face.is_none()
-        });
+        // Asking twice is asking again.
+        self.stop_looking();
         self.looked.extend(d.p().takes.iter().map(|t| t.id.clone()));
         let options = AutoEditOptions {
             camera_layouts: true,

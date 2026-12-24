@@ -159,6 +159,11 @@ impl Editor {
         if r.only.is_some() {
             r.ai = None;
         }
+        self.auto_edit(ctx, r);
+    }
+    fn auto_edit(&mut self, ctx: &egui::Context, r: AutoRequest) {
+        // It does the same over its own cuts, and nobody waits for a film to be read twice.
+        self.work.stop_looking();
         self.auto.start(ctx, &mut self.desk, &self.engine, r);
     }
 
@@ -275,7 +280,7 @@ impl Editor {
             if let Some((_, o)) = &mut req.ai {
                 o.instructions = note;
             }
-            self.auto.start(&ctx, &mut self.desk, &self.engine, req);
+            self.auto_edit(&ctx, req);
         }
         self.exporter.ui(&ctx, &mut self.desk, frame, &self.dialogs);
         if self.help && keys::sheet(&ctx) {
