@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-26]
+        os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -74,9 +74,57 @@ jobs:
             sudo killall tccd || true; sleep 1
           }
           ask() { open -W -n "$RUNNER_TEMP/$1.app" --args "$RUNNER_TEMP/seen.txt"; }
-          A=app.takeo.probe.plain; B=app.takeo.probe.named
-          echo "== before any permission"; build $A v1 ""; build $B v1 "designated => identifier \"$B\""; ask $A; ask $B
-          echo "== permission given to v1"; grant $A; grant $B; ask $A; ask $B
-          echo "== v2 in the same place"; build $A v2 ""; build $B v2 "designated => identifier \"$B\""; ask $A; ask $B
+          A=app.takeo.probe.before; named="designated => identifier \"$A\""
+          echo "== v1 as Takeo is signed today, with permission"; build $A v1 ""; ask $A; grant $A; ask $A
+          echo "== v2 signed the new way"; build $A v2 "$named"; ask $A
+          echo "== the stale line is erased without a password, and the person says yes again"
+          for s in ScreenCapture Camera Microphone; do tccutil reset $s $A; done
+          sudo sqlite3 "$SYSTEM" "select 'still there', service from access where client='$A'"
+          sqlite3 "$USER_DB" "select 'still there', service from access where client='$A'"
+          ask $A; grant $A; ask $A
+          echo "== v3 signed the new way"; build $A v3 "$named"; ask $A
           echo "== RESULT"; cat "$RUNNER_TEMP/seen.txt"
-          log show --last 3m --predicate 'process == "tccd" AND eventMessage CONTAINS "app.takeo.probe"' --style compact 2>/dev/null | cut -c1-300 | tail -30
+          echo "== about the screen"
+          sudo sqlite3 "$SYSTEM" "select service,client,client_type,auth_value,auth_reason,flags,length(csreq) from access where service='kTCCServiceScreenCapture'"
+          log show --last 3m --predicate 'process == "tccd" AND eventMessage CONTAINS "ScreenCapture"' --style compact 2>/dev/null | cut -c1-1200 | tail -12
+
+  # The real recording alone, on the two systems there are, without waiting for everything else.
+  screen:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        working-directory: takeo
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: takeo
+          cache-on-failure: true
+      - run: cargo test --locked -p takeo-capture -p takeo-cli --no-run
+      - name: The capture alone
+        timeout-minutes: 5
+        env:
+          TAKEO_LOG: info
+        run: cargo test --locked -p takeo-capture -p takeo-cli --test macos -- --ignored --nocapture
+      - name: The whole product
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        env:
+          TAKEO_TEST_KEEP: ${{ runner.temp }}/seen
+          TAKEO_LOG: info
+        run: cargo test --locked -p takeo-capture -p takeo-cli --test real_screen -- --ignored --nocapture
+      - name: Pictures in the log
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/seen" || exit 0
+          for f in *; do echo "::group::seen $f"; base64 < "$f" | tr -d '\r\n' | fold -w 4000; echo; echo "::endgroup::"; done
