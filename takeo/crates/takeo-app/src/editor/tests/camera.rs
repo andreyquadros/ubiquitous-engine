@@ -377,11 +377,10 @@ fn turning_the_centre_on_looks_for_the_face() {
 
 // ------------------------------------------------------------------------- the camera takes the screen
 
-fn autos(p: &Project) -> Vec<&CameraSpan> {
-    p.camera_spans
-        .iter()
-        .filter(|s| s.origin == Origin::Auto)
-        .collect()
+/// How many automatic moments there are with the camera in the whole screen.
+fn full(p: &Project) -> usize {
+    let auto = p.camera_spans.iter().filter(|s| s.origin == Origin::Auto);
+    auto.filter(|s| s.layout == CameraLayout::Full).count()
 }
 
 #[test]
@@ -404,10 +403,10 @@ fn the_camera_takes_the_screen_where_the_person_just_talks() {
     r.click(t(K::TalkCut));
     r.finished();
     r.h.get_by_label("Sua câmera ocupa a tela em 3 momentos");
-    assert_eq!(autos(r.p()).len(), 3);
+    assert_eq!(full(r.p()), 3);
     assert!(r.p().camera_spans.iter().all(|s| s.id != "old"));
     // The scene obeys the last one, which is always one made by hand.
-    assert_eq!(r.p().camera_spans[3..], manual);
+    assert!(r.p().camera_spans.ends_with(&manual));
     assert_eq!(r.p().take(RECORDED).unwrap().faces, Some(face()));
     r.shot("camera-moments");
     r.undone(&before);
@@ -417,12 +416,38 @@ fn the_camera_takes_the_screen_where_the_person_just_talks() {
     assert_eq!(r.h.state().shell.settings.auto.talk_after, 15 * SEC);
     r.click(t(K::TalkCut));
     r.finished();
-    assert_eq!(autos(r.p()).len(), 2);
+    assert_eq!(full(r.p()), 2);
+    let two = r.p().clone();
     r.click(&format!("{}: 30 s", t(K::MouseStill)));
     r.click(t(K::TalkCut));
     r.finished();
     r.h.get_by_label("Não achei nenhum trecho só de fala com o mouse parado por 30 s");
-    assert_eq!(r.p().camera_spans, manual, "none is as true as three");
+    assert_eq!(full(r.p()), 0, "none is as true as two");
+    let undo = r.h.query_all_by_label(t(K::Undo)).count();
+    assert_eq!(
+        undo, 2,
+        "the message takes back what it did, like the button above"
+    );
+    r.undone(&two);
+}
+
+#[test]
+fn the_cut_is_offered_wherever_the_camera_is_small() {
+    let mut r = panel(Lang::PtBr, TALL);
+    r.h.get_by_label(t(K::TalkCut));
+    for (layout, offered) in [
+        (CameraLayout::Split { camera_first: true }, true),
+        (CameraLayout::Full, false),
+        (CameraLayout::Hidden, false),
+    ] {
+        let camera = CameraStyle {
+            layout,
+            ..r.camera().clone()
+        };
+        r.d().doc.op(EditOp::SetCamera { camera });
+        r.settle();
+        assert_eq!(r.h.query_by_label(t(K::TalkCut)).is_some(), offered, "{layout:?}");
+    }
 }
 
 #[test]
@@ -470,7 +495,7 @@ fn moments_found_late_or_cancelled_respect_what_was_done() {
     let mine = r.p().clone();
     r.fake.search.store(false, Relaxed);
     r.finished();
-    assert_eq!(autos(r.p()).len(), 3);
+    assert_eq!(full(r.p()), 3);
     assert_eq!(r.p().camera, mine.camera);
     r.undone(&mine);
 }

@@ -329,14 +329,18 @@ impl Engine for Fake {
         // The longer the mouse has to be still, the fewer there are.
         let count = (30 * SEC - options.talk_after) / (7 * SEC);
         let take = &p.takes[0].id;
+        let span = |from, to, layout| CameraSpan {
+            id: new_id("cam"),
+            span: Span::take(take, from * SEC, to * SEC),
+            layout,
+            origin: Origin::Auto,
+        };
+        // It also steps aside of a click.
+        let corner = Corner::TopLeft;
         Ok(CameraMoments {
             spans: (0..count)
-                .map(|n| CameraSpan {
-                    id: new_id("cam"),
-                    span: Span::take(take, (4 + 9 * n) * SEC, (9 + 9 * n) * SEC),
-                    layout: CameraLayout::Full,
-                    origin: Origin::Auto,
-                })
+                .map(|n| span(4 + 9 * n, 9 + 9 * n, CameraLayout::Full))
+                .chain([span(0, 3, CameraLayout::Corner { corner })])
                 .collect(),
             faces: HashMap::from([(take.clone(), self.faces.lock().clone())]),
         })

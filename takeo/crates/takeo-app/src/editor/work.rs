@@ -433,18 +433,19 @@ fn finish(d: &mut Desk, done: Done) {
             d.say(t(if seen { K::FaceFound } else { K::NoFace }), seen);
         }
         Done::Talk(moments, still) => {
-            let n = moments.spans.len();
+            // In others the camera only steps aside of what is done under it.
+            let full = |s: &&CameraSpan| s.layout == CameraLayout::Full;
+            let n = moments.spans.iter().filter(full).count();
             let mut p = d.p().clone();
             keep_faces(&mut p, moments.faces);
-            let before = p.camera_spans.len();
             p.camera_spans.retain(|s| s.origin != Origin::Auto);
-            let gone = p.camera_spans.len() < before;
             // Where two meet the last one wins, and that is the one made by hand.
             p.camera_spans.splice(0..0, moments.spans);
+            let changed = p.camera_spans != d.p().camera_spans;
             d.doc.replace(p);
             d.tidy();
             match n {
-                0 => d.say(tf(K::NoTalkFound, &[("n", &(still / SEC))]), gone),
+                0 => d.say(tf(K::NoTalkFound, &[("n", &(still / SEC))]), changed),
                 1 => d.say(t(K::DidCamera), true),
                 _ => d.say(tf(K::DidCameras, &[("n", &n)]), true),
             }

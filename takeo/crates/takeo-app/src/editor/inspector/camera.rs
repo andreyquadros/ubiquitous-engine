@@ -378,11 +378,9 @@ fn face(ui: &mut Ui, d: &mut Desk) {
 
 /// The part of the automatic edit that gives the screen to the person, alone.
 fn talk(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
-    // A camera that is not in a corner has nowhere to come from.
-    if !matches!(
-        d.p().camera.layout,
-        CameraLayout::Corner { .. } | CameraLayout::Free { .. }
-    ) {
+    // Who already takes the whole video, or is not in it, has nowhere to come from.
+    let layout = d.p().camera.layout;
+    if matches!(layout, CameraLayout::Full | CameraLayout::Hidden) {
         return;
     }
     kit::title(ui, t(K::LayoutFull));
