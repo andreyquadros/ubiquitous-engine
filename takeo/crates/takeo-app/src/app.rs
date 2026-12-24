@@ -4,12 +4,13 @@ use crate::dialogs::{self, Pick};
 use crate::editor::Editor;
 use crate::home::{self, Act, Home};
 use crate::icons::regular as ic;
-use crate::library::Library;
+use crate::library::{interrupted, Library};
 use crate::onboarding::Onboarding;
 use crate::platform::Platform;
 use crate::prefs::{self, Prefs};
 use crate::recorder::hotkeys::{Action, Hotkeys};
-use crate::recorder::{worker, Outcome, Recorder};
+use crate::recorder::worker::{self, pending};
+use crate::recorder::{Outcome, Recorder};
 use crate::said::said;
 use crate::settings::{Settings, Shortcuts};
 use crate::theme::{display, Tokens};
@@ -940,12 +941,20 @@ impl eframe::App for App {
         [0.0; 4]
     }
     fn on_exit(&mut self) {
-        // Finishes and keeps a recording that was still running. It may join the project that is open.
+        // The recording that is still running may join the project that is open.
         // There is no window left to say it in.
         if let Some(why) = self.save_editor() {
             tracing::error!("{why}");
         }
-        self.recorder = None;
+        if self.recorder.is_some() {
+            let s = &mut self.shell.settings;
+            let unfinished = interrupted(&s.projects, &s.recent);
+            // Finishes and keeps it.
+            self.recorder = None;
+            // Nobody opens it now, and the first screen only shows what is in the list.
+            let kept = |p: &PathBuf| pending(p).is_empty() && p.join("project.json").is_file();
+            unfinished.into_iter().filter(kept).for_each(|p| s.remember(p));
+        }
         if self.shell.settings != self.kept {
             self.write_settings();
         }
