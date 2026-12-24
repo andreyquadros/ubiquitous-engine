@@ -2,9 +2,9 @@
 
 use crate::i18n::Lang;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use takeo_core::autoedit::AutoEditOptions;
-use takeo_core::model::{BrandKit, ExportSettings};
+use takeo_core::model::{Background, BrandKit, ExportSettings};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,6 +25,8 @@ pub struct Settings {
     /// Applied to new projects.
     pub brand: BrandKit,
     pub export: ExportSettings,
+    /// `None` is the standard look.
+    pub background: Option<Background>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -47,6 +49,7 @@ impl Default for Settings {
                 resolution: 2160,
                 ..Default::default()
             },
+            background: None,
         }
     }
 }
@@ -174,12 +177,16 @@ impl Settings {
         std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
         Ok(std::fs::rename(&tmp, &f)?)
     }
+    fn data_dir() -> PathBuf {
+        dirs::data_local_dir().unwrap_or_default().join("Takeo")
+    }
     /// Downloaded speech models.
     pub fn models_dir() -> PathBuf {
-        dirs::data_local_dir()
-            .unwrap_or_default()
-            .join("Takeo")
-            .join("models")
+        Self::data_dir().join("models")
+    }
+    /// Copies the picture of `background` to where deleting its project does not reach it.
+    pub fn keep_picture(file: &Path) -> anyhow::Result<PathBuf> {
+        keep(&Self::data_dir().join("background"), file)
     }
     pub fn remember(&mut self, project: PathBuf) {
         self.recent.retain(|p| *p != project);
@@ -188,9 +195,34 @@ impl Settings {
     }
 }
 
+/// `dir` is only for this: the one that was there before is not used any more.
+fn keep(dir: &Path, file: &Path) -> anyhow::Result<PathBuf> {
+    let bytes = std::fs::read(file)?;
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir)?;
+    let to = dir.join(file.file_name().unwrap_or_default());
+    std::fs::write(&to, bytes)?;
+    Ok(to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_last_picture_is_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let (dir, project) = (t.path().join("background"), t.path().join("Aula.takeo"));
+        std::fs::create_dir(&project).unwrap();
+        for name in ["escola.png", "praia.jpg"] {
+            std::fs::write(project.join(name), name).unwrap();
+            let kept = keep(&dir, &project.join(name)).unwrap();
+            assert_eq!(kept, dir.join(name));
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
+        assert!(keep(&dir, &project.join("nada.png")).is_err());
+        std::fs::remove_dir_all(&project).unwrap();
+        assert_eq!(std::fs::read(dir.join("praia.jpg")).unwrap(), b"praia.jpg");
+    }
     #[test]
     fn a_file_from_another_version_keeps_what_it_can() {
         let s: Settings =

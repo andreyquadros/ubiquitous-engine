@@ -249,7 +249,7 @@ impl Editor {
                 self.stage.ui(ui, &mut self.desk, &mut self.preview, &now);
             });
         } else {
-            self.panels(ui, &now, ai.clone(), &mut go);
+            self.panels(ui, &now, ai.clone(), &mut shell.settings.background, &mut go);
         }
 
         let ctx = ui.ctx().clone();
@@ -312,7 +312,14 @@ impl Editor {
         }
     }
 
-    fn panels(&mut self, ui: &mut Ui, now: &preview::Now, ai: Option<AiConfig>, go: &mut Option<Go>) {
+    fn panels(
+        &mut self,
+        ui: &mut Ui,
+        now: &preview::Now,
+        ai: Option<AiConfig>,
+        always: &mut Option<Background>,
+        go: &mut Option<Go>,
+    ) {
         let size = ui.available_size();
         Panel::top(egui::Id::unique("bar"))
             .exact_size(52.0)
@@ -333,7 +340,9 @@ impl Editor {
             .resizable(false)
             .exact_size(inspector::WIDTH)
             .frame(Frame::new().fill(Tokens::BG1))
-            .show(ui, |ui| inspector::show(ui, &mut self.desk, ai.is_some()));
+            .show(ui, |ui| {
+                inspector::show(ui, &mut self.desk, ai.is_some(), &*self.engine, always)
+            });
         if self.side_free {
             let roomy = size.x >= 1240.0;
             self.desk.side = (roomy && !self.desk.p().clips.is_empty()).then_some(Side::Transcript);

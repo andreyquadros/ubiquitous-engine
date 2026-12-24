@@ -18,6 +18,7 @@ monta o vídeo. Depois é só ajustar o que quiser e exportar. Para macOS 13 ou 
   segue o mouse, câmera que cresce na saudação, tela cheia durante apresentações, cartão de abertura.
 - **Legenda** com reconhecimento de voz no próprio computador, em cinco estilos.
 - **Animações**: textos, tarjas, chamadas, setas, destaques, áreas ocultas, cartões, transições e gráficos em movimento.
+- **Fundos** para a gravação: paisagens que já vêm no programa, cores ou uma imagem sua.
 - **IA com a sua chave** (Anthropic, OpenAI, Gemini, Groq ou servidor compatível): melhora os cortes, cria títulos,
   capítulos e animações, traduz as legendas e edita por conversa.
 - **Exporta** até 4K e 60 quadros por segundo com os codificadores de hardware do sistema, em 16:9, 9:16, 1:1 e 4:5,

@@ -4885,6 +4885,7 @@ dependencies = [
  "takeo-engine",
  "takeo-media",
  "takeo-render",
+ "takeo-scenery",
  "takeo-speech",
  "tempfile",
  "tracing",
