@@ -8,6 +8,7 @@ use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 pub enum Action {
     Record,
     Pause,
+    Restart,
     Mark,
     Pen,
     Board,
@@ -15,13 +16,16 @@ pub enum Action {
     /// Escape, only while drawing or choosing an area.
     Leave,
 }
-pub const ACTIONS: [Action; 6] = [
+/// In the order in which they take their keys. The newest is the last: a key that somebody had already given to another
+/// one stays with it.
+pub const ACTIONS: [Action; 7] = [
     Action::Record,
     Action::Pause,
     Action::Mark,
     Action::Pen,
     Action::Board,
     Action::Clear,
+    Action::Restart,
 ];
 
 impl Shortcuts {
@@ -29,6 +33,7 @@ impl Shortcuts {
         match a {
             Action::Record => &self.record,
             Action::Pause => &self.pause,
+            Action::Restart => &self.restart,
             Action::Mark => &self.mark,
             Action::Pen => &self.pen,
             Action::Board => &self.board,
@@ -40,6 +45,7 @@ impl Shortcuts {
         match a {
             Action::Record => self.record = v,
             Action::Pause => self.pause = v,
+            Action::Restart => self.restart = v,
             Action::Mark => self.mark = v,
             Action::Pen => self.pen = v,
             Action::Board => self.board = v,
@@ -206,6 +212,7 @@ impl Drop for Hotkeys {
         self.set(&Shortcuts {
             record: String::new(),
             pause: String::new(),
+            restart: String::new(),
             mark: String::new(),
             pen: String::new(),
             board: String::new(),

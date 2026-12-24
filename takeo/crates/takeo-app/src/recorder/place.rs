@@ -4,6 +4,8 @@
 //! window, whose size depends on the display it is on. Everything that crosses from one to the other passes here.
 
 use egui::{pos2, Pos2, ViewportCommand};
+use serde::{Deserialize, Serialize};
+use takeo_capture::DisplayInfo;
 use takeo_core::geom::{Rect, Vec2};
 
 /// Global units per egui point in this window.
@@ -98,6 +100,93 @@ pub fn hold(ctx: &egui::Context, want: Rect) -> bool {
     false
 }
 
+/// A small window that the person can move.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Floating {
+    /// Where it is, in global units.
+    pub at: Rect,
+    /// Where it was told to go, until it gets there.
+    to: Option<Rect>,
+    /// Where it was created, in points. The description of a window must not change while it exists, or the system would
+    /// bring it back there.
+    pub born: egui::Rect,
+}
+impl Floating {
+    /// Before the first window: it has no place yet.
+    pub const NOWHERE: Self = Self {
+        at: Rect::new(0.0, 0.0, 0.0, 0.0),
+        to: None,
+        born: egui::Rect::ZERO,
+    };
+    /// Of a window that is going to be created. `k` are the global units of a point on its display.
+    pub fn new(r: Rect, k: f32) -> Self {
+        let size = egui::vec2(r.w, r.h) / k;
+        Self {
+            at: r,
+            to: Some(r),
+            born: egui::Rect::from_min_size(pos2(r.x / k, r.y / k), size),
+        }
+    }
+    /// The window was closed, and another one will take its place.
+    pub fn again(&mut self, all: &[DisplayInfo]) {
+        let k = display_at(all, self.at).map_or(self.at.w / self.born.width(), |d| units_of(d.scale));
+        *self = Self::new(self.at, k);
+    }
+    pub fn go(&mut self, r: Rect) {
+        (self.at, self.to) = (r, Some(r));
+    }
+    /// Brings the window where it belongs, and then goes after it. True when somebody moved it.
+    pub fn follow(&mut self, ctx: &egui::Context) -> bool {
+        if let Some(to) = self.to {
+            if hold(ctx, to) {
+                self.to = None;
+            }
+            return false;
+        }
+        let now = Map::of(ctx, self.at).global_rect(ctx.content_rect());
+        let moved = (now.x, now.y) != (self.at.x, self.at.y);
+        self.at = now;
+        moved
+    }
+}
+
+/// Where somebody left a window, as the part of the free room of the display that is on its left and above it, 0..1: a
+/// corner stays a corner on a display of another size.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Spot {
+    /// `None` is the one being recorded, whichever it is.
+    pub display: Option<u64>,
+    pub x: f32,
+    pub y: f32,
+}
+impl Spot {
+    pub fn of(all: &[DisplayInfo], recorded: Rect, r: Rect) -> Option<Self> {
+        let d = display_at(all, r)?;
+        let part = |free: f32, before: f32| (before / free.max(1.0)).clamp(0.0, 1.0);
+        Some(Self {
+            display: (d.bounds != recorded).then_some(d.id),
+            x: part(d.bounds.w - r.w, r.x - d.bounds.x),
+            y: part(d.bounds.h - r.h, r.y - d.bounds.y),
+        })
+    }
+    /// The same place for a window of `size`, in points. `None` when its display is no longer there.
+    pub fn on(self, all: &[DisplayInfo], recorded: &DisplayInfo, size: egui::Vec2) -> Option<Rect> {
+        let d = match self.display {
+            Some(id) => all.iter().find(|d| d.id == id)?,
+            None => recorded,
+        };
+        let (k, b) = (units_of(d.scale), d.bounds);
+        let (w, h) = (size.x * k, size.y * k);
+        let x = b.x + (b.w - w).max(0.0) * self.x;
+        let y = b.y + (b.h - h).max(0.0) * self.y;
+        Some(Rect::new(x, y, w, h))
+    }
+}
+
+/// The display where the middle of something is.
+pub fn display_at(all: &[DisplayInfo], r: Rect) -> Option<&DisplayInfo> {
+    all.iter().find(|d| d.bounds.contains(r.center()))
+}
 /// Keeps a window of `size` inside `screen`, moving it as little as possible.
 pub fn inside(screen: Rect, r: Rect) -> Rect {
     let x = r.x.min(screen.right() - r.w).max(screen.x);
@@ -125,6 +214,69 @@ mod tests {
         let back = m.global_rect(m.local_rect(r));
         assert!((back.w - r.w).abs() < 0.01 && (back.x - r.x).abs() < 0.01);
         assert!((back.h - r.h).abs() < 0.01 && (back.y - r.y).abs() < 0.01);
+    }
+    #[test]
+    fn a_corner_is_a_corner_on_every_display() {
+        let display = |id, bounds, scale| crate::fake::display(id, "", bounds, scale);
+        let small = display(1, Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0);
+        let large = display(2, Rect::new(1440.0, -200.0, 3840.0, 2160.0), 2.0);
+        let all = [small.clone(), large.clone()];
+        let size = egui::vec2(300.0, 200.0);
+        let corner = Rect::new(1140.0, 700.0, 300.0, 200.0);
+        let s = Spot::of(&all, small.bounds, corner).unwrap();
+        assert_eq!((s.display, s.x, s.y), (None, 1.0, 1.0));
+        assert_eq!(s.on(&all, &small, size), Some(corner));
+        // The other display is recorded now: the corner is one of its own.
+        let there = s.on(&all, &large, size).unwrap();
+        let end = (large.bounds.right(), large.bounds.bottom());
+        assert_eq!((there.right(), there.bottom()), end);
+        assert_eq!(there.w, 300.0 * units_of(2.0));
+        // Left on purpose where nothing is recorded: it goes back there while that display is connected.
+        let s = Spot::of(&all, large.bounds, corner).unwrap();
+        assert_eq!(s.display, Some(1));
+        assert_eq!(s.on(&all, &large, size), Some(corner));
+        assert_eq!(s.on(&all[1..], &large, size), None);
+        // Half out of the display, and out of all of them.
+        let out = Rect::new(-100.0, 850.0, 300.0, 90.0);
+        let out = Spot::of(&all, small.bounds, out).unwrap();
+        assert_eq!((out.x, out.y), (0.0, 1.0));
+        let gone = Rect::new(-900.0, 0.0, 300.0, 90.0);
+        assert_eq!(Spot::of(&all, small.bounds, gone), None);
+    }
+    #[test]
+    fn a_window_goes_where_it_was_told_and_then_follows_the_hand() {
+        let ctx = egui::Context::default();
+        // One pass while the system has the window at `at`: whether somebody moved it, and where it was told to go.
+        let pass = |f: &mut Floating, at: (f32, f32)| {
+            let r = egui::Rect::from_min_size(pos2(at.0, at.1), egui::vec2(300.0, 100.0));
+            let root = egui::ViewportId::ROOT;
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, r.size())),
+                ..Default::default()
+            };
+            input.viewports.entry(root).or_default().inner_rect = Some(r);
+            let mut moved = false;
+            let mut out = ctx.run_ui(input, |ui| moved = f.follow(ui.ctx()));
+            out.textures_delta.clear();
+            let told = out.viewport_output[&root].commands.iter().find_map(|c| match c {
+                ViewportCommand::OuterPosition(p) => Some((p.x, p.y)),
+                _ => None,
+            });
+            (moved, told)
+        };
+        let at = |x, y| Rect::new(x, y, 300.0, 100.0);
+        let mut f = Floating::new(at(50.0, 60.0), 1.0);
+        // The system put it somewhere else, which is not where somebody left it.
+        assert_eq!(pass(&mut f, (0.0, 25.0)), (false, Some((50.0, 60.0))));
+        assert_eq!(f.at, at(50.0, 60.0));
+        assert_eq!(pass(&mut f, (50.0, 60.0)), (false, None));
+        assert_eq!(pass(&mut f, (50.0, 60.0)), (false, None));
+        // From here on it belongs to the hand.
+        assert_eq!(pass(&mut f, (400.0, 10.0)), (true, None));
+        assert_eq!(f.at, at(400.0, 10.0));
+        assert_eq!(pass(&mut f, (400.0, 10.0)), (false, None));
+        f.go(at(7.0, 8.0));
+        assert_eq!(pass(&mut f, (400.0, 10.0)), (false, Some((7.0, 8.0))));
     }
     #[test]
     fn a_window_is_brought_back_into_the_display() {

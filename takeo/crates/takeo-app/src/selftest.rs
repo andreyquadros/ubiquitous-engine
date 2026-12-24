@@ -36,6 +36,8 @@ impl Platform for Harmless {
 const FRAMES: u32 = 6;
 /// Virtual machines without a graphics card take their time, but not this much.
 const LIMIT: Duration = Duration::from_secs(120);
+/// The recorder waits for the list of the displays, which comes from a thread.
+const RECORDER: Duration = Duration::from_secs(20);
 
 struct Run {
     app: App,
@@ -44,6 +46,7 @@ struct Run {
     done: Arc<AtomicBool>,
     /// Folder of the project it opens in the editor.
     project: PathBuf,
+    asked: Instant,
     why: Option<String>,
 }
 impl Run {
@@ -82,8 +85,19 @@ impl Run {
                 }
                 self.app.go(ctx, Go::Home);
             }
-            10 => self.app.go(ctx, Go::Record(None)),
-            // The lists of displays and devices come from a thread too.
+            10 => {
+                self.asked = Instant::now();
+                self.app.go(ctx, Go::Record(None));
+            }
+            // The main window is hidden now: without the one of the recorder there is nothing on the screen.
+            11 if !self.app.recorder.as_ref().is_some_and(|r| r.on_screen(ctx)) => {
+                if self.asked.elapsed() > RECORDER {
+                    self.why = Some("the recorder did not appear".into());
+                    return false;
+                }
+                self.step -= 1;
+            }
+            // The camera, the microphone and the pictures come from threads too.
             11..=14 => {}
             15 => {
                 if let Some(r) = &self.app.recorder {
@@ -188,6 +202,7 @@ pub fn run(options: eframe::NativeOptions) -> i32 {
                 frames: 0,
                 done: end,
                 project: PathBuf::new(),
+                asked: Instant::now(),
                 why: None,
             }))
         }),

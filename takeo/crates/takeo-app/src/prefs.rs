@@ -153,6 +153,7 @@ crate::messages! {
     KeysIntro: "Funcionam em qualquer programa enquanto o gravador está aberto.", "They work in any app while the recorder is open.";
     KeyRecord: "Gravar e parar", "Record and stop";
     KeyPause: "Pausar e continuar", "Pause and resume";
+    KeyRestart: "Recomeçar a gravação", "Start the recording over";
     KeyMark: "Marcar um zoom", "Mark a zoom";
     KeyPen: "Caneta", "Pen";
     KeyBoard: "Quadro branco", "Whiteboard";
@@ -667,6 +668,7 @@ fn action_name(a: Action) -> &'static str {
     t(match a {
         Action::Record => K::KeyRecord,
         Action::Pause => K::KeyPause,
+        Action::Restart => K::KeyRestart,
         Action::Mark => K::KeyMark,
         Action::Pen => K::KeyPen,
         Action::Board => K::KeyBoard,

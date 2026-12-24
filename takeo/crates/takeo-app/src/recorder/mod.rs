@@ -1,10 +1,12 @@
-//! From choosing what to record to a finished take: source picker, floating bar, countdown, pen, whiteboard.
+//! From choosing what to record to a finished take: the card with every choice, the floating controls, the image of
+//! the person, countdown, pen, whiteboard.
 //!
 //! The main window hides and small windows take its place, each one a deferred viewport that repaints alone. They
-//! share [`State`] and talk to two threads: `worker` owns the recording, `loader` asks the system for lists,
-//! thumbnails and levels. Nothing that takes time runs where the windows are drawn.
+//! share [`State`] and talk to three threads: `worker` owns the recording, `camera` owns the camera before it, and
+//! `loader` asks the system for lists, pictures and levels. Nothing that takes time runs where the windows are drawn.
 
 mod bar;
+mod camera;
 mod clean;
 pub mod hotkeys;
 pub mod ink;
@@ -12,30 +14,41 @@ pub mod level;
 mod overlay;
 mod panel;
 mod place;
+mod setup;
+pub mod sound;
 #[cfg(test)]
 mod tests;
+mod trial;
 pub mod worker;
 
 pub use bar::clock;
+pub use camera::FaceSize;
+pub use place::Spot;
 
 use crate::platform::{Meter, Platform};
 use crate::said::said;
 use crate::settings::{RecordPrefs, Settings};
 use crate::widgets::Tone;
-use crossbeam_channel::{unbounded, Receiver, Sender};
+use camera::{Look, Order};
+use crossbeam_channel::{unbounded, Receiver, RecvTimeoutError, Sender};
 use hotkeys::Action;
 use ink::Pen;
 use parking_lot::{Mutex, MutexGuard};
+use place::Floating;
+use serde::{Deserialize, Serialize};
+use setup::Aside;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_capture::{
-    CaptureError, DeviceInfo, DisplayInfo, Permission, PermissionState, RecordStatus, Source, WindowInfo,
+    CameraView, CaptureError, DeviceInfo, DisplayInfo, Level, Permission, PermissionState, RecordStatus,
+    Source, WindowInfo,
 };
 use takeo_core::geom::Rect;
 use takeo_core::ink::BoardStyle;
 use takeo_core::model::Project;
 use takeo_engine::ProjectDir;
+use trial::{Chime, Trial};
 use worker::{Event, Job, Request};
 
 crate::messages! {
@@ -71,8 +84,10 @@ pub fn explain(e: &CaptureError) -> String {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Mode {
+    #[default]
     Display,
     Window,
     Area,
@@ -89,20 +104,37 @@ pub enum Phase {
     Starting,
     Recording,
     Saving,
+    /// Throwing the recording away, to start over or to give up.
+    Clearing,
 }
 impl Phase {
     /// Something would be lost by closing now.
     pub fn live(self) -> bool {
-        matches!(self, Phase::Starting | Phase::Recording | Phase::Saving)
+        matches!(
+            self,
+            Phase::Starting | Phase::Recording | Phase::Saving | Phase::Clearing
+        )
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Popover {
+/// What takes the place of the choices on the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
     Displays,
     Windows,
-    Camera,
-    Mic,
     Options,
+}
+/// What only happens after a second click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    Discard,
+    Restart,
+}
+/// What this recording has besides the screen, whatever the choices say now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Parts {
+    pub camera: bool,
+    pub mic: bool,
+    pub system: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Thumb {
@@ -113,7 +145,7 @@ pub enum Thumb {
 /// What the windows of the recorder show.
 pub struct State {
     pub phase: Phase,
-    pub mode: Mode,
+    pub page: Option<Page>,
     pub displays: Vec<DisplayInfo>,
     pub windows: Vec<WindowInfo>,
     pub cameras: Vec<DeviceInfo>,
@@ -121,30 +153,37 @@ pub struct State {
     /// `None` until the lists arrive.
     pub loaded: Option<Result<(), String>>,
     pub thumbs: HashMap<Thumb, egui::TextureHandle>,
-    pub display: Option<u64>,
+    /// What is going to be recorded, as it was a moment ago.
+    pub picture: Option<(Source, egui::TextureHandle)>,
+    /// The longer side it has on the card, in pixels.
+    pub picture_side: u32,
+    /// The chosen one, while it is open.
     pub window: Option<WindowInfo>,
-    /// Display and the part of it, 0..1.
-    pub region: Option<(u64, Rect)>,
     pub prefs: RecordPrefs,
     /// Not granted yet; the system must allow it before recording.
     pub missing: Vec<Permission>,
-    /// Which one is open and the horizontal centre of the button that opened it, in global units.
-    pub popover: Option<(Popover, f32)>,
     pub notice: Option<(Tone, String, Instant)>,
-    /// Where the bar is, in global units.
-    pub bar: Rect,
-    /// Where it was told to go; the person moves it freely afterwards.
-    pub bar_to: Option<Rect>,
+    pub look: Look,
+    /// The sound of the computer cannot be heard.
+    pub deaf: bool,
+    pub trial: Option<Trial>,
+    pub chime: Option<Chime>,
+    pub aside: Aside,
+    pub card: Floating,
+    pub bar: Floating,
+    /// The image of the person.
+    pub face: Floating,
+    pub face_hidden: bool,
     /// The recorded area and the display it is on, in global units.
     pub area: Rect,
     pub on_display: Rect,
     pub scale: f32,
     /// What is being recorded, whatever the choices say now.
     source: Option<Source>,
+    pub parts: Parts,
     pub status: RecordStatus,
     pub pen: Pen,
-    /// "Discard?" is waiting for an answer.
-    pub discarding: bool,
+    pub asking: Option<Ask>,
     pub shortcuts: crate::settings::Shortcuts,
     /// The take goes to a project that already exists.
     pub adding_to: Option<String>,
@@ -159,29 +198,44 @@ pub struct Shared {
     ctx: egui::Context,
     jobs: Sender<Job>,
     loads: Sender<Load>,
+    orders: Sender<Order>,
     events: Sender<Event>,
-    meter: Mutex<Option<Box<dyn Meter>>>,
+    /// The microphone that is open and what it hears.
+    meter: Mutex<Option<(String, Box<dyn Meter>)>>,
+    system: Mutex<Option<Box<dyn Level>>>,
+    view: CameraView,
+    /// The picture of the camera that was drawn last, and its number.
+    texture: Mutex<Option<(u64, egui::TextureHandle)>>,
     project: Option<ProjectDir>,
     settings: Mutex<Settings>,
 }
+#[derive(PartialEq)]
 enum Load {
     Sources,
     Devices,
-    /// Opens the chosen microphone, or closes it.
-    Meter,
+    /// What is going to be recorded was changed.
+    Picture,
+    /// Opens the chosen microphone and the sound of the computer, or closes them.
+    Sound,
     /// The recorded window or display may have moved.
     Track(Source),
     End,
 }
 
-pub fn bar_id() -> egui::ViewportId {
+fn card_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("takeo-card")
+}
+fn bar_id() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("takeo-bar")
 }
-fn panel_id() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of("takeo-panel")
+fn face_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("takeo-face")
 }
 fn overlay_id() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("takeo-overlay")
+}
+fn notice_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("takeo-notice")
 }
 fn chooser_id(display: u64) -> egui::ViewportId {
     egui::ViewportId::from_hash_of(("takeo-chooser", display))
@@ -194,7 +248,7 @@ impl Shared {
     /// Every window, and the root, which decides which windows exist.
     fn wake(&self) {
         self.ctx.request_repaint_of(egui::ViewportId::ROOT);
-        for id in [bar_id(), panel_id(), overlay_id()] {
+        for id in [card_id(), bar_id(), face_id(), overlay_id(), notice_id()] {
             self.ctx.request_repaint_of(id);
         }
     }
@@ -209,8 +263,14 @@ impl Shared {
     fn load(&self, l: Load) {
         let _ = self.loads.send(l);
     }
+    fn order(&self, o: Order) {
+        let _ = self.orders.send(o);
+    }
     fn set_phase(&self, p: Phase) {
         self.state().phase = p;
+        if p == Phase::Setup {
+            self.load(Load::Picture);
+        }
         self.wake();
     }
     fn set_status(&self, new: RecordStatus) {
@@ -232,15 +292,15 @@ impl Shared {
     fn back_to_setup(&self, notice: Option<(Tone, String)>) {
         {
             let mut s = self.state();
+            s.clean();
             s.phase = Phase::Setup;
-            s.status = RecordStatus::default();
-            s.discarding = false;
-            s.pen.leave(&mut |_| {});
+            let s = &mut *s;
+            s.card.again(&s.displays);
             s.notice = notice.map(|(a, b)| (a, b, Instant::now()));
         }
-        self.load(Load::Meter);
         self.load(Load::Sources);
-        self.wake();
+        self.load(Load::Sound);
+        self.look_again();
     }
 
     pub fn close(&self) {
@@ -255,110 +315,82 @@ impl Shared {
             .into_iter()
             .filter(|p| !granted(*p))
             .collect();
-        let before = std::mem::replace(&mut self.state().missing, missing.clone());
+        let before = {
+            let mut s = self.state();
+            if missing.len() < s.missing.len() {
+                // It was given: the card comes back to the front.
+                s.aside = Aside::No;
+            }
+            std::mem::replace(&mut s.missing, missing.clone())
+        };
+        if before == missing {
+            return;
+        }
         if before.contains(&Permission::Screen) && !missing.contains(&Permission::Screen) {
             self.load(Load::Sources);
         }
-        if before.contains(&Permission::Microphone) && !missing.contains(&Permission::Microphone) {
-            self.load(Load::Meter);
-        }
-        if before != missing {
-            self.wake();
-        }
+        self.load(Load::Sound);
+        self.look_again();
     }
 
-    pub fn choose(&self, mode: Mode, anchor: f32) {
-        let mut s = self.state();
-        s.mode = mode;
-        s.notice = None;
-        s.popover = match mode {
-            Mode::Display if s.displays.len() > 1 => toggled(s.popover, Popover::Displays, anchor),
-            Mode::Display => None,
-            Mode::Window => toggled(s.popover, Popover::Windows, anchor),
-            Mode::Area => {
-                s.phase = Phase::Choosing;
-                None
-            }
+    /// A display, a window or an area. Goes on to ask which one when that is still to be said.
+    pub fn choose(&self, mode: Mode) {
+        let open = {
+            let mut s = self.state();
+            s.prefs.mode = mode;
+            s.notice = None;
+            source(&s).is_err() && !s.missing.contains(&Permission::Screen)
         };
-        let reload = s.popover.is_some();
-        drop(s);
-        if reload {
-            self.load(Load::Sources);
+        match mode {
+            Mode::Window if open => self.open(Some(Page::Windows)),
+            Mode::Area if open => self.mark_area(),
+            _ => self.load(Load::Picture),
         }
         self.wake();
     }
-    pub fn popover(&self, p: Popover, anchor: f32) {
+    /// The displays are covered, for an area to be dragged on one of them.
+    pub fn mark_area(&self) {
+        if self.state().displays.is_empty() {
+            return self.notice(Tone::Warn, t(K::NoDisplay).into());
+        }
+        self.set_phase(Phase::Choosing);
+    }
+    /// Opens a page of the card, or goes back to the choices.
+    pub fn open(&self, page: Option<Page>) {
+        self.state().page = page;
+        self.load(Load::Sources);
+        self.wake();
+    }
+    /// After changing what is heard. What was being tested is no longer the same.
+    fn sound_changed(&self) {
         {
             let mut s = self.state();
-            s.popover = toggled(s.popover, p, anchor);
+            (s.trial, s.chime, s.deaf) = (None, None, false);
         }
-        self.load(Load::Devices);
-        self.wake();
-    }
-    fn close_popover(&self) {
-        self.state().popover = None;
-        self.wake();
-    }
-    /// After changing the microphone.
-    fn devices_changed(&self) {
-        self.load(Load::Meter);
+        self.load(Load::Sound);
         self.wake();
     }
 
     pub fn record(&self) {
-        let mut s = self.state();
-        if s.phase != Phase::Setup {
-            return;
-        }
-        let source = match source(&s) {
-            Ok(v) => v,
-            Err(k) => {
-                s.notice = Some((Tone::Warn, t(k).into(), Instant::now()));
-                drop(s);
-                return self.wake();
+        let req = {
+            let mut s = self.state();
+            if s.phase != Phase::Setup {
+                return;
+            }
+            let settings = self.settings.lock().clone();
+            match s.request(self.project.clone(), settings) {
+                Ok(req) => Ok((Box::new(req), s.count_down())),
+                Err(why) => {
+                    // The button that solves it is among the choices, and may be behind other windows.
+                    (s.page, s.aside) = (None, Aside::No);
+                    Err(why)
+                }
             }
         };
-        let Some((area, display)) = place(&s, &source) else {
-            drop(s);
-            return self.notice(Tone::Warn, t(K::Gone).into());
-        };
-        (s.area, s.on_display, s.scale) = (area, display.bounds, display.scale);
-        s.source = Some(source.clone());
-        // A device that disappeared since the last time falls back to the system's.
-        let device = |on: bool, id: &Option<String>, all: &[DeviceInfo]| {
-            on.then(|| chosen(id, all).map(|d| d.id.clone())).flatten()
-        };
-        let req = Box::new(Request {
-            source,
-            fps: s.prefs.fps,
-            camera: device(s.prefs.camera_on, &s.prefs.camera, &s.cameras),
-            mic: device(s.prefs.mic_on, &s.prefs.mic, &s.mics),
-            system_audio: s.prefs.system_audio,
-            project: self.project.clone(),
-            name: tf(K::Take, &[("when", &now())]),
-            settings: self.settings.lock().clone(),
-        });
-        // Never without the voice in silence: a whole lesson would be lost. The list has the button that allows it.
-        let blocked = [
-            (Permission::Microphone, Popover::Mic, req.mic.is_some()),
-            (Permission::Camera, Popover::Camera, req.camera.is_some()),
-        ]
-        .into_iter()
-        .find(|(p, _, wanted)| *wanted && s.missing.contains(p));
-        if let Some((p, list, _)) = blocked {
-            s.popover = Some((list, s.bar.center().x));
-            drop(s);
-            return self.notice(Tone::Warn, explain(&CaptureError::Permission(p)));
+        match req {
+            Ok((req, at)) => self.job(Job::Start { req, at }),
+            Err(why) => return self.notice(Tone::Warn, why),
         }
-        let at = Instant::now() + Duration::from_secs(u64::from(s.prefs.countdown.min(10)));
-        s.phase = Phase::Countdown { until: at };
-        s.popover = None;
-        s.notice = None;
-        s.status = RecordStatus::default();
-        drop(s);
-        // The recording opens the microphone itself.
-        *self.meter.lock() = None;
-        self.job(Job::Start { req, at });
         self.wake();
     }
     pub fn stop(&self) {
@@ -373,9 +405,34 @@ impl Shared {
         self.job(Job::Stop);
         self.wake();
     }
+    /// The recording, or a countdown.
     pub fn discard(&self) {
-        self.job(Job::Discard);
+        self.throw(Job::Discard);
+    }
+    /// The same recording from zero, with the countdown.
+    pub fn restart(&self) {
+        self.throw(Job::Restart);
+    }
+    fn throw(&self, j: Job) {
+        {
+            let mut s = self.state();
+            s.asking = None;
+            if s.phase == Phase::Recording {
+                s.phase = Phase::Clearing;
+                s.pen.leave(&mut |_| {});
+            }
+        }
+        self.job(j);
         self.wake();
+    }
+    /// Shows the question where the controls are.
+    pub fn ask(&self, a: Ask) {
+        let mut s = self.state();
+        if s.phase == Phase::Recording {
+            s.asking = Some(a);
+            drop(s);
+            self.wake();
+        }
     }
     pub fn pause(&self) {
         let paused = {
@@ -424,9 +481,75 @@ impl Shared {
     }
 }
 
-fn toggled(now: Option<(Popover, f32)>, p: Popover, anchor: f32) -> Option<(Popover, f32)> {
-    (now.map(|n| n.0) != Some(p)).then_some((p, anchor))
+impl State {
+    /// What was chosen, ready to be recorded, or why it cannot be. Says also where the small windows go.
+    fn request(&mut self, project: Option<ProjectDir>, settings: Settings) -> Result<Request, String> {
+        let needs = |p| explain(&CaptureError::Permission(p));
+        if self.missing.contains(&Permission::Screen) {
+            return Err(needs(Permission::Screen));
+        }
+        let source = source(self).map_err(|k| t(k).to_owned())?;
+        let (area, on) = place(self, &source)
+            .map(|(area, d)| (area, d.clone()))
+            .ok_or_else(|| t(K::Gone).to_owned())?;
+        // A device that disappeared since the last time falls back to the system's.
+        let device = |on: bool, id: &Option<String>, all: &[DeviceInfo]| {
+            on.then(|| chosen(id, all).map(|d| d.id.clone())).flatten()
+        };
+        let req = Request {
+            source,
+            fps: self.prefs.fps,
+            camera: device(self.prefs.camera_on, &self.prefs.camera, &self.cameras),
+            mic: device(self.prefs.mic_on, &self.prefs.mic, &self.mics),
+            system_audio: self.prefs.system_audio,
+            project,
+            settings,
+        };
+        // Never without the voice in silence: a whole lesson would be lost. The card has the button that allows it.
+        for (p, wanted) in [
+            (Permission::Microphone, req.mic.is_some()),
+            (Permission::Camera, req.camera.is_some()),
+        ] {
+            if wanted && self.missing.contains(&p) {
+                return Err(needs(p));
+            }
+        }
+        (self.area, self.on_display, self.scale) = (area, on.bounds, on.scale);
+        self.source = Some(req.source.clone());
+        self.parts = Parts {
+            camera: req.camera.is_some(),
+            mic: req.mic.is_some(),
+            system: req.system_audio,
+        };
+        self.face_hidden = false;
+        let k = place::units_of(on.scale);
+        let bar = self.prefs.bar_at;
+        let bar = bar.and_then(|s| s.on(&self.displays, &on, bar::SIZE));
+        let bar = bar.unwrap_or_else(|| bar::home(on.bounds, k));
+        let side = self.prefs.face_size.points();
+        let face = self.prefs.face_at;
+        let face = face.and_then(|s| s.on(&self.displays, &on, egui::Vec2::splat(side)));
+        let face = face.unwrap_or_else(|| camera::home(on.bounds, side * k, k));
+        self.bar = Floating::new(bar, k);
+        self.face = Floating::new(camera::clear(face, bar, k), k);
+        Ok(req)
+    }
+    /// Of the take that was, nothing is left: time, warnings, drawing or a question.
+    fn clean(&mut self) {
+        self.status = RecordStatus::default();
+        (self.asking, self.notice) = (None, None);
+        self.pen.leave(&mut |_| {});
+    }
+    /// Starts it, and says when it ends.
+    fn count_down(&mut self) -> Instant {
+        self.clean();
+        (self.page, self.trial, self.chime, self.aside) = (None, None, None, Aside::No);
+        let at = Instant::now() + Duration::from_secs(u64::from(self.prefs.countdown.min(10)));
+        self.phase = Phase::Countdown { until: at };
+        at
+    }
 }
+
 /// The device with this id, or the system's.
 fn chosen<'a>(id: &Option<String>, all: &'a [DeviceInfo]) -> Option<&'a DeviceInfo> {
     all.iter()
@@ -435,11 +558,12 @@ fn chosen<'a>(id: &Option<String>, all: &'a [DeviceInfo]) -> Option<&'a DeviceIn
         .or_else(|| all.first())
 }
 fn source(s: &State) -> Result<Source, K> {
-    match s.mode {
+    match s.prefs.mode {
         Mode::Display => Ok(Source::Display(shown_display(s).ok_or(K::NoDisplay)?.id)),
         Mode::Window => Ok(Source::Window(s.window.as_ref().ok_or(K::ChooseWindow)?.id)),
         Mode::Area => {
-            let (display, rect) = s.region.ok_or(K::ChooseArea)?;
+            let there = |r: &(u64, Rect)| s.displays.iter().any(|d| d.id == r.0);
+            let (display, rect) = s.prefs.region.filter(there).ok_or(K::ChooseArea)?;
             Ok(Source::Region { display, rect })
         }
     }
@@ -447,7 +571,7 @@ fn source(s: &State) -> Result<Source, K> {
 fn shown_display(s: &State) -> Option<&DisplayInfo> {
     s.displays
         .iter()
-        .find(|d| Some(d.id) == s.display)
+        .find(|d| Some(d.id) == s.prefs.display)
         .or_else(|| s.displays.iter().find(|d| d.primary))
         .or_else(|| s.displays.first())
 }
@@ -462,66 +586,167 @@ fn place<'a>(s: &'a State, source: &Source) -> Option<(Rect, &'a DisplayInfo)> {
             .map(|d| (d.bounds.sub(*rect), d)),
         Source::Window(id) => {
             let w = s.windows.iter().chain(&s.window).find(|w| w.id == *id)?;
-            let on = s
-                .displays
-                .iter()
-                .find(|d| d.bounds.contains(w.bounds.center()))
-                .or_else(|| s.displays.first())?;
+            let on = place::display_at(&s.displays, w.bounds).or_else(|| s.displays.first())?;
             Some((w.bounds, on))
         }
     }
 }
-fn now() -> String {
+/// The name of a project that begins now.
+fn take_name() -> String {
     let n = chrono::Local::now();
-    match crate::i18n::lang() {
-        crate::i18n::Lang::PtBr => n.format("%d-%m-%Y %Hh%M").to_string(),
-        crate::i18n::Lang::En => n.format("%Y-%m-%d %H.%M").to_string(),
-    }
+    let when = match crate::i18n::lang() {
+        crate::i18n::Lang::PtBr => n.format("%d-%m-%Y %Hh%M"),
+        crate::i18n::Lang::En => n.format("%Y-%m-%d %H.%M"),
+    };
+    tf(K::Take, &[("when", &when)])
 }
+
+/// While the card is open, what is plugged in, opened or moved appears by itself.
+const LISTS: Duration = Duration::from_secs(2);
+/// A picture a second is enough to recognise the right window, and costs little.
+const PICTURE: Duration = Duration::from_secs(1);
 
 /// Answers what the windows need to know about the computer.
 fn loader(sh: &Arc<Shared>, rx: &Receiver<Load>) {
-    while let Ok(first) = rx.recv() {
-        // Several requests of the same kind while the last one was being answered are one.
-        let mut all = vec![first];
-        all.extend(rx.try_iter());
-        if all.iter().any(|l| matches!(l, Load::End)) {
+    let (mut lists, mut picture_at) = (Instant::now(), Instant::now());
+    loop {
+        let first = if sh.state().phase == Phase::Setup {
+            rx.recv_deadline(lists.min(picture_at))
+        } else {
+            rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        if first == Err(RecvTimeoutError::Disconnected) {
             return;
         }
-        let has = |f: fn(&Load) -> bool| all.iter().any(f);
-        if has(|l| matches!(l, Load::Devices)) {
-            let (cams, mics) = (sh.platform.cameras(), sh.platform.microphones());
-            for e in [cams.as_ref().err(), mics.as_ref().err()].into_iter().flatten() {
-                tracing::warn!("devices: {e}");
-            }
-            let mut s = sh.state();
-            s.cameras = cams.unwrap_or_default();
-            s.mics = mics.unwrap_or_default();
-            drop(s);
-            sh.wake();
+        // Several requests of the same kind while the last one was being answered are one.
+        let all: Vec<Load> = first.into_iter().chain(rx.try_iter()).collect();
+        if all.contains(&Load::End) {
+            return;
         }
-        if has(|l| matches!(l, Load::Meter)) {
-            let mic = {
-                let s = sh.state();
-                let on =
-                    s.phase == Phase::Setup && s.prefs.mic_on && !s.missing.contains(&Permission::Microphone);
-                on.then(|| chosen(&s.prefs.mic, &s.mics).cloned()).flatten()
-            };
-            // The old one is released first: some devices accept only one listener.
-            *sh.meter.lock() = None;
-            let new = mic.and_then(|m| sh.platform.listen(&m));
-            if sh.state().phase == Phase::Setup {
-                *sh.meter.lock() = new;
-            }
-            sh.wake();
-        }
-        if has(|l| matches!(l, Load::Sources)) {
+        let due = sh.state().phase == Phase::Setup && Instant::now() >= lists;
+        // The displays come first: until they are known, there is no right place for the card.
+        if due || all.contains(&Load::Sources) {
             sources(sh);
+        }
+        if due || all.contains(&Load::Devices) {
+            devices(sh);
+        }
+        if due {
+            lists = Instant::now() + LISTS;
+        }
+        if due || all.contains(&Load::Sound) || all.contains(&Load::Devices) {
+            listen(sh);
+        }
+        let changed = all.contains(&Load::Picture) || all.contains(&Load::Sources);
+        if sh.state().phase == Phase::Setup && (changed || Instant::now() >= picture_at) {
+            picture_at = Instant::now() + picture(sh);
         }
         if let Some(Load::Track(source)) = all.iter().rev().find(|l| matches!(l, Load::Track(_))) {
             track(sh, source);
         }
     }
+}
+fn devices(sh: &Shared) {
+    let (cameras, mics) = (sh.platform.cameras(), sh.platform.microphones());
+    for e in [cameras.as_ref().err(), mics.as_ref().err()]
+        .into_iter()
+        .flatten()
+    {
+        tracing::debug!("devices: {e}");
+    }
+    let (cameras, mics) = (cameras.unwrap_or_default(), mics.unwrap_or_default());
+    let mut s = sh.state();
+    if (&s.cameras, &s.mics) != (&cameras, &mics) {
+        (s.cameras, s.mics) = (cameras, mics);
+        drop(s);
+        sh.look_again();
+    }
+}
+/// Opens what should be heard now and is not, and closes what should not.
+fn listen(sh: &Shared) {
+    let (mic, system) = {
+        let s = sh.state();
+        let allowed = |p| s.phase == Phase::Setup && !s.missing.contains(&p);
+        let mic = (s.prefs.mic_on && allowed(Permission::Microphone))
+            .then(|| chosen(&s.prefs.mic, &s.mics).cloned())
+            .flatten();
+        let system = s.prefs.system_audio && !s.deaf && allowed(Permission::Screen);
+        (mic, system)
+    };
+    let open = sh.meter.lock().as_ref().map(|m| m.0.clone());
+    if open != mic.as_ref().map(|m| m.id.clone()) {
+        // The old one is released first: some devices accept only one listener.
+        close(&sh.meter);
+        let new = mic.and_then(|m| Some((m.id.clone(), sh.platform.listen(&m)?)));
+        sh.state().trial = None;
+        let mut now = sh.meter.lock();
+        // The recording may have begun in the meantime, and opens the microphone itself.
+        if sh.state().phase == Phase::Setup {
+            *now = new;
+        }
+        drop(now);
+        sh.wake();
+    }
+    if !system {
+        close(&sh.system);
+    } else if sh.system.lock().is_none() {
+        match sh.platform.listen_system() {
+            Ok(l) => {
+                let mut now = sh.system.lock();
+                if sh.state().phase == Phase::Setup {
+                    *now = Some(l);
+                }
+            }
+            Err(e) => {
+                tracing::warn!("sound of the computer: {e}");
+                sh.state().deaf = true;
+            }
+        }
+        sh.wake();
+    }
+}
+/// Closing takes its time, and the windows, which read the levels, must not wait for it.
+fn close<T>(what: &Mutex<Option<T>>) {
+    let old = what.lock().take();
+    drop(old);
+}
+impl Shared {
+    /// The recording opens the microphone and the sound of the computer itself.
+    fn stop_listening(&self) {
+        close(&self.meter);
+        close(&self.system);
+    }
+}
+/// Shows what is going to be recorded, and says how long to wait for the next time: a slow computer has other things
+/// to do.
+fn picture(sh: &Shared) -> Duration {
+    let started = Instant::now();
+    let (source, side) = {
+        let s = sh.state();
+        let hidden = s.page.is_some() || s.missing.contains(&Permission::Screen);
+        (source(&s).ok().filter(|_| !hidden), s.picture_side.max(480))
+    };
+    let Some(source) = source else {
+        return PICTURE;
+    };
+    match sh.platform.thumbnail(&source, side) {
+        Ok((w, h, px)) if px.len() == w as usize * h as usize * 4 => {
+            let size = [w as usize, h as usize];
+            let img = egui::ColorImage::from_rgba_unmultiplied(size, &px);
+            let old = sh.state().picture.clone().map(|p| p.1);
+            let tex = match old.filter(|t| t.resolution() == size) {
+                Some(mut t) => {
+                    t.set_partial([0, 0], img, egui::TextureOptions::LINEAR);
+                    t
+                }
+                None => sh.ctx.load_texture("picture", img, egui::TextureOptions::LINEAR),
+            };
+            sh.state().picture = Some((source, tex));
+            sh.ctx.request_repaint_of(card_id());
+        }
+        r => tracing::debug!("picture of {source:?}: {:?}", r.err()),
+    }
+    PICTURE.max(started.elapsed() * 10)
 }
 /// The drawing is relative to the recorded area, which moves with its window or its display.
 fn track(sh: &Arc<Shared>, source: &Source) {
@@ -557,37 +782,47 @@ fn track(sh: &Arc<Shared>, source: &Source) {
         sh.wake();
     }
 }
+/// What can be recorded, with its pictures when a page shows them.
 fn sources(sh: &Arc<Shared>) {
     let (displays, windows) = (sh.platform.displays(), sh.platform.windows());
-    let wanted: Vec<Thumb> = {
+    let loaded = Some(match (&displays, &windows) {
+        (Err(e), _) | (_, Err(e)) => Err(explain(e)),
+        _ => Ok(()),
+    });
+    let (displays, windows) = (displays.unwrap_or_default(), windows.unwrap_or_default());
+    let (changed, page, wanted): (_, _, Vec<Thumb>) = {
         let mut s = sh.state();
-        s.loaded = Some(match (&displays, &windows) {
-            (Err(e), _) | (_, Err(e)) => Err(explain(e)),
-            _ => Ok(()),
-        });
-        // Without the permission the bar already asks for it.
-        if let (Some(Err(e)), false) = (&s.loaded, s.missing.contains(&Permission::Screen)) {
-            s.notice = Some((Tone::Bad, e.clone(), Instant::now()));
-        }
-        s.displays = displays.unwrap_or_default();
-        s.windows = windows.unwrap_or_default();
-        if let Some(id) = s.window.as_ref().map(|w| w.id) {
-            // Closed since it was chosen; or moved.
-            s.window = s.windows.iter().find(|w| w.id == id).cloned();
-        }
-        if s.bar == Rect::default() {
-            if let Some(d) = shown_display(&s) {
-                let r = bar::home(d.bounds, place::units_of(d.scale));
-                (s.bar, s.bar_to) = (r, Some(r));
+        let changed = (&s.loaded, &s.displays, &s.windows) != (&loaded, &displays, &windows);
+        // Said once. Without the permission the card already explains it.
+        if let (Some(Err(e)), false) = (&loaded, s.missing.contains(&Permission::Screen)) {
+            if s.loaded != loaded {
+                s.notice = Some((Tone::Bad, e.clone(), Instant::now()));
             }
         }
-        match s.popover.map(|p| p.0) {
-            Some(Popover::Displays) => s.displays.iter().map(|d| Thumb::Display(d.id)).collect(),
-            Some(Popover::Windows) => s.windows.iter().map(|w| Thumb::Window(w.id)).collect(),
-            _ => vec![],
+        let had = place::display_at(&s.displays, s.card.at).is_some();
+        (s.loaded, s.displays, s.windows) = (loaded, displays, windows);
+        s.window = s.find_window();
+        // The first time, and when the display where it was is unplugged.
+        let lost = had && place::display_at(&s.displays, s.card.at).is_none();
+        if let Some(d) = shown_display(&s).filter(|_| lost || s.card == Floating::NOWHERE) {
+            let k = place::units_of(d.scale);
+            let r = setup::home(d.bounds, k);
+            if lost {
+                s.card.go(r);
+            } else {
+                s.card = Floating::new(r, k);
+            }
         }
+        let wanted = match s.page {
+            Some(Page::Displays) => s.displays.iter().map(|d| Thumb::Display(d.id)).collect(),
+            Some(Page::Windows) => s.windows.iter().map(|w| Thumb::Window(w.id)).collect(),
+            _ => vec![],
+        };
+        (changed, s.page, wanted)
     };
-    sh.wake();
+    if changed {
+        sh.wake();
+    }
     for id in wanted {
         let src = match id {
             Thumb::Display(d) => Source::Display(d),
@@ -600,13 +835,28 @@ fn sources(sh: &Arc<Shared>) {
                     .ctx
                     .load_texture(format!("{id:?}"), img, egui::TextureOptions::LINEAR);
                 sh.state().thumbs.insert(id, tex);
-                sh.ctx.request_repaint_of(panel_id());
+                sh.ctx.request_repaint_of(card_id());
             }
             r => tracing::debug!("thumbnail of {id:?}: {:?}", r.err()),
         }
-        if sh.state().popover.is_none() {
+        if sh.state().page != page {
             break;
         }
+    }
+}
+impl State {
+    /// The chosen window as it is now. One that was closed, now or in another day, is found again by its name, or when
+    /// its program has only one.
+    fn find_window(&self) -> Option<WindowInfo> {
+        let same = |w: &&WindowInfo| self.window.as_ref().is_some_and(|now| now.id == w.id);
+        if let Some(w) = self.windows.iter().find(same) {
+            return Some(w.clone());
+        }
+        let (app, title) = self.prefs.window.as_ref()?;
+        let of_app = || self.windows.iter().filter(|w| w.app == *app);
+        let named = of_app().find(|w| w.title == *title);
+        let only = of_app().next().filter(|_| of_app().count() == 1);
+        named.or(only).cloned()
     }
 }
 
@@ -632,7 +882,9 @@ pub struct Recorder {
     worker: Option<std::thread::JoinHandle<()>>,
     checked: Option<Instant>,
     tracked: Instant,
-    was_drawing: bool,
+    /// A window of ours has the keyboard because the person is using it.
+    typing: bool,
+    /// The program that gets it back afterwards.
     front: Option<crate::focus::Front>,
     _everywhere: crate::spaces::Everywhere,
 }
@@ -645,6 +897,7 @@ impl Recorder {
     ) -> Self {
         let (jobs, jobs_rx) = unbounded();
         let (loads, loads_rx) = unbounded();
+        let (orders, orders_rx) = unbounded();
         let (events_tx, events) = unbounded();
         let (dir, name) = project.unzip();
         let shared = Arc::new(Shared {
@@ -653,11 +906,16 @@ impl Recorder {
             ctx: ctx.clone(),
             jobs,
             loads,
+            orders,
             events: events_tx,
             meter: Mutex::default(),
+            system: Mutex::default(),
+            view: CameraView::default(),
+            texture: Mutex::default(),
             project: dir,
             settings: Mutex::new(settings.clone()),
         });
+        shared.check_permissions();
         let worker = spawn("takeo-record", {
             // The threads end when the recorder closes its side of the channels.
             let sh = shared.clone();
@@ -667,23 +925,27 @@ impl Recorder {
             let sh = shared.clone();
             move || loader(&sh, &loads_rx)
         });
-        shared.check_permissions();
-        shared.load(Load::Devices);
-        shared.load(Load::Sources);
-        shared.load(Load::Meter);
+        spawn("takeo-camera", {
+            let sh = shared.clone();
+            move || camera::run(&sh, &orders_rx)
+        });
         Self {
             shared,
             events,
             worker,
             checked: None,
             tracked: Instant::now(),
-            was_drawing: false,
-            front: None,
+            typing: true,
+            front: crate::focus::current(),
             _everywhere: crate::spaces::Everywhere::enter(),
         }
     }
     pub fn phase(&self) -> Phase {
         self.shared.state().phase
+    }
+    /// The system has the window of the card.
+    pub fn on_screen(&self, ctx: &egui::Context) -> bool {
+        exists(ctx, card_id())
     }
     pub fn action(&self, a: Action) {
         let sh = &self.shared;
@@ -692,6 +954,8 @@ impl Recorder {
             (Action::Record, Phase::Setup) => sh.record(),
             (Action::Record, _) => sh.stop(),
             (Action::Pause, _) => sh.pause(),
+            // Only opens the question: a key that repeats must not answer it.
+            (Action::Restart, _) => sh.ask(Ask::Restart),
             (Action::Mark, _) => sh.mark(),
             (Action::Pen, _) => sh.toggle_pen(),
             (Action::Board, _) => sh.toggle_board(),
@@ -737,34 +1001,28 @@ impl Recorder {
         if closed && !phase.live() {
             return Some(Outcome::Closed);
         }
-        if drawing != self.was_drawing {
-            self.was_drawing = drawing;
-            if drawing {
-                ctx.send_viewport_cmd_to(overlay_id(), egui::ViewportCommand::Focus);
-            } else if let Some(f) = self.front.take() {
+        let typing = drawing || matches!(phase, Phase::Setup | Phase::Choosing);
+        if drawing && !self.typing {
+            ctx.send_viewport_cmd_to(overlay_id(), egui::ViewportCommand::Focus);
+        }
+        if self.typing && !typing {
+            if let Some(f) = self.front.take() {
                 crate::focus::restore(&f);
             }
+        }
+        self.typing = typing;
+        if !drawing && matches!(phase, Phase::Setup | Phase::Recording) {
+            self.front = crate::focus::current().or(self.front.take());
         }
         match phase {
             Phase::Setup => {
                 if self.checked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
                     self.checked = Some(Instant::now());
                     self.shared.check_permissions();
-                    if self
-                        .shared
-                        .state()
-                        .popover
-                        .is_some_and(|p| p.0 == Popover::Windows)
-                    {
-                        self.shared.load(Load::Sources);
-                    }
                 }
                 ctx.request_repaint_after(Duration::from_millis(1100));
             }
             Phase::Recording => {
-                if !drawing {
-                    self.front = crate::focus::current().or(self.front.take());
-                }
                 if let Some((source, every)) = tracks {
                     if self.tracked.elapsed() > every {
                         self.tracked = Instant::now();
@@ -780,46 +1038,50 @@ impl Recorder {
     /// Declares the windows. A window that is not declared in a pass of the main window closes.
     pub fn show(&self, ctx: &egui::Context) {
         let sh = &self.shared;
-        let (phase, popover, displays, ready, notice) = {
+        let (phase, displays, ready, notice, face) = {
             let s = sh.state();
             let d: Vec<DisplayInfo> = if s.phase == Phase::Choosing {
                 s.displays.clone()
             } else {
                 vec![]
             };
-            let notice = s.current_notice().is_some();
-            (s.phase, s.popover, d, s.loaded.is_some(), notice)
+            let notice = s.phase == Phase::Recording && s.current_notice().is_some();
+            (s.phase, d, s.loaded.is_some(), notice, camera::shown(&s))
         };
-        // Until the displays are known there is no right place for the bar.
-        if ready {
-            bar::place_without_displays(ctx, &mut sh.state());
+        if matches!(phase, Phase::Setup | Phase::Choosing) {
+            // Until the displays are known there is no right place for the card.
+            if ready {
+                setup::place_without_displays(ctx, &mut sh.state());
+                setup::show(ctx, sh);
+                insist(ctx, card_id());
+            }
+            for d in displays {
+                overlay::show_chooser(ctx, sh, d);
+            }
+        } else {
+            if phase != Phase::Saving {
+                overlay::show(ctx, sh);
+            }
+            if face {
+                camera::show(ctx, sh);
+            }
             bar::show(ctx, sh);
-        }
-        match (phase, popover) {
-            (Phase::Setup, Some((p, _))) => panel::show(ctx, sh, p),
-            (Phase::Setup | Phase::Recording, _) if notice => panel::show_notice(ctx, sh),
-            _ => {}
-        }
-        for d in displays {
-            overlay::show_chooser(ctx, sh, d);
-        }
-        if matches!(
-            phase,
-            Phase::Countdown { .. } | Phase::Starting | Phase::Recording
-        ) {
-            overlay::show(ctx, sh);
-        }
-        if ready {
+            if notice {
+                panel::show_notice(ctx, sh);
+            }
             insist(ctx, bar_id());
         }
         // From here, because a window that is on another desktop is not drawn.
         crate::spaces::join(t(K::WindowTitle));
     }
 }
+fn exists(ctx: &egui::Context, id: egui::ViewportId) -> bool {
+    ctx.input(|i| i.raw.viewports.contains_key(&id))
+}
 /// A new window is only created in a pass that draws, and a main window that is hidden, or covered by the program that
 /// is going to be recorded, does not draw: without asking for it, nothing at all would be on the screen.
 fn insist(ctx: &egui::Context, id: egui::ViewportId) {
-    if !ctx.embed_viewports() && !ctx.input(|i| i.raw.viewports.contains_key(&id)) {
+    if !ctx.embed_viewports() && !exists(ctx, id) {
         let root = egui::ViewportId::ROOT;
         ctx.send_viewport_cmd_to(root, egui::ViewportCommand::RequestPaintWhileHidden);
         ctx.request_repaint_of(root);
@@ -830,6 +1092,7 @@ impl Drop for Recorder {
         // The threads hold the shared state, which holds the channels: they have to be told to end.
         self.shared.job(Job::End);
         self.shared.load(Load::End);
+        self.shared.order(Order::End);
         if let Some(w) = self.worker.take() {
             let _ = w.join();
         }
@@ -856,29 +1119,36 @@ impl State {
     pub fn new(settings: &Settings, adding_to: Option<String>) -> Self {
         Self {
             phase: Phase::Setup,
-            mode: Mode::Display,
+            page: None,
             displays: vec![],
             windows: vec![],
             cameras: vec![],
             mics: vec![],
             loaded: None,
             thumbs: HashMap::new(),
-            display: None,
+            picture: None,
+            picture_side: 0,
             window: None,
-            region: None,
             prefs: settings.record.clone(),
             missing: vec![],
-            popover: None,
             notice: None,
-            bar: Rect::default(),
-            bar_to: None,
+            look: Look::Off,
+            deaf: false,
+            trial: None,
+            chime: None,
+            aside: Aside::No,
+            card: Floating::NOWHERE,
+            bar: Floating::NOWHERE,
+            face: Floating::NOWHERE,
+            face_hidden: false,
             area: Rect::default(),
             on_display: Rect::default(),
             scale: 1.0,
             source: None,
+            parts: Parts::default(),
             status: RecordStatus::default(),
             pen: Pen::default(),
-            discarding: false,
+            asking: None,
             shortcuts: settings.shortcuts.clone(),
             adding_to,
             closed: false,
