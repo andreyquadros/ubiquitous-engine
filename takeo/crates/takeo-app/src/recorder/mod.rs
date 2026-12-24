@@ -634,8 +634,9 @@ impl State {
         at
     }
     /// The same recording again. What was unplugged in the meantime has another in its place, as on the card, which would
-    /// show which one. When there is no other it does not begin, and says why: never without the voice in silence.
-    fn count_down_again(&mut self) -> Instant {
+    /// show which one: here a line says it, for when the recording begins. When there is no other it does not begin, and
+    /// says why: never without the voice in silence.
+    fn count_down_again(&mut self) -> worker::Begins {
         let ours = &mut self.devices;
         let others: Vec<(Part, String)> = [
             (Part::Camera, &mut ours.camera, &self.cameras),
@@ -651,14 +652,9 @@ impl State {
         // What was wrong with the old one says nothing of this one.
         let same = |m: &Missing| others.iter().all(|o| o.0 != Part::of(*m));
         self.status.missing.retain(same);
-        let at = self.count_down();
-        if !others.is_empty() {
-            let names: Vec<_> = others.into_iter().map(|o| o.1).collect();
-            let text = tf(K::Instead, &[("names", &names.join(", "))]);
-            // It is read after the countdown.
-            self.notice = Some((Tone::Warn, text, at));
-        }
-        at
+        let names: Vec<_> = others.into_iter().map(|o| o.1).collect();
+        let text = tf(K::Instead, &[("names", &names.join(", "))]);
+        (self.count_down(), (!names.is_empty()).then_some(text))
     }
 }
 

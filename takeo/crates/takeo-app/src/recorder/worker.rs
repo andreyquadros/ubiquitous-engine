@@ -21,6 +21,11 @@ const MARKER: &str = "-recording";
 fn marker(dir: &Path, prefix: &str) -> std::path::PathBuf {
     dir.join(format!("{prefix}{MARKER}"))
 }
+/// It is in its project: there is nothing left to recover.
+fn settled(dir: &Path, prefix: &str) -> std::io::Result<()> {
+    takeo_capture::forget_starts(dir, prefix);
+    std::fs::remove_file(marker(dir, prefix))
+}
 /// Prefixes of the recordings of a folder that did not end, the oldest first.
 pub fn pending(dir: &Path) -> Vec<String> {
     let mut all: Vec<String> = files(dir)
@@ -91,21 +96,24 @@ pub enum Event {
 pub fn run(sh: &Arc<Shared>, rx: &Receiver<Job>) {
     while let Ok(job) = rx.recv() {
         let ended = match job {
-            Job::Start { mut req, mut at } => loop {
-                match session(sh, rx, &req, at) {
-                    Next::Again => {
-                        // Nobody keeps looking at them during a recording.
-                        super::devices(sh);
-                        let mut s = sh.state();
-                        at = s.count_down_again();
-                        // What was turned on in the middle is there from the beginning.
-                        req.devices.clone_from(&s.devices);
+            Job::Start { mut req, at } => {
+                let mut begins = (at, None);
+                loop {
+                    match session(sh, rx, &req, begins) {
+                        Next::Again => {
+                            // Nobody keeps looking at them during a recording.
+                            super::devices(sh);
+                            let mut s = sh.state();
+                            begins = s.count_down_again();
+                            // What was turned on in the middle is there from the beginning.
+                            req.devices.clone_from(&s.devices);
+                        }
+                        Next::Rest => break false,
+                        Next::End => break true,
                     }
-                    Next::Rest => break false,
-                    Next::End => break true,
+                    sh.wake();
                 }
-                sh.wake();
-            },
+            }
             Job::End => true,
             _ => false,
         };
@@ -122,7 +130,9 @@ enum Next {
     Again,
     End,
 }
-fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> Next {
+/// When the countdown ends, and what is said when it is really recording.
+pub type Begins = (Instant, Option<String>);
+fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, (at, says): Begins) -> Next {
     sh.stop_listening();
     // The countdown runs here so that it is right even if no window is being drawn.
     loop {
@@ -154,6 +164,11 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> 
     } = started;
     let fresh = project.is_none();
     sh.set_phase(Phase::Recording);
+    if let Some(text) = says {
+        // A warning of the start would take its place, and the bar keeps a sign of it.
+        sh.set_status(rec.status());
+        sh.notice(Tone::Warn, text);
+    }
 
     let mut presses: Vec<Us> = vec![];
     let mut shown = Instant::now() - Duration::from_secs(1);
@@ -256,7 +271,7 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> 
             why,
         });
     if matches!(event, Event::Finished { .. }) {
-        let _ = std::fs::remove_file(marker(&dir.dir, &prefix));
+        let _ = settled(&dir.dir, &prefix);
     }
     sh.send(event);
     next
@@ -381,6 +396,7 @@ fn rescue(dir: &Path, prefix: &str) -> Option<Take> {
         mic: file("mic", starts.mic),
         system: file("system", starts.system),
         telemetry: dir.join(&telemetry).is_file().then_some(telemetry),
+        camera_gaps: starts.camera_gaps,
         // Read from the file when the take joins a project.
         duration: 0,
         ..Default::default()
@@ -413,7 +429,7 @@ pub fn recover(
             project = Some(p.add_take(dir, project.take(), take, settings)?);
             any = true;
         }
-        std::fs::remove_file(marker(&dir.dir, &prefix))?;
+        settled(&dir.dir, &prefix)?;
     }
     Ok(project.filter(|_| any).map(|p| (p, notes.unwrap_or_default())))
 }
@@ -439,6 +455,7 @@ fn tidy(dir: &ProjectDir, take: &Take, presses: &[Us], s: &Settings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use takeo_core::time::TimeRange;
 
     #[test]
     fn files_of_another_take_are_never_touched() {
@@ -488,6 +505,9 @@ mod tests {
         let write = |s: &str| std::fs::write(t.path().join("take-1-starts.json"), s).unwrap();
         write(r#"{"camera":1500000,"mic":3605250000,"system":null}"#);
         assert_eq!(starts(), [1_500_000, 3_605_250_000, 0]);
+        write(r#"{"camera":1500000,"camera_gaps":[{"start":2000000,"end":9000000}]}"#);
+        let gone = rescue(t.path(), "take-1").unwrap().camera_gaps;
+        assert_eq!(gone, [TimeRange::new(2_000_000, 9_000_000)]);
         // Of a version that only knew the one of the camera.
         write("1500000");
         assert_eq!(starts(), [1_500_000, 0, 0]);
@@ -503,6 +523,7 @@ mod tests {
         for n in [2, 10] {
             std::fs::write(t.path().join(format!("take-{n}-screen.mp4")), vec![0; 5000]).unwrap();
             std::fs::write(marker(t.path(), &format!("take-{n}")), "").unwrap();
+            std::fs::write(t.path().join(format!("take-{n}-starts.json")), "{}").unwrap();
         }
         // Of this one nothing was left.
         std::fs::write(marker(t.path(), "take-3"), "").unwrap();
@@ -510,6 +531,10 @@ mod tests {
         let all = ["take-2-screen.mp4", "take-10-screen.mp4"];
         assert_eq!(screens(&recover().unwrap()), all);
         assert!(pending(t.path()).is_empty());
+        let mut left: Vec<_> = files(t.path()).collect();
+        left.sort();
+        let names = ["project.json", "take-10-screen.mp4", "take-2-screen.mp4"];
+        assert_eq!(left, names.map(|n| t.path().join(n)), "nothing to recover");
         // It ended before the marker was removed: the take is not there twice.
         std::fs::write(marker(t.path(), "take-2"), "").unwrap();
         assert_eq!(screens(&recover().unwrap()), all);

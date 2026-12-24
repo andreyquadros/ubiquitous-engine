@@ -671,10 +671,16 @@ mod turned_on_late {
 
     /// Somebody who talks for 40 seconds and does something at these moments, with a camera from a moment on.
     fn lecture(camera: Option<f64>, clicks: Vec<Click>) -> Project {
+        lecture_of(
+            &|t| t.camera = camera.and_then(|at| from(at, "camera.mp4")),
+            clicks,
+        )
+    }
+    fn lecture_of(f: &dyn Fn(&mut Take), clicks: Vec<Click>) -> Project {
         let words = (0..16).flat_map(|i| say("e assim seguimos falando.", i as f64 * 2.5));
         let mut p = project("pt", words.collect(), 40.0);
         p.takes[0].screen = MediaRef::new("screen.mp4");
-        p.takes[0].camera = camera.and_then(|t| from(t, "camera.mp4"));
+        f(&mut p.takes[0]);
         // The same sentence every time would be a restart.
         let o = AutoEditOptions {
             remove_retakes: false,
@@ -725,6 +731,29 @@ mod turned_on_late {
             zooms(&lecture(Some(4.0), early())),
             zooms(&lecture(Some(0.0), early()))
         );
+    }
+
+    #[test]
+    fn a_camera_without_its_cable_has_no_moment() {
+        let clicks = vec![click(18.0, 0.4, 0.4), click(20.0, 0.4, 0.4)];
+        let of = |gaps: &[(f64, f64)]| {
+            let unplugged = |t: &mut Take| {
+                t.camera = from(0.0, "camera.mp4");
+                let gaps = gaps.iter().map(|g| TimeRange::new(secs(g.0), secs(g.1)));
+                t.camera_gaps = gaps.collect();
+            };
+            moments(&lecture_of(&unplugged, clicks.clone()), true)
+        };
+        let usual = of(&[]);
+        let [hello, bye] = usual[..] else {
+            panic!("{usual:?}")
+        };
+        assert_eq!(of(&[(hello.1, bye.0)]), usual);
+        // Until the end, and for a while.
+        assert_eq!(of(&[(bye.0 - 1.0, 40.0)]), [hello]);
+        assert_eq!(of(&[(4.0, 7.0)]), [(0.0, 4.0), (7.0, hello.1), bye]);
+        // What is left before it would only be a flash.
+        assert_eq!(of(&[(1.0, 4.0)]), [(4.0, hello.1), bye]);
     }
 
     #[test]

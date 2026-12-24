@@ -208,6 +208,7 @@ fn record(r: Record) -> Result<()> {
         }
     };
     let fresh = project.is_none();
+    let prefix = dir.next_prefix();
     let started = capture::start(RecordConfig {
         source,
         fps: r.fps.unwrap_or(60),
@@ -216,7 +217,7 @@ fn record(r: Record) -> Result<()> {
         system_audio: r.system_audio,
         mind_system: true,
         dir: dir.dir.clone(),
-        prefix: dir.next_prefix(),
+        prefix: prefix.clone(),
         view: None,
     });
     let recording = match started {
@@ -266,6 +267,7 @@ fn record(r: Record) -> Result<()> {
     }
     let take = recording.stop()?;
     let p = finish_recording(&dir, project, take, &new)?;
+    capture::forget_starts(&dir.dir, &prefix);
     println!("{}", dir.dir.display());
     if r.edit {
         let e = Edit::default();

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::ink::{BoardStyle, InkTool};
 use takeo_core::model::Take;
-use takeo_core::time::Us;
+use takeo_core::time::{TimeRange, Us};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CaptureError {
@@ -288,16 +288,23 @@ pub fn start(mut cfg: RecordConfig) -> Result<Box<dyn Recording>> {
     cfg.view.get_or_insert_default();
     Ok(Box::new(os::start(cfg)?))
 }
-/// Take time where each file begins, when it is not the beginning of the take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// What the files of a take do not say, in take time.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Starts {
+    /// Where each file begins, when it is not the beginning of the take.
     pub camera: Option<Us>,
     pub mic: Option<Us>,
     pub system: Option<Us>,
+    /// When the camera sent nothing. The last one may go on beyond the end of the take.
+    pub camera_gaps: Vec<TimeRange>,
 }
-/// Of a recording in `dir` that was interrupted, and has no `Take` to say it.
+/// Of a recording in `dir` that was interrupted, or did not get into its project, and has no `Take` to say it.
 pub fn starts(dir: &std::path::Path, prefix: &str) -> Starts {
     common::starts(dir, prefix)
+}
+/// The take is in a project that was saved.
+pub fn forget_starts(dir: &std::path::Path, prefix: &str) {
+    common::forget_starts(dir, prefix);
 }
 /// The windows of this program stay out of every capture while it records. Not in a rehearsal that takes pictures of the
 /// display to see whether they are there.

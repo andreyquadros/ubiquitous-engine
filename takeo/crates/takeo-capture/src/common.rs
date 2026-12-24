@@ -1038,6 +1038,7 @@ impl Shared {
             camera: *self.health.camera_at.lock(),
             mic: self.mic.began(),
             system: self.system.began(),
+            camera_gaps: self.health.gaps(),
         }
     }
 }
@@ -1049,10 +1050,17 @@ pub struct Health {
     pub camera: AtomicBool,
     /// Take time of the first picture of the camera, once there is one.
     pub camera_at: Mutex<Option<Us>>,
-    /// The newest one in its file, and the stretches in which it sent none.
-    film: Mutex<(Option<Us>, Vec<TimeRange>)>,
+    film: Mutex<Film>,
     failure: Mutex<Option<String>>,
     warnings: Mutex<Vec<String>>,
+}
+/// What came from the camera.
+#[derive(Default)]
+struct Film {
+    /// Take time of the newest picture in its file, and when it came.
+    last: Option<(Us, Instant)>,
+    /// The stretches in which there was none.
+    gaps: Vec<TimeRange>,
 }
 impl Health {
     /// More than the slowest camera takes between two pictures in the dark.
@@ -1060,10 +1068,19 @@ impl Health {
 
     /// There is a picture of the camera at `t`, in take time. The end of the recording counts as one.
     pub fn filmed(&self, t: Us) {
-        let (last, gaps) = &mut *self.film.lock();
-        if let Some(from) = last.replace(t).filter(|l| t - l > Self::UNPLUGGED) {
-            gaps.push(TimeRange::new(from, t));
+        let mut film = self.film.lock();
+        let before = film.last.replace((t, Instant::now()));
+        if let Some((from, _)) = before.filter(|l| t - l.0 > Self::UNPLUGGED) {
+            film.gaps.push(TimeRange::new(from, t));
         }
+    }
+    /// So far. The one that has not ended goes on to the end of what is recorded, which in a pause is right there.
+    fn gaps(&self) -> Vec<TimeRange> {
+        const PATIENCE: Duration = Duration::from_micros(Health::UNPLUGGED as u64);
+        let film = self.film.lock();
+        let open = film.last.filter(|l| l.1.elapsed() > PATIENCE);
+        let open = open.map(|l| TimeRange::new(l.0, Us::MAX));
+        film.gaps.iter().copied().chain(open).collect()
     }
     /// Of one that did not turn on.
     #[cfg(any(target_os = "macos", test))]
@@ -1118,13 +1135,21 @@ fn telemetry_path(dir: &Path, prefix: &str) -> PathBuf {
 fn write_telemetry(dir: &Path, prefix: &str, t: &Telemetry) -> std::io::Result<()> {
     write_whole(&telemetry_path(dir, prefix), &serde_json::to_vec(t)?)
 }
-/// Exists only while recording: afterwards it is in the take.
+/// Exists until the take is in its project: a full disk may keep it out.
 fn starts_path(dir: &Path, prefix: &str) -> PathBuf {
     dir.join(format!("{prefix}-starts.json"))
 }
 fn write_starts(dir: &Path, prefix: &str, s: &Starts) -> std::io::Result<()> {
-    let s = serde_json::json!({ "camera": s.camera, "mic": s.mic, "system": s.system });
+    let s = serde_json::json!({
+        "camera": s.camera,
+        "mic": s.mic,
+        "system": s.system,
+        "camera_gaps": s.camera_gaps,
+    });
     write_whole(&starts_path(dir, prefix), s.to_string().as_bytes())
+}
+pub fn forget_starts(dir: &Path, prefix: &str) {
+    let _ = std::fs::remove_file(starts_path(dir, prefix));
 }
 pub fn starts(dir: &Path, prefix: &str) -> Starts {
     let read = || serde_json::from_slice(&std::fs::read(starts_path(dir, prefix)).ok()?).ok();
@@ -1134,6 +1159,7 @@ pub fn starts(dir: &Path, prefix: &str) -> Starts {
         camera: v.as_i64().or(v["camera"].as_i64()),
         mic: v["mic"].as_i64(),
         system: v["system"].as_i64(),
+        camera_gaps: serde_json::from_value(v["camera_gaps"].clone()).unwrap_or_default(),
     }
 }
 
@@ -1299,11 +1325,10 @@ impl Session {
                     .unwrap_or_else(|| "nenhuma imagem foi gravada".into()),
             ));
         }
-        let _ = std::fs::remove_file(starts_path(dir, prefix));
         self.shared.health.filmed(end);
         Ok(Take {
             id: new_id("take"),
-            camera_gaps: std::mem::take(&mut self.shared.health.film.lock().1),
+            camera_gaps: std::mem::take(&mut self.shared.health.film.lock().gaps),
             screen: MediaRef::new(file_name(&files.screen)),
             camera: files.camera.map(|(p, offset)| MediaRef {
                 offset,
@@ -2095,12 +2120,16 @@ mod tests {
         *s.shared.health.camera_at.lock() = Some(40_000_000);
         then.camera = Some(40_000_000);
         soon("the camera on the disk", || starts(t.path(), "take-1") == then);
+        // It lost its cable once, and then again.
+        let filmed = |t| s.shared.health.filmed(t);
+        [40, 41, 45].into_iter().for_each(|t| filmed(t * SEC));
+        let gone = |from, end| TimeRange::new(from * SEC, end);
+        then.camera_gaps = vec![gone(41, 45 * SEC), gone(45, Us::MAX)];
+        soon("the cable on the disk", || starts(t.path(), "take-1") == then);
         s.finish().unwrap();
-        assert_eq!(
-            starts(t.path(), "take-1"),
-            Starts::default(),
-            "now it is in the take"
-        );
+        assert_eq!(starts(t.path(), "take-1"), then, "it has no project yet");
+        forget_starts(t.path(), "take-1");
+        assert_eq!(starts(t.path(), "take-1"), Starts::default());
         // What the first versions wrote was only the camera.
         let write = |s: &str| std::fs::write(starts_path(t.path(), "take-1"), s).unwrap();
         write("1500000");

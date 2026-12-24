@@ -35,8 +35,7 @@ pub use draw::*;
 use crate::captions::Cue;
 use crate::geom::{Rect, Vec2};
 use crate::model::{
-    Anchor, CameraLayout, Card, ClipSource, Id, MediaRef, Overlay, OverlayKind, Project, Span, Take,
-    ZoomFocus,
+    Anchor, CameraLayout, Card, ClipSource, Id, Overlay, OverlayKind, Project, Span, Take, ZoomFocus,
 };
 use crate::motion::progress;
 use crate::runs::runs;
@@ -493,13 +492,13 @@ impl SceneContext {
     }
 }
 
-/// When there is no picture of the camera, because it was turned on with the recording already going or lost its cable.
+/// [`Take::without_camera`] in the finished video.
 fn without_camera(p: &Project, map: &TimelineMap) -> impl Iterator<Item = TimeRange> {
-    let late = |t: &Take| TimeRange::new(0, t.camera.as_ref().map_or(0, MediaRef::late));
-    let absent = p.takes.iter().flat_map(|t| {
-        let all = std::iter::once(late(t)).chain(t.camera_gaps.iter().copied());
-        all.map(|r| Span::take(&t.id, r.start, r.end))
-    });
+    let of = |t: &Take| -> Vec<_> {
+        let absent = t.without_camera();
+        absent.map(|r| Span::take(&t.id, r.start, r.end)).collect()
+    };
+    let absent = p.takes.iter().flat_map(of);
     merge_ranges(absent.flat_map(|s| map.resolve(&s)).collect(), 0)
         .into_iter()
         .filter(|r| r.len() >= Schedule::<Look>::FLICKER)

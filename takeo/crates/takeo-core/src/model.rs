@@ -224,6 +224,12 @@ impl Take {
         }
         (self.camera_width as f32 / self.camera_height as f32).clamp(0.2, 5.0)
     }
+    /// When there is no picture of the camera, in take time: it was turned on with the recording already going, or lost
+    /// its cable.
+    pub fn without_camera(&self) -> impl Iterator<Item = TimeRange> + '_ {
+        let late = self.camera.as_ref().map_or(0, MediaRef::late);
+        std::iter::once(TimeRange::new(0, late)).chain(self.camera_gaps.iter().copied())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

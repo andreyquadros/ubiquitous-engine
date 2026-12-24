@@ -64,6 +64,7 @@ pub struct Fake {
     pub play_waits: AtomicBool,
     /// Makes `start` or `stop` fail.
     pub start_fails: AtomicBool,
+    pub start_waits: AtomicBool,
     pub camera_fails: AtomicBool,
     pub camera_tries: AtomicU32,
     pub blind: bool,
@@ -142,6 +143,7 @@ impl Default for Fake {
             mic_waits: Default::default(),
             play_waits: Default::default(),
             start_fails: AtomicBool::new(false),
+            start_waits: AtomicBool::new(false),
             camera_fails: AtomicBool::new(false),
             camera_tries: Default::default(),
             stop_fails: Default::default(),
@@ -417,6 +419,9 @@ impl Platform for Fake {
     }
     fn start(&self, c: RecordConfig) -> Result<Box<dyn Recording>, CaptureError> {
         self.sees()?;
+        while self.start_waits.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         if self.start_fails.load(Relaxed) {
             let why = "microfone: o dispositivo não está conectado";
             return Err(CaptureError::Device(why.into()));

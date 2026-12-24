@@ -823,10 +823,18 @@ fn a_recording_that_ends_badly_is_kept() {
     // The program that records cannot close its files.
     let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
     start(&mut h);
+    // What the capture leaves beside them: a camera without its cable.
+    let starts = projects(&h)[0].join("take-1-starts.json");
+    std::fs::write(&starts, r#"{"camera_gaps":[{"start":5,"end":9}]}"#).unwrap();
     h.state().fake.stop_fails.store(true, Relaxed);
     shared(&h).stop();
     until(&mut h, "rescued", |d| d.end.is_some());
-    assert!(matches!(h.state_mut().end, Some(Outcome::Finished { .. })));
+    let Some(Outcome::Finished { project, .. }) = h.state_mut().end.take() else {
+        panic!("lost")
+    };
+    let gone = &project.takes[0].camera_gaps;
+    assert_eq!((gone.len(), gone[0].start, gone[0].end), (1, 5, 9));
+    assert!(!starts.exists(), "it is in the project");
     drop(h);
 
     // The recording stops by itself: the disk is full, the window was closed.
@@ -838,6 +846,20 @@ fn a_recording_that_ends_badly_is_kept() {
         panic!("lost")
     };
     assert_eq!(note.as_deref(), Some("O disco encheu."));
+    drop(h);
+
+    // And has no room for the project either: what recovers it later finds everything.
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);
+    start(&mut h);
+    let dir = projects(&h)[0].clone();
+    let starts = dir.join("take-1-starts.json");
+    std::fs::write(&starts, "{}").unwrap();
+    std::fs::create_dir(dir.join("project.json")).unwrap();
+    shared(&h).stop();
+    until(&mut h, "not saved", |d| d.end.is_some());
+    assert!(matches!(h.state().end, Some(Outcome::Failed { .. })));
+    assert!(starts.exists());
+    assert_eq!(worker::pending(&dir), ["take-1"]);
 }
 
 #[test]
@@ -1325,7 +1347,12 @@ fn starting_over_goes_on_with_what_is_still_connected() {
             .cloned()
     };
     fake.mics.lock().retain(|d| d.id != "yeti");
+    // It may take longer to open than a line lasts.
+    fake.start_waits.store(true, Relaxed);
     sh.restart();
+    until(&mut h, "opening", |_| sh.state().phase == Phase::Starting);
+    assert_eq!(sh.state().notice, None);
+    fake.start_waits.store(false, Relaxed);
     starts(&mut h, 2);
     let (camera, mic) = (Some("cam".into()), Some("mac".into()));
     assert_eq!(
@@ -1333,11 +1360,10 @@ fn starting_over_goes_on_with_what_is_still_connected() {
         Some(Said::Started("Display(1)".into(), camera, mic, true))
     );
     // The card would show which one it is.
+    let line = "Gravando com Microfone do MacBook, no lugar do que foi desconectado.";
+    until(&mut h, "which one it is", |_| sh.state().notice.is_some());
     h.run_steps(2);
-    assert!(sees(
-        &h,
-        "Gravando com Microfone do MacBook, no lugar do que foi desconectado."
-    ));
+    assert!(sees(&h, line));
     // Without any, a whole lesson could go by without the voice.
     fake.mics.lock().clear();
     sh.restart();

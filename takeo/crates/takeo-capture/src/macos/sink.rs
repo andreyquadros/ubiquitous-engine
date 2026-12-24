@@ -143,7 +143,8 @@ impl Sink {
                 &self.health.dropped
             };
             n.fetch_add(1, Relaxed);
-        } else if written {
+        } else if written || o.last().is_some_and(|l| l >= t) {
+            // A repeated one may have got ahead of it in the file, and is followed by this one.
             self.health.filmed(t / 1000);
         }
     }

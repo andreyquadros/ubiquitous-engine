@@ -227,16 +227,17 @@ fn in_sight(d: &Desk) -> Option<Us> {
         let here = |r: &TimeRange| r.contains(t);
         let moment = moments.iter().rfind(|m| m.0.iter().any(here));
         let layout = moment.map_or(p.camera.layout, |m| m.1);
-        let take = map.at(t).and_then(|s| p.take(s.take.as_deref()?));
-        take.is_some_and(|t| t.camera.is_some())
-            && !matches!(layout, CameraLayout::Full | CameraLayout::Hidden)
-            && !alone.iter().any(here)
+        let filmed = map.at(t).is_some_and(|s| {
+            let (take, t) = (s.take.as_deref().and_then(|id| p.take(id)), s.to_source(t));
+            take.is_some_and(|k| k.camera.is_some() && !k.without_camera().any(|r| r.contains(t)))
+        });
+        filmed && !matches!(layout, CameraLayout::Full | CameraLayout::Hidden) && !alone.iter().any(here)
     };
     if seen(d.playhead) {
         return None;
     }
-    // In its first second the camera may still be on its way.
-    let still = |t: &Us| (0..map.duration).contains(t) && seen(*t) && seen(t - SEC);
+    // In its first second and in the last one the camera may be on its way.
+    let still = |t: &Us| [t - SEC, *t, t + SEC].into_iter().all(seen);
     (1..=map.duration / SEC)
         .flat_map(|k| [d.playhead + k * SEC, d.playhead - k * SEC])
         .find(still)

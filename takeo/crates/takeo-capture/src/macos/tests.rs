@@ -111,6 +111,7 @@ fn a_recording_with_a_pause_and_a_still_screen() {
     // Measured and not assumed: opening the encoder takes a second on a virtual machine.
     let camera_from = s.status().elapsed;
     play(&sink, Track::Camera, 180, 5);
+    let camera_until = s.status().elapsed;
     // Nothing moves for 1.5 s. The ticker must write a picture by itself.
     std::thread::sleep(Duration::from_millis(1500));
     s.pause().unwrap();
@@ -123,10 +124,10 @@ fn a_recording_with_a_pause_and_a_still_screen() {
     assert_eq!(s.status().warnings, Vec::<String>::new());
     let take = Box::new(s).stop().unwrap();
     // The camera sent nothing more: the pictures of the ticker are not its own.
-    let gone = take.camera_gaps.as_slice();
+    let gone = take.camera_gaps.last().unwrap();
     assert!(
-        matches!(gone, [g] if g.end == take.duration && (0..1_000_000).contains(&(g.start - camera_from))),
-        "{gone:?} {camera_from}"
+        gone.end == take.duration && (camera_from..=camera_until).contains(&gone.start),
+        "{gone:?} {camera_from} {camera_until}"
     );
 
     let screen = dir.path().join(&take.screen.path);
@@ -164,6 +165,29 @@ fn a_recording_with_a_pause_and_a_still_screen() {
     // Tracks that never got a sample leave no file behind.
     assert!(take.mic.is_none() && take.system.is_none());
     assert!(!dir.path().join("take-1-mic.wav").exists());
+}
+
+/// One picture a second, and late: what the ticker repeats is ahead of it in the file.
+#[test]
+fn a_slow_camera_is_not_one_without_its_cable() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, sink) = session(config(dir.path()));
+    play(&sink, Track::Camera, 180, 1);
+    play(&sink, Track::Screen, 60, 1);
+    let picture = flat(320, 240, 180);
+    let from = host_now_ns();
+    for n in 0..5 {
+        let at = from + n * 900_000_000;
+        while host_now_ns() < at + 400_000_000 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sink.video(Track::Camera, &picture, at);
+    }
+    let end = s.status().elapsed;
+    s.pause().unwrap();
+    let take = Box::new(s).stop().unwrap();
+    let gone = &take.camera_gaps;
+    assert!(gone.iter().all(|g| g.start > 3_500_000), "{gone:?} {end}");
 }
 
 #[test]

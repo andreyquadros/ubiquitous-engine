@@ -310,7 +310,22 @@ fn what_is_dressed_comes_into_sight() {
         (r.camera().layout, r.d().playhead),
         (CameraLayout::Full, 12 * SEC)
     );
+    // Where it had lost its cable.
+    r.d().doc.undo();
+    let mut p = r.p().clone();
+    let unplugged = 81 * SEC / 10;
+    let map = r.d().doc.map().clone();
+    let gap = map.at(unplugged).unwrap().to_source(unplugged);
+    p.takes[0].camera_gaps = vec![TimeRange::new(gap, p.takes[0].duration)];
+    r.d().doc.replace(p);
+    r.settle();
+    assert!(!dressed(&mut r));
+    r.click(t(K::LookNeon));
+    assert!(dressed(&mut r));
+    // It leaves a little before, and that is not seen either.
+    assert_eq!(r.d().playhead, 7 * SEC);
     // Nowhere to go.
+    r.at(12 * SEC);
     let mut p = r.p().clone();
     p.camera.layout = CameraLayout::Hidden;
     p.camera_spans.clear();

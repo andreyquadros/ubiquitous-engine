@@ -18,7 +18,7 @@ use crate::model::*;
 use crate::runs::{runs, Run};
 use crate::scene::SceneContext;
 use crate::telemetry::Telemetry;
-use crate::time::{merge_ranges, TimeRange, Us, MS, SEC};
+use crate::time::{merge_ranges, subtract_ranges, TimeRange, Us, MS, SEC};
 use crate::timeline::{keep_music, TimelineMap};
 use serde::{Deserialize, Serialize};
 use speech::{covered, overlaps_any, subtract, TakePlan, Warning};
@@ -918,26 +918,45 @@ fn music_bed(p: &Project, map: &TimelineMap, o: &AutoEditOptions) -> Vec<MusicTr
     }]
 }
 
-// ------------------------------------------------------------------------------------- a camera turned on late
+// ------------------------------------------------------------------------------- where there is no camera
 
-/// What was planned for the camera, whoever planned it, without what comes before its first picture.
-fn once_filmed(p: &Project, map: &TimelineMap, mut spans: Vec<CameraSpan>) -> Vec<CameraSpan> {
-    spans.retain_mut(|s| {
-        let Anchor::Take { take } = &s.span.anchor else {
-            return true;
+/// What was planned for the camera, whoever planned it, without the moments in which there is no picture of it.
+fn once_filmed(p: &Project, map: &TimelineMap, spans: Vec<CameraSpan>) -> Vec<CameraSpan> {
+    let mut out = vec![];
+    for s in spans {
+        let all = s.span.range();
+        let absent: Vec<_> = match &s.span.anchor {
+            Anchor::Take { take } => p
+                .take(take)
+                .into_iter()
+                .flat_map(Take::without_camera)
+                .filter(|r| r.overlaps(&all))
+                .collect(),
+            _ => vec![],
         };
-        let camera = p.take(take).and_then(|t| t.camera.as_ref());
-        let late = camera.map_or(0, MediaRef::late);
-        if s.span.start >= late {
-            return true;
+        if absent.is_empty() {
+            out.push(s);
+            continue;
         }
-        s.span.start = late;
         let least = if s.layout == CameraLayout::Full {
             MIN_FULL
         } else {
             1
         };
-        map.resolve(&s.span).iter().any(|r| r.len() >= least)
-    });
-    spans
+        for r in subtract_ranges(all, &absent) {
+            let span = Span {
+                start: r.start,
+                end: r.end,
+                ..s.span.clone()
+            };
+            if map.resolve(&span).iter().any(|r| r.len() >= least) {
+                out.push(CameraSpan {
+                    id: new_id("camera"),
+                    span,
+                    ..s.clone()
+                });
+            }
+        }
+    }
+    out
 }
