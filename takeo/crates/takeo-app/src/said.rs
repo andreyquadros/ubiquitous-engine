@@ -654,7 +654,11 @@ mod tests {
     fn texts(code: &str) -> Vec<String> {
         // Git may check the sources out with the line ends of Windows.
         let code = code.replace("\r\n", "\n");
-        let code = code.split("#[cfg(test)]\nmod ").next().unwrap_or_default();
+        // Tests that have a file of their own are named at the top, before everything that is said.
+        let tests = code
+            .match_indices("#[cfg(test)]\nmod ")
+            .find(|(at, _)| code[*at..].lines().nth(1).is_some_and(|l| l.ends_with('{')));
+        let code = &code[..tests.map_or(code.len(), |(at, _)| at)];
         let mut out = vec![];
         for line in code.replace("\\\n", "\u{1}").lines() {
             let line = line.trim_start();
