@@ -1890,6 +1890,26 @@ fn the_keyboard_stays_when_the_recording_is_thrown_away() {
     }
 }
 
+/// The rehearsal presses them with the mouse of the system, on the machines that build the installers.
+#[test]
+fn a_hand_from_outside_finds_the_controls() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, bar::SIZE, 1.0, |ui, sh| {
+        bar::contents(ui, sh);
+    });
+    let sh = start(&mut h);
+    h.run_steps(2);
+    assert!(h.get_by_label("Pausar").rect().contains(bar::PAUSE.to_pos2()));
+    let on = |r: &egui::Rect| r.contains(bar::GRIP.to_pos2());
+    assert!(!h.query_all_by_role(Role::Button).any(|b| on(&b.rect())));
+    sh.state()
+        .bar
+        .go(Rect::new(100.0, 50.0, bar::SIZE.x * 1.5, bar::SIZE.y * 1.5));
+    let [grip, pause] = h.state().rec.as_ref().unwrap().handles();
+    assert_eq!((grip.x, grip.y), (100.0 + 15.0 * 1.5, 50.0 + 59.0 * 1.5));
+    assert_eq!((pause.x, pause.y), (100.0 + 348.0 * 1.5, 50.0 + 32.0 * 1.5));
+}
+
 #[test]
 fn each_moment_has_its_windows_and_none_is_recorded() {
     let _turn = speak(Lang::PtBr);

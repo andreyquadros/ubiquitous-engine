@@ -3,6 +3,9 @@
 //! the image of the camera have to be in them. Without a folder nothing is photographed and the windows are what they
 //! are for everybody: then the recording must have nothing of them.
 //!
+//! In the middle of it a hand moves the controls and presses their buttons and the one of a notice, with the mouse of
+//! the system, while another program is in front. The keyboard has to go back to that one each time.
+//!
 //! For the machines that build the installers. They have no camera, so it draws its own pictures.
 
 use crate::app::{App, Go};
@@ -13,10 +16,10 @@ use crate::selftest::{self, Harmless};
 use crate::settings::RecordPrefs;
 use anyhow::{bail, ensure, Context};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use takeo_capture::{Permission, PermissionState, Source};
-use takeo_core::geom::Rect;
+use takeo_capture::{Missing, Permission, PermissionState, Source};
+use takeo_core::geom::{Rect, Vec2};
 use takeo_core::time::SEC;
 use takeo_media::{convert::nv12_to_rgba, open_video, DecodeOptions};
 
@@ -25,7 +28,31 @@ struct Step {
     ready: fn(&App, &egui::Context) -> bool,
     /// To be drawn, and for something to be recorded.
     still: Duration,
+    /// What the hand does then.
+    errands: &'static [Errand],
     then: fn(&Recorder),
+}
+#[derive(Debug, Clone, Copy)]
+enum Errand {
+    /// Moves the controls so far, by the dots.
+    Drag(f32, f32),
+    /// "Pausar", or "Continuar".
+    Pause,
+    /// The button of the notice.
+    Answer,
+    /// The same, after a line that passed in that window, through which every click goes.
+    AnswerAgain,
+}
+/// One of them, being done.
+struct Hand {
+    errand: Errand,
+    since: Instant,
+    /// The controls and the pause as they were.
+    bar: Rect,
+    paused: bool,
+    moves: Option<Child>,
+    /// The system gave us the keyboard.
+    took: bool,
 }
 const SOON: Duration = Duration::from_millis(1200);
 const STEPS: [Step; 9] = [
@@ -38,24 +65,34 @@ const STEPS: [Step; 9] = [
                 .is_some_and(|r| r.on_screen(ctx) && r.shared.state().listed)
         },
         still: Duration::from_secs(4),
+        errands: &[],
         then: |r| r.action(Action::Record),
     },
     Step {
         name: "2-countdown",
         ready: |a, _| matches!(phase(a), Some(Phase::Countdown { .. })),
         still: SOON,
+        errands: &[],
         then: |_| {},
     },
     Step {
         name: "3-recording",
         ready: |a, _| phase(a) == Some(Phase::Recording),
         still: Duration::from_secs(3),
+        // Twice: the system keeps the mouse of the first time.
+        errands: &[
+            Errand::Drag(70.0, -90.0),
+            Errand::Drag(-70.0, 90.0),
+            Errand::Pause,
+            Errand::Pause,
+        ],
         then: |_| {},
     },
     Step {
         name: "4-notice",
         ready: |a, ctx| a.recorder.as_ref().is_some_and(|r| r.asking_at(ctx).is_some()),
         still: SOON,
+        errands: &[Errand::Answer, Errand::AnswerAgain],
         then: |r| r.action(Action::Pause),
     },
     Step {
@@ -66,6 +103,7 @@ const STEPS: [Step; 9] = [
                 .is_some_and(|r| r.shared.state().status.paused)
         },
         still: SOON,
+        errands: &[],
         then: |r| {
             r.action(Action::Pause);
             r.action(Action::Restart);
@@ -79,6 +117,7 @@ const STEPS: [Step; 9] = [
                 .is_some_and(|r| r.shared.state().asking.is_some())
         },
         still: SOON,
+        errands: &[],
         then: |r| {
             r.shared.state().asking = None;
             r.action(Action::Pen);
@@ -88,6 +127,7 @@ const STEPS: [Step; 9] = [
         name: "7-pen",
         ready: |a, _| a.recorder.as_ref().is_some_and(|r| r.shared.state().pen.drawing),
         still: SOON,
+        errands: &[],
         then: |r| {
             r.action(Action::Pen);
             r.action(Action::Board);
@@ -101,6 +141,7 @@ const STEPS: [Step; 9] = [
                 .is_some_and(|r| r.shared.state().pen.board.is_some())
         },
         still: SOON,
+        errands: &[],
         then: |r| {
             r.action(Action::Board);
             r.action(Action::Record);
@@ -110,6 +151,7 @@ const STEPS: [Step; 9] = [
         name: "9-editor",
         ready: |a, _| a.recorder.is_none() && a.editor.is_some(),
         still: SOON,
+        errands: &[],
         then: |_| {},
     },
 ];
@@ -129,6 +171,11 @@ pub struct Run {
     /// How many times each window had been drawn at that moment.
     drawn: [(&'static str, u64); 5],
     photo: Option<std::thread::JoinHandle<anyhow::Result<Picture>>>,
+    /// Until what was photographed was looked at.
+    seen: bool,
+    hand: Option<Hand>,
+    /// How many errands of this step are done.
+    errands: usize,
     /// Where the pictures go.
     folder: Option<PathBuf>,
     /// The display without any of our windows.
@@ -154,6 +201,9 @@ impl Run {
             there: None,
             drawn: Default::default(),
             photo: None,
+            seen: false,
+            hand: None,
+            errands: 0,
             folder,
             before,
             ours: vec![],
@@ -182,6 +232,9 @@ impl Run {
         };
         if there.elapsed() < step.still {
             return Ok(false);
+        }
+        if self.seen {
+            return self.go_on_by_hand(ctx, step);
         }
         if let (Some(f), None) = (&self.folder, &self.photo) {
             let to = f.join(step.name);
@@ -219,11 +272,26 @@ impl Run {
             let notice = (step.name == "4-notice").then_some(ctx);
             self.look(photo.as_ref(), notice)?;
         }
+        self.seen = true;
+        Ok(false)
+    }
+    /// The errands of a step, one after the other, and then what leads to the next one.
+    fn go_on_by_hand(&mut self, ctx: &egui::Context, step: &Step) -> anyhow::Result<bool> {
+        if let Some(e) = step.errands.get(self.errands) {
+            let r = self.app.recorder.as_ref().context("no recorder")?;
+            let h = self.hand.get_or_insert_with(|| Hand::new(*e, r));
+            if h.done(ctx, r)? {
+                self.hand = None;
+                self.errands += 1;
+            }
+            return Ok(false);
+        }
         if let Some(r) = &self.app.recorder {
             (step.then)(r);
         }
         self.step += 1;
         (self.asked, self.there) = (Instant::now(), None);
+        (self.seen, self.errands) = (false, 0);
         Ok(false)
     }
     /// Where our windows are, and that they are really on the screen. The notice too, when it is time for it.
@@ -312,6 +380,128 @@ impl eframe::App for Run {
     fn clear_color(&self, v: &egui::Visuals) -> [f32; 4] {
         self.app.clear_color(v)
     }
+}
+
+impl Hand {
+    fn new(errand: Errand, r: &Recorder) -> Self {
+        if let Errand::AnswerAgain = errand {
+            r.shared.mark();
+            r.shared.say_again(Missing::Dark);
+        }
+        let s = r.shared.state();
+        Self {
+            errand,
+            since: Instant::now(),
+            bar: s.bar.at,
+            paused: s.status.paused,
+            moves: None,
+            took: false,
+        }
+    }
+    /// Begins as soon as there is something to press. True when it did what it had to, and the program in front has
+    /// its keyboard again.
+    fn done(&mut self, ctx: &egui::Context, r: &Recorder) -> anyhow::Result<bool> {
+        let (took, asking) = (crate::focus::current().is_none(), r.asking_at(ctx).is_some());
+        let (now, paused) = {
+            let s = r.shared.state();
+            (s.bar.at, s.status.paused)
+        };
+        let Some(moves) = &mut self.moves else {
+            let [grip, pause] = r.handles();
+            let (from, by) = match self.errand {
+                Errand::Drag(x, y) => (grip, Vec2::new(x, y)),
+                Errand::Pause => (pause, Vec2::default()),
+                Errand::Answer | Errand::AnswerAgain => match r.answer_at(ctx) {
+                    Some(at) => (at, Vec2::default()),
+                    None if self.since.elapsed() < PATIENCE => return Ok(false),
+                    None => bail!("{:?}: no notice", self.errand),
+                },
+            };
+            let Some(mut c) = hand(from, by) else {
+                println!("rehearsal: {:?}: no hand on this system", self.errand);
+                return Ok(true);
+            };
+            println!(
+                "rehearsal: {:?} at {from:?}, nobody in front: {took}",
+                self.errand
+            );
+            self.since = Instant::now();
+            self.moves = Some(c.stdin(Stdio::null()).spawn().with_context(|| format!("{c:?}"))?);
+            return Ok(false);
+        };
+        self.took |= took;
+        let ended = moves.try_wait()?;
+        let near = |a: f32, b: f32| (a - b).abs() < 16.0;
+        let did = match self.errand {
+            Errand::Drag(x, y) => near(now.x, self.bar.x + x) && near(now.y, self.bar.y + y),
+            Errand::Pause => paused != self.paused,
+            Errand::Answer | Errand::AnswerAgain => !asking,
+        };
+        let back = !took || cfg!(target_os = "linux");
+        if ended.is_some() && did && back {
+            let (e, t, took) = (self.errand, self.since.elapsed(), self.took);
+            println!("rehearsal: {e:?}, done in {t:.1?}, the keyboard was taken: {took}");
+            return Ok(true);
+        }
+        ensure!(
+            self.since.elapsed() < PATIENCE,
+            "{:?}: done {did}, from {:?} to {now:?}, the hand {ended:?}, the keyboard was taken {} and is back {back}",
+            self.errand,
+            self.bar,
+            self.took
+        );
+        Ok(false)
+    }
+}
+/// Presses a place of the desktop and lets go of it further on, with a tool of the system.
+#[cfg(target_os = "macos")]
+fn hand(from: Vec2, by: Vec2) -> Option<Command> {
+    const MOVES: &str = "
+        ObjC.import('CoreGraphics');
+        const [x, y, dx, dy] = $.NSProcessInfo.processInfo.environment.objectForKey('MOVE').js.split(' ').map(Number);
+        const post = (kind, k) => $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), kind,
+            $.CGPointMake(x + dx * k, y + dy * k), $.kCGMouseButtonLeft));
+        for (let i = 0; i < 5; i++) { post($.kCGEventMouseMoved, 0); delay(0.05); }
+        post($.kCGEventLeftMouseDown, 0); delay(0.2);
+        for (let i = 1; (dx || dy) && i <= 20; i++) { post($.kCGEventLeftMouseDragged, i / 20); delay(0.03); }
+        delay(0.2);
+        post($.kCGEventLeftMouseUp, 1);";
+    let mut c = Command::new("osascript");
+    c.args(["-l", "JavaScript", "-e", MOVES]);
+    c.env("MOVE", format!("{} {} {} {}", from.x, from.y, by.x, by.y));
+    Some(c)
+}
+#[cfg(windows)]
+fn hand(from: Vec2, by: Vec2) -> Option<Command> {
+    const MOVES: &str = "
+        Add-Type -Namespace T -Name U -MemberDefinition '
+            [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);'
+        $x, $y, $dx, $dy = $env:MOVE.Split(' ') | % { [double]::Parse($_, [cultureinfo]::InvariantCulture) }
+        function go($k) { [void][T.U]::SetCursorPos($x + $dx * $k, $y + $dy * $k); Start-Sleep -Milliseconds 30 }
+        go 0; go 0
+        [T.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+        if ($dx -or $dy) { 1..20 | % { go ($_ / 20) } }
+        Start-Sleep -Milliseconds 200
+        [T.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)";
+    let mut c = Command::new("powershell");
+    c.args(["-NoProfile", "-Command", MOVES]);
+    c.env("MOVE", format!("{} {} {} {}", from.x, from.y, by.x, by.y));
+    Some(c)
+}
+#[cfg(not(any(windows, target_os = "macos")))]
+fn hand(from: Vec2, by: Vec2) -> Option<Command> {
+    const MOVES: &str = "
+        go() { xdotool mousemove $(($1 + $3 * $5 / 20)) $(($2 + $4 * $5 / 20)); sleep 0.03; }
+        command -v xdotool >/dev/null || exit 1
+        go $@ 0; go $@ 0; xdotool mousedown 1; sleep 0.2
+        for i in $(seq 20); do go $@ $i; done
+        sleep 0.2; xdotool mouseup 1";
+    let there = Command::new("xdotool").arg("version").output().is_ok();
+    let mut c = Command::new("sh");
+    c.args(["-c", MOVES, "hand"]);
+    c.args([from.x, from.y, by.x, by.y].map(|v| (v.round() as i32).to_string()));
+    there.then_some(c)
 }
 
 /// Of everything on the main display, by a tool of the system. A small copy stays in the folder.

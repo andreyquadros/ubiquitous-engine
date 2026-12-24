@@ -908,6 +908,18 @@ fn whatever_is_pressed_the_keyboard_goes_back() {
 }
 
 #[test]
+fn a_hand_from_outside_finds_the_button_of_a_notice() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    begin(&mut h, true, true, true);
+    missing(&h, &[Missing::Dark]);
+    tells(&mut h, Some("A câmera está sem imagem"));
+    let all = h.get_by_role(Role::Alert).rect();
+    let at = all.min + notice::first_button(all.size());
+    assert!(h.get_by_label("Entendi").rect().contains(at));
+}
+
+#[test]
 fn the_notice_is_near_the_controls_and_over_nothing_of_ours() {
     let _turn = speak(Lang::PtBr);
     let h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, NONE);

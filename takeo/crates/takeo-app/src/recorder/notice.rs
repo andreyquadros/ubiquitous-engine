@@ -218,6 +218,10 @@ fn placed(ctx: &egui::Context, s: &State) -> Option<(Notice, geom::Rect, f32)> {
     let at = position(s, n.size(ctx), k, None);
     Some((n, at, k))
 }
+/// Where its first button is, in one of this size: for a hand that comes from outside, in the rehearsal.
+pub fn first_button(size: Vec2) -> Vec2 {
+    vec2(WORDS + 24.0, size.y - EDGE.y - BUTTON / 2.0)
+}
 /// Where one with buttons is, on the desktop.
 pub fn asking_at(ctx: &egui::Context, s: &State) -> Option<geom::Rect> {
     let (n, at, _) = placed(ctx, s).filter(|_| wanted(s))?;
