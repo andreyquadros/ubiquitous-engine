@@ -17,8 +17,8 @@ monta o vídeo. Depois é só ajustar o que quiser e exportar. Para macOS 13 ou 
 - **Edita sozinho**, sem internet e sem chave: cortes de pausas, hesitações e recomeços, zoom nos cliques, zoom que
   segue o mouse, tela cheia durante apresentações, cartão de abertura.
 - **Mostra você quando você só fala**: depois de alguns segundos sem mexer no mouse nem no teclado, a câmera ocupa o
-  vídeo inteiro, com o rosto no centro, e a tela volta antes da próxima ação. Slides, quadro branco, um vídeo tocando e
-  frases como “reparem nesse gráfico” deixam a tela à vista.
+  vídeo inteiro, com o rosto no centro, e a tela volta antes da próxima ação. Slides, quadro branco, uma página que
+  acabou de abrir, um vídeo tocando e frases como “reparem nesse gráfico” deixam a tela à vista.
 - **Legenda** com reconhecimento de voz no próprio computador, em cinco estilos.
 - **Animações**: textos, tarjas, chamadas, setas, destaques, áreas ocultas, cartões, transições e gráficos em movimento.
 - **IA com a sua chave** (Anthropic, OpenAI, Gemini, Groq ou servidor compatível): melhora os cortes, cria títulos,
