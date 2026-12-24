@@ -20,6 +20,7 @@ use crate::widgets::{button, Kind, Tone};
 use egui::{vec2, Align2, FontId, Frame, Margin, RichText, Stroke, ViewportCommand, ViewportId};
 use egui_wgpu::RenderState;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -196,6 +197,7 @@ pub struct App {
     changed: Option<Instant>,
     pub(crate) closing: Option<Question>,
     leaving: bool,
+    unfinished: Arc<AtomicBool>,
 }
 
 /// Long enough to group a drag of a slider in one write.
@@ -260,6 +262,7 @@ impl App {
             changed: None,
             closing: None,
             leaving: false,
+            unfinished: Default::default(),
             shell: Shell {
                 settings,
                 gpu,
@@ -274,6 +277,10 @@ impl App {
     /// Files sent here are opened, from any thread.
     pub fn inbox(&self) -> Sender<Vec<PathBuf>> {
         self.inbox.0.clone()
+    }
+    /// True while the window has something to ask before it closes. For whoever ends the program without it.
+    pub fn unfinished(&self) -> Arc<AtomicBool> {
+        self.unfinished.clone()
     }
     pub fn say(&mut self, tone: Tone, text: String) {
         self.notice = Some(Notice {
@@ -856,7 +863,7 @@ impl App {
 }
 
 /// The systems refuse to focus a window that is minimised.
-fn to_front(ctx: &egui::Context) {
+pub(crate) fn to_front(ctx: &egui::Context) {
     ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
 }
@@ -872,7 +879,10 @@ impl eframe::App for App {
         if self.recorder.is_some() {
             self.update.stop();
         }
-        let busy = self.recorder.is_some() || self.editor.as_ref().is_some_and(|e| e.busy().is_some());
+        let running = self.editor.as_ref().is_some_and(|e| e.busy().is_some());
+        let unsaved = self.editor.as_ref().is_some_and(Editor::unsaved);
+        self.unfinished.store(running || unsaved, Relaxed);
+        let busy = self.recorder.is_some() || running;
         self.update.poll(ctx, self.shell.settings.auto_update, !busy);
         self.keep_settings(ctx);
         self.close(ctx);

@@ -824,6 +824,10 @@ impl Editor {
     pub fn save(&mut self) -> anyhow::Result<()> {
         self.desk.doc.save()
     }
+    /// The disk refused the last changes.
+    pub fn unsaved(&self) -> bool {
+        self.desk.doc.refused()
+    }
     /// What would be lost by leaving now, ready to show.
     pub fn busy(&self) -> Option<String> {
         if self.exporter.progress().is_some() {

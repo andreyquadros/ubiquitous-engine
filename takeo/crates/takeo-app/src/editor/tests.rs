@@ -1625,6 +1625,22 @@ fn a_project_that_cannot_be_saved_does_not_hold_the_window() {
     assert!(!root.commands.contains(&egui::ViewportCommand::CancelClose));
 }
 
+/// On a Mac, Cmd+Q and the Dock do not pass by the window.
+#[test]
+fn whoever_ends_the_program_knows_that_something_would_be_lost() {
+    let mut p = program(Fake::default());
+    let told = p.h.state().unfinished();
+    assert!(!told.load(Relaxed));
+    p.import_slowly();
+    assert!(told.load(Relaxed), "a video is being copied");
+    p.fake.copy.store(false, Relaxed);
+    until(&mut p.h, "copied", |_| !told.load(Relaxed));
+    p.fake.fail_save.store(true, Relaxed);
+    let d = &mut p.h.state_mut().editor.as_mut().unwrap().desk;
+    d.doc.op(EditOp::Rename { name: "Outro".into() });
+    until(&mut p.h, "a disk that is full", |_| told.load(Relaxed));
+}
+
 #[test]
 fn the_video_stops_when_another_screen_covers_the_editor() {
     let mut p = program(Fake::default());
