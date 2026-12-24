@@ -69,60 +69,80 @@ pub fn moves(surface: &Response) -> bool {
     ask(surface, begins);
     begins
 }
-/// The system moves it. From there on it has the button, and may not say when it is released, as on a Mac: egui would
-/// believe that the hand never left, and would not notice the next time.
+/// The system moves it. From there on it has the button, and may not say when it is released, as on a Mac.
 #[cfg(not(windows))]
 fn ask(surface: &Response, begins: bool) {
     // Asked for when the hand has already left, the window would follow the mouse until the next press.
     if begins && holds() {
         let ctx = &surface.ctx;
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-        ctx.stop_dragging();
-        ctx.input_mut(|i| i.pointer = Default::default());
+        forget_hand(ctx);
     }
 }
-/// Where the mouse and the window were, in points.
+/// Where the hand and the window were, in points.
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy)]
 struct Grab {
+    /// Or a finger.
+    mouse: bool,
     hand: egui::Pos2,
     window: egui::Pos2,
     scale: f32,
 }
-/// The window goes where the mouse is, `hand` in pixels of the desktop, until the button is up. Windows would do it, and
-/// takes the window back to where it was when it loses the keyboard before Windows has read that the button is up: we
-/// give the keyboard back to the other program at that very moment.
+/// The window goes where the hand is until it lets go: that of the mouse, in pixels of the desktop, or a finger. Windows
+/// would do it, and takes the window back to where it was when it loses the keyboard before Windows has read that the
+/// button is up: we give the keyboard back to the other program at that very moment.
 #[cfg(any(windows, test))]
-fn follow(surface: &Response, hand: Option<Vec2>) {
+fn follow(surface: &Response, mouse: Option<Vec2>) {
     let ctx = &surface.ctx;
     let id = surface.id.with("grab");
-    let (scale, inner, outer, press) = ctx.input(|i| {
+    let (scale, inner, outer, press, touched, finger) = ctx.input(|i| {
         let v = i.viewport();
+        // Only what came now: it is measured from the window, which was somewhere else before.
+        let moved = i.events.iter().rev().find_map(|e| match e {
+            egui::Event::PointerMoved(p) => Some(*p),
+            _ => None,
+        });
         (
             i.pixels_per_point,
             v.inner_rect,
             v.outer_rect,
             i.pointer.press_origin(),
+            i.any_touches(),
+            moved,
         )
     });
-    let (Some(hand), Some(inner), Some(outer), true) = (hand, inner, outer, surface.dragged()) else {
+    let grab = ctx.data(|d| d.get_temp::<Grab>(id));
+    // A finger may seem to stay for good when the system takes it away: it does not hold what the mouse began.
+    let by_mouse = grab.map_or(mouse.is_some(), |g| g.mouse);
+    let held = if by_mouse { mouse.is_some() } else { touched };
+    if !(held && surface.dragged()) {
         ctx.data_mut(|d| d.remove::<Grab>(id));
+        if surface.dragged() {
+            forget_hand(ctx);
+        }
+        return;
+    }
+    let (Some(inner), Some(outer)) = (inner, outer) else {
         return;
     };
-    let hand = (hand / scale).to_pos2();
-    let grab = match ctx.data(|d| d.get_temp::<Grab>(id)) {
+    let hand = if by_mouse {
+        mouse.map(|h| (h / scale).to_pos2())
+    } else {
+        finger.map(|p| inner.min + p.to_vec2())
+    };
+    let Some(hand) = hand else { return };
+    let from = |hand| Grab {
+        mouse: by_mouse,
+        hand,
+        window: outer.min,
+        scale,
+    };
+    let grab = match grab {
         Some(g) if g.scale == scale => g,
         // On a display of another scale it has another size, and goes on from where the system left it.
-        Some(_) => Grab {
-            hand,
-            window: outer.min,
-            scale,
-        },
-        None => Grab {
-            hand: press.map_or(hand, |p| inner.min + p.to_vec2()),
-            window: outer.min,
-            scale,
-        },
+        Some(_) => from(hand),
+        None => from(press.map_or(hand, |p| inner.min + p.to_vec2())),
     };
     ctx.data_mut(|d| d.insert_temp(id, grab));
     let to = grab.window + (hand - grab.hand);
@@ -130,6 +150,12 @@ fn follow(surface: &Response, hand: Option<Vec2>) {
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(to));
     }
     ctx.request_repaint();
+}
+/// The release may go to another program: egui would believe that the hand never left, and at the next press, wherever it
+/// is, would go on with the same drag.
+fn forget_hand(ctx: &egui::Context) {
+    ctx.stop_dragging();
+    ctx.input_mut(|i| i.pointer = Default::default());
 }
 
 /// The hand is still there. Only a Mac says it, and nobody is at the computer of the tests.
@@ -585,7 +611,7 @@ fn question(ui: &mut Ui, sh: &Shared, r: Rect, ask: Ask) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::Event;
+    use egui::{Event, TouchPhase};
 
     #[test]
     fn time_is_short_until_it_needs_hours() {
@@ -661,11 +687,47 @@ mod tests {
             assert_eq!(pass(other, 1.0, Some(hand), vec![]), None);
             let more = vec2(-7.0, 9.0);
             assert_eq!(pass(other, 1.0, Some(hand + more), vec![]), Some(other + more));
-            // The button is up before we are told, and then we are.
+            // The button is up before we are told, which may never happen, and is down again in another program.
             assert_eq!(pass(other, 1.0, None, vec![]), None);
+            assert_eq!(pass(other, 1.0, Some(hand), vec![]), None);
             assert_eq!(pass(other, 1.0, None, vec![button(dots, false)]), None);
             assert_eq!(pass(other, 1.0, Some(hand), vec![]), None);
         }
+        // A finger has no button, and says where it is only when it moves.
+        let touch = |phase, pos, mut and: Vec<Event>| {
+            let (device_id, id) = (egui::TouchDeviceId(1), egui::TouchId(1));
+            let one = Event::Touch {
+                device_id,
+                id,
+                phase,
+                pos,
+                force: None,
+            };
+            and.splice(0..0, [one, Event::PointerMoved(pos)]);
+            and
+        };
+        for _ in 0..2 {
+            let press = touch(TouchPhase::Start, dots, vec![button(dots, true)]);
+            assert_eq!(pass(born, 1.5, None, press), None);
+            let walked = vec2(20.0, -30.0);
+            let moved = |by| touch(TouchPhase::Move, dots + by, vec![]);
+            assert_eq!(pass(born, 1.5, None, moved(walked)), Some(born + walked));
+            let there = born + walked;
+            assert_eq!(pass(there, 1.5, None, vec![]), None);
+            let more = vec2(5.0, 8.0);
+            assert_eq!(pass(there, 1.5, None, moved(more)), Some(there + more));
+            let up = vec![button(dots, false), Event::PointerGone];
+            let up = touch(TouchPhase::End, dots, up);
+            assert_eq!(pass(there + more, 1.5, None, up), None);
+        }
+        // One of which the end was never told does not hold what the mouse takes.
+        pass(born, 1.5, None, touch(TouchPhase::Start, dots, vec![]));
+        pass(born, 1.5, Some(born + GRIP), vec![button(dots, true)]);
+        let e = vec![Event::PointerMoved(dots + vec2(9.0, 9.0))];
+        let to = born + vec2(9.0, 9.0);
+        assert_eq!(pass(born, 1.5, Some(to + GRIP), e), Some(to));
+        assert_eq!(pass(to, 1.5, None, vec![]), None);
+        assert_eq!(pass(to, 1.5, Some(pos2(900.0, 700.0)), vec![]), None);
     }
     #[cfg(not(windows))]
     #[test]
