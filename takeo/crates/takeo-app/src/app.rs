@@ -208,11 +208,15 @@ pub struct App {
     changed: Option<Instant>,
     pub(crate) closing: Option<Question>,
     leaving: bool,
+    /// A recording that waits for this window to be out of the full screen, and since when.
+    waiting: Option<(Instant, Option<ProjectDir>)>,
 }
 
 /// Long enough to group a drag of a slider in one write.
 const SETTLE: Duration = Duration::from_millis(500);
 const NOTICE: Duration = Duration::from_secs(7);
+/// Twice what a Mac takes. A window that hides before the end comes back.
+const LEAVES_FULL_SCREEN: Duration = Duration::from_millis(1500);
 
 impl App {
     /// With global shortcuts and everything that only makes sense in the real program.
@@ -272,6 +276,7 @@ impl App {
             changed: None,
             closing: None,
             leaving: false,
+            waiting: None,
             shell: Shell {
                 settings,
                 gpu,
@@ -313,7 +318,15 @@ impl App {
                 self.screen = Screen::Settings;
             }
             Go::Record(dir) => {
-                if self.recorder.is_some() {
+                if self.recorder.is_some() || self.waiting.is_some() {
+                    return;
+                }
+                // On a Mac that is a desktop of its own, which would stay there, black, without its window. Who is on
+                // another one does not see it, and the system would bring them here to leave it.
+                let seen = |v: &egui::ViewportInfo| v.fullscreen == Some(true) && v.occluded != Some(true);
+                if ctx.input_for(ViewportId::ROOT, |i| seen(i.viewport())) {
+                    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Fullscreen(false));
+                    self.waiting = Some((Instant::now(), dir));
                     return;
                 }
                 // The recording reads the project from the disk to add the take to it, so nothing may change it
@@ -685,6 +698,15 @@ impl App {
         h.escape(self.recorder.as_ref().is_some_and(Recorder::wants_escape));
     }
     fn recording(&mut self, ctx: &egui::Context) {
+        if let Some((since, dir)) = self.waiting.take() {
+            let left = LEAVES_FULL_SCREEN.saturating_sub(since.elapsed());
+            if left.is_zero() {
+                self.go(ctx, Go::Record(dir));
+            } else {
+                self.waiting = Some((since, dir));
+                ctx.request_repaint_after(left);
+            }
+        }
         let Some(r) = &mut self.recorder else { return };
         let Some(end) = r.logic(ctx, &mut self.shell.settings) else {
             return;

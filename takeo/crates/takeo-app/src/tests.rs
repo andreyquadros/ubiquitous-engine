@@ -543,6 +543,41 @@ fn starting_it_again_brings_the_window_back_even_minimised() {
 }
 
 #[test]
+fn a_window_in_full_screen_is_out_of_it_before_it_hides_to_record() {
+    use egui::{ViewportCommand, ViewportId};
+    let _turn = speak(Lang::PtBr);
+    let full = |h: &mut Harness<App>, on| {
+        let all = &mut h.input_mut().viewports;
+        all.entry(ViewportId::ROOT).or_default().fullscreen = Some(on);
+    };
+    let said = |h: &Harness<App>| h.output().viewport_output[&ViewportId::ROOT].commands.clone();
+    let asked_from = |another: bool| {
+        let mut h = app(Arc::default(), settings(Lang::PtBr), vec2(960.0, 600.0), 1.0);
+        full(&mut h, true);
+        let all = &mut h.input_mut().viewports;
+        all.entry(ViewportId::ROOT).or_default().occluded = Some(another);
+        h.run_steps(2);
+        let ctx = h.ctx.clone();
+        h.state_mut().go(&ctx, Go::Record(None));
+        h.step();
+        h
+    };
+    // The shortcut, in a program that is on another desktop: the system would leave it to come here.
+    let h = asked_from(true);
+    assert_eq!(said(&h), [ViewportCommand::Visible(false)]);
+    let mut h = asked_from(false);
+    let ctx = h.ctx.clone();
+    assert_eq!(said(&h), [ViewportCommand::Fullscreen(false)]);
+    // The window says so as soon as it is asked, and the Mac has only begun.
+    full(&mut h, false);
+    let asked = Instant::now();
+    h.state_mut().go(&ctx, Go::Record(None));
+    until(&mut h, "recorder", |a| a.recorder.is_some());
+    assert!(asked.elapsed().as_millis() > 1000, "{:?}", asked.elapsed());
+    assert_eq!(said(&h), [ViewportCommand::Visible(false)]);
+}
+
+#[test]
 fn a_project_that_does_not_open_says_why_and_stays_in_the_list() {
     let _turn = speak(Lang::PtBr);
     let t = tempfile::tempdir().unwrap();
