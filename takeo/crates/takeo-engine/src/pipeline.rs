@@ -93,7 +93,8 @@ pub fn auto_edit(
     for (n, i) in used.iter().enumerate() {
         stop()?;
         let t = &p.takes[*i];
-        let (mut analysis, voice) = listen(dir, &p, t, true, &mut warnings, cancel)?;
+        let told = &mut |k: f32| progress(Stage::Analyzing, sounds * (n as f32 + k) / used.len() as f32);
+        let (mut analysis, voice) = listen(dir, &p, t, true, told, &mut warnings, cancel)?;
         analysis.telemetry = telemetry.get(&t.id).cloned();
         analyses.insert(t.id.clone(), analysis);
         if transcribing && t.transcript.is_none() {
@@ -216,12 +217,13 @@ pub(crate) fn listen(
     p: &Project,
     t: &Take,
     voice: bool,
+    progress: &mut dyn FnMut(f32),
     warnings: &mut Vec<String>,
     cancel: &AtomicBool,
 ) -> Result<(TakeAnalysis, Option<Voice>), Error> {
-    let mut measure = |m: &MediaRef, voice: bool| -> Result<_, Error> {
+    let mut measure = |m: &MediaRef, voice: bool, told: &mut dyn FnMut(f32)| -> Result<_, Error> {
         let r = open_sound(dir, &m.path, cancel).and_then(|mut s| {
-            let levels = audio::levels_track(&mut *s, voice, cancel)?;
+            let levels = audio::levels_track(&mut *s, voice, told, cancel)?;
             Ok((s, levels))
         });
         match r {
@@ -235,15 +237,24 @@ pub(crate) fn listen(
     };
     let mut analysis = TakeAnalysis::default();
     let mut said = None;
-    if let Some(m) = voice_track(t).filter(|_| voice) {
-        if let Some((s, levels)) = measure(m, true)? {
+    let spoken = voice_track(t).filter(|_| voice);
+    // What will not be heard in the video needs no room in it.
+    let played = t.system.as_ref().filter(|_| p.audio.system_volume > 0.0);
+    // Looking for a voice takes ten times as long as the level alone.
+    let first = match (spoken, played) {
+        (Some(_), Some(_)) => 0.9,
+        (Some(_), None) => 1.0,
+        _ => 0.0,
+    };
+    if let Some(m) = spoken {
+        if let Some((s, levels)) = measure(m, true, &mut |k| progress(first * k))? {
             analysis.levels = Some(levels);
             said = Some((s, m.offset));
         }
     }
-    // What will not be heard in the video needs no room in it.
-    if let Some(m) = t.system.as_ref().filter(|_| p.audio.system_volume > 0.0) {
-        analysis.system = measure(m, false)?.map(|(_, levels)| levels);
+    if let Some(m) = played {
+        let told = &mut |k| progress(first + (1.0 - first) * k);
+        analysis.system = measure(m, false, told)?.map(|(_, levels)| levels);
     }
     Ok((analysis, said))
 }

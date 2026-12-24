@@ -508,13 +508,19 @@ pub const FLOOR_DB: f32 = -120.0;
 /// Speech level for the automatic edit: RMS of 20 ms every 10 ms after a 100 Hz high-pass (rumble and mains hum
 /// would read as sound). Value `i` covers `[i * hop, i * hop + 20 ms)`. `voice` also runs the voice detector,
 /// about ten times slower than the level alone.
-pub fn levels_track(src: &mut dyn AudioSource, voice: bool, cancel: &AtomicBool) -> Result<LevelTrack> {
+pub fn levels_track(
+    src: &mut dyn AudioSource,
+    voice: bool,
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> Result<LevelTrack> {
     const HOP: usize = RATE as usize / 100;
     let hp = dsp::Biquad::high_pass(100.0, std::f32::consts::FRAC_1_SQRT_2);
     let mut state = [0f32; 2];
     let mut det = voice.then(dsp::VoiceDetector::new);
     // Energy and length of each hop; a value joins two of them.
-    let mut energy: Vec<f64> = Vec::with_capacity(src.frames() as usize / HOP + 1);
+    let hops = src.frames().div_ceil(HOP as u64) as usize;
+    let mut energy: Vec<f64> = Vec::with_capacity(hops);
     let mut prob = vec![];
     let mut last = HOP;
     blocks(src, HOP * 64, cancel, &mut |b| {
@@ -532,6 +538,7 @@ pub fn levels_track(src: &mut dyn AudioSource, voice: bool, cancel: &AtomicBool)
                 prob.push(d.run(&mono));
             }
         }
+        progress(energy.len() as f32 / hops as f32);
     })?;
     let n = energy.len();
     let db = (0..n)
@@ -608,13 +615,19 @@ mod tests {
         let mut v = tone(1000.0, 0.5, 1.0);
         v.extend(tone(20.0, 0.5, 1.0));
         v.extend(vec![0.0; RATE as usize * 2]);
-        let l = levels_track(&mut mem(v), true, &GO).unwrap();
+        let mut told = vec![];
+        let l = levels_track(&mut mem(v), true, &mut |k| told.push(k), &GO).unwrap();
+        assert!(
+            told.len() > 4 && told.is_sorted() && told.last() == Some(&1.0),
+            "{told:?}"
+        );
         assert_eq!((l.hop, l.db.len(), l.voice.len()), (10_000, 300, 300));
         // RMS of a sine is 3 dB under its peak.
         assert!((l.db[50] + 9.03).abs() < 0.1, "{}", l.db[50]);
         assert!(l.db[150] < -33.0, "{}", l.db[150]);
         assert_eq!(l.db[250], FLOOR_DB);
-        assert!(levels_track(&mut mem(vec![]), true, &GO).unwrap().db.is_empty());
+        let nothing = levels_track(&mut mem(vec![]), true, &mut |_| {}, &GO).unwrap();
+        assert!(nothing.db.is_empty());
     }
     #[test]
     fn cancelling_stops() {

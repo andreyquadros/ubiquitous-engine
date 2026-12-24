@@ -47,20 +47,27 @@ fn one_click_edit_and_export_in_1080p() {
     let tmp = tempfile::tempdir().unwrap();
     let (dir, p) = recording(tmp.path(), 1280, 720, LENGTH);
 
-    let mut stages = vec![];
+    let mut told: Vec<(Stage, f32)> = vec![];
     let done = auto_edit(
         &dir,
         &p,
         &AutoRequest::default(),
-        &mut |s, _| {
-            if stages.last() != Some(&s) {
-                stages.push(s)
-            }
-        },
+        &mut |s, k| told.push((s, k)),
         &AtomicBool::new(false),
     )
     .unwrap();
-    assert_eq!(stages, [Stage::Analyzing, Stage::Editing]);
+    let (heard, edited) = told.split_at(told.partition_point(|x| x.0 == Stage::Analyzing));
+    assert!(
+        !edited.is_empty() && edited.iter().all(|x| x.0 == Stage::Editing),
+        "{edited:?}"
+    );
+    // An hour of voice takes a while: it is seen to go on.
+    let heard: Vec<f32> = heard.iter().map(|x| x.1).collect();
+    let on_the_way = heard.iter().filter(|k| (0.1..0.9).contains(*k)).count();
+    assert!(
+        on_the_way > 5 && heard.is_sorted() && heard.last() == Some(&1.0),
+        "{heard:?}"
+    );
     assert_eq!(done.warnings, [""; 0]);
     let r = &done.report;
     assert!(r.silences_cut >= 1 && r.zooms >= 1, "{r:?}");
@@ -582,7 +589,7 @@ fn a_camera_and_a_voice_turned_on_late_come_in_where_they_began() {
 
     // The voice where it was heard, by its level, and what the computer played where it was from the start.
     let mut sound = audio::open(&out, None, &go).unwrap();
-    let heard = audio::levels_track(&mut *sound, false, &go).unwrap();
+    let heard = audio::levels_track(&mut *sound, false, &mut |_| {}, &go).unwrap();
     let step = |t: Us| (t / heard.hop) as usize;
     let nobody = &heard.db[..step(place(FLASHES[0]) - 50 * MS)];
     assert!(nobody.iter().all(|d| *d < -80.0), "{nobody:?}");

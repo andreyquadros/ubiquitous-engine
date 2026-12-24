@@ -98,7 +98,7 @@ impl Track {
             return Ok(l.clone());
         }
         let mut src = Shared(self);
-        let track = audio::levels_track(&mut src, false, cancel)?;
+        let track = audio::levels_track(&mut src, false, &mut |_| {}, cancel)?;
         // Digital silence says nothing about the room.
         let mut live: Vec<f32> = track
             .db

@@ -66,10 +66,10 @@ pub fn camera_moments(
     let filmed = |t: &&Take| t.camera.is_some() && p.clips.iter().any(|c| c.take_id() == Some(&t.id));
     let takes: Vec<&Take> = p.takes.iter().filter(filmed).collect();
     for (n, t) in takes.iter().enumerate() {
-        progress(0.1 * n as f32 / takes.len() as f32);
         // Where there are words they say when somebody talks, and nobody waits for the voice to be measured.
         let voice = t.transcript.is_none();
-        let (mut a, _) = pipeline::listen(dir, &p, t, voice, &mut vec![], cancel)?;
+        let told = &mut |k: f32| progress(0.1 * (n as f32 + k) / takes.len() as f32);
+        let (mut a, _) = pipeline::listen(dir, &p, t, voice, told, &mut vec![], cancel)?;
         a.telemetry = telemetry.get(&t.id).cloned();
         analyses.insert(t.id.clone(), a);
     }

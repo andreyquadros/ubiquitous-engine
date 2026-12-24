@@ -192,7 +192,13 @@ mod tests {
         let x = speak(&words, super::super::DEMO_LENGTH);
         assert!(x.iter().all(|v| v.abs() < 0.9));
         let two: Vec<f32> = x.iter().flat_map(|v| [*v, *v]).collect();
-        let l = levels_track(&mut MemSource(Arc::new(two)), true, &AtomicBool::new(false)).unwrap();
+        let l = levels_track(
+            &mut MemSource(Arc::new(two)),
+            true,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         let mean = |a: Us, b: Us, v: &[f32]| {
             let s = &v[(a / 10_000) as usize..(b / 10_000) as usize];
             s.iter().sum::<f32>() / s.len() as f32
