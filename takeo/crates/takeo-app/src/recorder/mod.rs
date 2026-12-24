@@ -38,6 +38,7 @@ use place::Floating;
 use serde::{Deserialize, Serialize};
 use setup::Aside;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_capture::{
@@ -210,6 +211,8 @@ pub struct Shared {
     settings: Mutex<Settings>,
     /// The windows that exist: those of the last pass that declared them.
     windows: Mutex<Vec<egui::ViewportId>>,
+    /// The controls were asked to be drawn, and were not yet.
+    controls_wait: AtomicBool,
 }
 #[derive(PartialEq)]
 enum Load {
@@ -250,6 +253,7 @@ impl Shared {
     /// Every window, and the root, which decides which windows exist.
     fn wake(&self) {
         self.ctx.request_repaint_of(egui::ViewportId::ROOT);
+        self.controls_wait.store(true, Relaxed);
         for id in &*self.windows.lock() {
             self.ctx.request_repaint_of(*id);
         }
@@ -260,6 +264,9 @@ impl Shared {
         // Held while asking, so that it is not closed in the meantime.
         let windows = self.windows.lock();
         if windows.contains(&id) {
+            if id == bar_id() {
+                self.controls_wait.store(true, Relaxed);
+            }
             self.ctx.request_repaint_of(id);
         }
     }
@@ -926,6 +933,7 @@ impl Recorder {
             project: dir,
             settings: Mutex::new(settings.clone()),
             windows: Mutex::default(),
+            controls_wait: AtomicBool::default(),
         });
         shared.check_permissions();
         let worker = spawn("takeo-record", {
@@ -958,6 +966,24 @@ impl Recorder {
     /// The system has the window of the card.
     pub fn on_screen(&self, ctx: &egui::Context) -> bool {
         exists(ctx, card_id())
+    }
+    /// How many times each window was drawn. The first ones are the controls.
+    pub fn drawn(&self, ctx: &egui::Context) -> [(&'static str, u64); 5] {
+        let all = [
+            ("controls", bar_id()),
+            ("image", face_id()),
+            ("overlay", overlay_id()),
+            ("notice", notice_id()),
+            ("card", card_id()),
+        ];
+        all.map(|(name, id)| {
+            let times = if exists(ctx, id) {
+                ctx.cumulative_frame_nr_for(id)
+            } else {
+                0
+            };
+            (name, times)
+        })
     }
     pub fn action(&self, a: Action) {
         let sh = &self.shared;

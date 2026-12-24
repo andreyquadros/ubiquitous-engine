@@ -18,6 +18,7 @@ use egui::{
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 use std::time::Duration;
 use takeo_capture::Permission;
@@ -64,6 +65,7 @@ pub fn run(sh: &Arc<Shared>, rx: &Receiver<Order>) {
     let mut failed: Option<String> = None;
     let mut last = String::new();
     let mut seen = 0;
+    let mut gave_way = 0;
     loop {
         // The view does not call anybody when a picture arrives. Often enough to follow a camera, and only while
         // somebody is looking at it.
@@ -84,7 +86,13 @@ pub fn run(sh: &Arc<Shared>, rx: &Receiver<Order>) {
             }
         }
         let number = sh.view.latest().map_or(0, |p| p.number);
-        if number != seen {
+        // Windows draws first the window that is on top. On a slow computer the round one would always have a new
+        // picture before the turn of the controls, and their clock would stand still. It does not wait for ever: they
+        // may have another reason not to be drawn.
+        let slow = cfg!(windows) && shown == Some(face_id()) && sh.controls_wait.load(Relaxed);
+        let waits = slow && gave_way < 8;
+        gave_way = if waits { gave_way + 1 } else { 0 };
+        if number != seen && !waits {
             seen = number;
             if let Some(id) = shown {
                 sh.repaint(id);

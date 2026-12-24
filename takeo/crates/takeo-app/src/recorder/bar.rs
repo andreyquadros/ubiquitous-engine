@@ -10,6 +10,7 @@ use egui::{
     pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role, Sense,
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, WidgetInfo, WindowLevel,
 };
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_capture::RecordStatus;
@@ -104,6 +105,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
     let sh = sh.clone();
     ctx.show_viewport_deferred(bar_id(), builder, move |ui, class| {
         let ctx = ui.ctx().clone();
+        sh.controls_wait.store(false, Relaxed);
         if !protect(&ctx) {
             return;
         }

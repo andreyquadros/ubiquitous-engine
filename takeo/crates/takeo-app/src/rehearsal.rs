@@ -115,6 +115,8 @@ pub struct Run {
     /// Since when the current step is waited for, and since when it is there.
     asked: Instant,
     there: Option<Instant>,
+    /// How many times each window had been drawn at that moment.
+    drawn: [(&'static str, u64); 5],
     photo: Option<std::thread::JoinHandle<anyhow::Result<Picture>>>,
     /// Where the pictures go.
     folder: Option<PathBuf>,
@@ -139,6 +141,7 @@ impl Run {
             step: 0,
             asked: Instant::now(),
             there: None,
+            drawn: Default::default(),
             photo: None,
             folder,
             before,
@@ -155,6 +158,12 @@ impl Run {
         let Some(there) = self.there else {
             if (step.ready)(&self.app, ctx) {
                 self.there = Some(Instant::now());
+                self.drawn = self
+                    .app
+                    .recorder
+                    .as_ref()
+                    .map(|r| r.drawn(ctx))
+                    .unwrap_or_default();
             } else if self.asked.elapsed() > PATIENCE {
                 bail!("{} did not come: {:?}", step.name, phase(&self.app));
             }
@@ -181,6 +190,19 @@ impl Run {
             println!("rehearsal: {}, light {now:.0} of {before:.0}", step.name);
             let seen = cfg!(target_os = "linux") || now > before * 0.5;
             ensure!(seen, "{}: the screen is not seen behind it", step.name);
+        }
+        if let Some(r) = &self.app.recorder {
+            let mut now = r.drawn(ctx);
+            for (n, before) in now.iter_mut().zip(self.drawn) {
+                n.1 -= before.1.min(n.1);
+            }
+            println!(
+                "rehearsal: {}, drawn in {:.1?}: {now:?}",
+                step.name,
+                there.elapsed()
+            );
+            let alive = step.name != "3-recording" || now[0].1 >= 3;
+            ensure!(alive, "the clock stands still");
         }
         if step.name == "3-recording" {
             self.look(photo.as_ref())?;
@@ -213,19 +235,24 @@ impl Run {
         }
         Ok(())
     }
-    /// Nothing of ours may be in what was recorded.
+    /// Nothing of ours may be in what was recorded: not the controls, nor what covers the screen with the pen.
     fn check(&self, projects: &Path) -> anyhow::Result<()> {
         let all = std::fs::read_dir(projects)?.flatten();
         let mut takes = all.map(|d| d.path().join("take-1-screen.mp4"));
         let take = takes.find(|t| t.exists()).context("no recording")?;
         let mut v = open_video(&take, DecodeOptions { max_size: Some(1024) })?;
-        v.seek(2 * SEC)?;
-        let f = v.next_frame()?.context("no picture")?;
-        let video = (f.width, f.height, nv12_to_rgba(&f)?);
-        for (name, at) in &self.ours {
-            let d = difference(&self.before, &video, *at);
-            println!("rehearsal: {name} in the video, different by {d:.1}");
-            ensure!(d < 6.0, "{name}: in the recording");
+        for t in (1..v.info().duration / SEC).map(|s| s * SEC) {
+            v.seek(t)?;
+            let f = v.next_frame()?.context("no picture")?;
+            let video = (f.width, f.height, nv12_to_rgba(&f)?);
+            for (name, at) in &self.ours {
+                let d = difference(&self.before, &video, *at);
+                println!(
+                    "rehearsal: {name} in the video at {} s, different by {d:.1}",
+                    t / SEC
+                );
+                ensure!(d < 6.0, "{name}: in the recording");
+            }
         }
         Ok(())
     }
