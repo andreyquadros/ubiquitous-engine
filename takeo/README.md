@@ -6,7 +6,12 @@ Gravador de tela que entrega o vídeo pronto. Você grava, e o Takeo corta as pa
 monta o vídeo. Depois é só ajustar o que quiser e exportar. Para macOS 13 ou mais novo (Apple Silicon) e Windows 10/11
 (64 bits), escrito em Rust.
 
-> **Em desenvolvimento.** Os instaladores saem do fluxo `Takeo` do GitHub Actions e ainda não são assinados.
+> **Em desenvolvimento.** Os instaladores ainda não têm a assinatura da Apple nem a da Microsoft, e o sistema avisa ao
+> abrir.
+
+Baixe para [Mac](https://github.com/andreyquadros/ubiquitous-engine/releases/download/takeo-continuous/Takeo-macos-arm64.dmg)
+ou para [Windows](https://github.com/andreyquadros/ubiquitous-engine/releases/download/takeo-continuous/Takeo-windows-x64-setup.exe).
+É só na primeira vez: depois o Takeo se atualiza sozinho.
 
 ## O que faz
 
@@ -29,13 +34,43 @@ monta o vídeo. Depois é só ajustar o que quiser e exportar. Para macOS 13 ou 
 - A chave da IA fica no cofre de senhas do sistema, nunca em arquivo.
 - Vídeo e imagem não são enviados à IA, só texto. O áudio só sai do computador se você escolher a transcrição na nuvem.
 
+## Atualizações
+
+O Takeo procura uma versão nova logo depois de abrir e a cada quatro horas, baixa enquanto você trabalha e faz a troca
+quando você clica em "Reiniciar para atualizar" ou fecha o programa. Nunca durante uma gravação ou uma exportação, nem
+com algo por salvar. Se a versão nova não abrir, a anterior volta.
+
+O número da versão está sempre na tela inicial. Em Configurações, "Sobre o Takeo" mostra a data dela, o andamento da
+atualização e o que mudou, e tem o botão para desligar a atualização automática.
+
+- As versões sem número na tela inicial não se atualizam: baixe o instalador mais uma vez.
+- No Mac, arraste o Takeo para Aplicativos. De dentro do instalador (.dmg) ele não consegue se trocar.
+
+### Permissões no Mac
+
+O macOS liga as permissões de gravar a tela, a câmera e o microfone à assinatura do app. O Takeo ainda não tem uma
+assinatura da Apple (Developer ID), e a que ele tinha mudava a cada versão: cada atualização perderia as permissões.
+Agora a assinatura traz um requisito fixo, só o nome `app.ubiqx.takeo`, e as permissões devem passar de uma versão para
+a outra. É o que a [nota técnica TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)
+da Apple descreve e o que outros projetos relatam; com o Takeo, ainda falta confirmar em um Mac.
+
+- **O preço:** outro programa assinado do mesmo jeito, com esse mesmo nome, herda as permissões. Um programa malicioso
+  que já rode nesse Mac poderia gravar a tela sem uma nova pergunta. Só uma Developer ID resolve: com
+  `TAKEO_SIGN_IDENTITY`, o `packaging/macos/bundle.sh` já assina com ela, e o macOS pergunta mais uma vez.
+- **A permissão aparece ligada e o Takeo não grava?** Ela ficou presa a uma versão antiga. Feche o Takeo, rode
+  `tccutil reset All app.ubiqx.takeo` no Terminal e abra de novo. A primeira versão que se atualiza sozinha já faz isso,
+  uma vez.
+- Depois de uma atualização, o Mac pode pedir a senha para o Takeo ler a chave da IA nas Chaves: escolha "Sempre
+  permitir".
+
 ## Desenvolvimento
 
 ```bash
 cargo run -p takeo-app        # interface
 cargo run -p takeo-cli -- doctor
 cargo test --workspace
-packaging/macos/bundle.sh     # Takeo.app e DMG
+node --test packaging/publish.test.mjs
+packaging/macos/bundle.sh     # Takeo.app, DMG e arquivo de atualização
 packaging/windows/bundle.ps1  # instalador (PowerShell)
 ```
 
@@ -48,12 +83,28 @@ packaging/windows/bundle.ps1  # instalador (PowerShell)
 | `takeo-speech` | Reconhecimento de voz local |
 | `takeo-ai` | Provedores de IA, diretor e assistente |
 | `takeo-engine` | Projeto, processo automático, prévia e exportação |
+| `takeo-fetch` | Downloads conferidos, que continuam de onde pararam |
+| `takeo-update` | Procura, confere e instala versões novas |
 | `takeo-app`, `takeo-cli` | Interface e linha de comando |
 
 O reconhecimento de voz compila o whisper.cpp: precisa de CMake, de um compilador de C++ e da libclang (no Windows,
 instale o LLVM), e o `cargo` tem de rodar dentro desta pasta, onde está a configuração em `.cargo/config.toml`.
 
 No Linux o Takeo compila e roda para desenvolvimento, com o `ffmpeg` no lugar dos codificadores do sistema.
+
+### Versões
+
+Cada push nesta pasta, na `main` ou na branch padrão, vira a versão `0.1.<número da execução>`, se os testes dos três
+sistemas passarem. O `packaging/publish.mjs` assina os arquivos com a chave minisign dos outros produtos deste repositório
+(`TAURI_SIGNING_PRIVATE_KEY`), confere com `packaging/updates.pub`, a chave que vai dentro do programa, e publica na
+release `takeo-continuous`. A lista que o programa lê, `takeo-latest.json`, muda por último. Sem a chave, nada sai.
+
+- Antes de cada entrega, escreva uma seção no alto do [CHANGELOG.md](CHANGELOG.md), em português e em inglês: é o que
+  aparece em "O que mudou".
+- O número da versão faz parte do que é assinado: um arquivo antigo não passa por novo, e ninguém volta de versão.
+- Compilado à mão, sem número, o Takeo nunca procura atualizações.
+- No CI, `packaging/macos/smoke.sh` e `packaging/windows/bundle.ps1` instalam o pacote pronto e fazem uma atualização de
+  verdade com ele.
 
 ## Licença
 
