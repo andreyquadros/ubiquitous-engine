@@ -1529,6 +1529,41 @@ fn captions_are_readable_still_and_clear_of_camera_and_lower_thirds() {
 }
 
 #[test]
+fn a_caption_read_while_the_camera_grows_is_not_left_over_the_mouth() {
+    let square = |f: &dyn Fn(&mut Project)| {
+        plain(|p| {
+            p.canvas.aspect = Aspect::Square;
+            f(p)
+        })
+    };
+    let rect = |ctx: &SceneContext, t: Us| caption(ctx, t, 1080, 1080).unwrap().rect;
+    let small = square(&|_| {});
+    let alone = square(&|p| p.camera.enabled = false);
+    // The small camera leaves no room at its side, and the caption goes above it.
+    let above = |c: &&Cue| {
+        c.end - c.start > SEC && c.start > SEC && rect(&small, c.start).y < rect(&alone, c.start).y - 50.0
+    };
+    let cues: Vec<&Cue> = small.cues.iter().filter(above).collect();
+    assert!(cues.len() > 3, "{}", cues.len());
+    for cue in cues {
+        let part = |k: Us| cue.start + (cue.end - cue.start) * k / 10;
+        // Wherever it is the longest there is nothing under it: the mouth, or the small camera.
+        for (from, to, full) in [
+            (part(2), 40 * SEC, true),
+            (part(8), 40 * SEC, false),
+            (0, part(2), false),
+            (0, part(8), true),
+        ] {
+            let ctx = square(&|p| p.camera_spans = vec![shows(from, to, CameraLayout::Full)]);
+            let usual = rect(if full { &alone } else { &small }, cue.start);
+            for t in [cue.start, part(5), cue.end - 1] {
+                assert_eq!(rect(&ctx, t), usual, "{full} at {t}");
+            }
+        }
+    }
+}
+
+#[test]
 fn each_template_marks_the_word_being_said() {
     let with = |template| demo_with(|p| p.captions.template = template);
     // While a word in the middle of a cue is being said.

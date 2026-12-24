@@ -9,7 +9,7 @@ use super::xform::{fill, grow, intersect, Canvas};
 use super::SceneContext;
 use crate::captions::Cue;
 use crate::geom::{Color, Rect, Vec2};
-use crate::model::{Align, CaptionPosition, CaptionTemplate};
+use crate::model::{Align, CameraLayout, CaptionPosition, CaptionTemplate};
 use crate::time::{TimeRange, Us, MS};
 
 /// Distance from the edge, as a fraction of the height. On a phone the buttons and the description of the app
@@ -80,7 +80,13 @@ fn place<'a>(ctx: &SceneContext, cue: &Cue, text: &'a str, cv: &Canvas) -> Place
         cv.w * 0.86
     };
     let during = TimeRange::new(cue.start, cue.end.max(cue.start + 1));
-    let bubble = ctx.bubble_over(during, cv).map(|b| grow(b, 0.02 * cv.s));
+    // Above the small camera is the mouth of the person when they take the whole picture: read while one becomes the
+    // other, it goes where it is clear for longer.
+    let small = ctx.camera_at((cue.start + cue.end) / 2) != CameraLayout::Full;
+    let bubble = ctx
+        .bubble_over(during, cv)
+        .filter(|_| small)
+        .map(|b| grow(b, 0.02 * cv.s));
     let (top, bottom) = margins(cv);
     let seam = ctx
         .seam_at(cue.start, cv)
