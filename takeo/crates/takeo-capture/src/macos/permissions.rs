@@ -11,7 +11,7 @@ use objc2_core_graphics::{
     CGPreflightListenEventAccess, CGPreflightScreenCaptureAccess, CGRequestListenEventAccess,
     CGRequestScreenCaptureAccess,
 };
-use objc2_foundation::{NSBundle, NSString, NSUserDefaults};
+use objc2_foundation::{ns_string, NSBundle, NSString, NSUserDefaults};
 use takeo_media::apple::k;
 
 /// `None` for the permissions that do not belong to a capture device.
@@ -95,6 +95,9 @@ pub fn request(p: Permission) {
             );
             let again = defaults.boolForKey(&key);
             defaults.setBool_forKey(true, &key);
+            if again {
+                forget_older_answer(p, &defaults);
+            }
             // Also lists the app in the settings page. Shows a dialog only the first time.
             let granted = match p {
                 Permission::Screen => CGRequestScreenCaptureAccess(),
@@ -107,6 +110,31 @@ pub fn request(p: Permission) {
     })
 }
 
+/// A yes to a version that was signed in another way is worth nothing, but the settings go on showing it as given.
+/// Without it the system asks again. Once for each version: the next answer is to this one.
+fn forget_older_answer(p: Permission, defaults: &NSUserDefaults) {
+    let bundle = NSBundle::mainBundle();
+    let version = bundle
+        .objectForInfoDictionaryKey(ns_string!("CFBundleVersion"))
+        .and_then(|v| v.downcast::<NSString>().ok());
+    let (Some(app), Some(version)) = (bundle.bundleIdentifier(), version) else {
+        return;
+    };
+    let key = NSString::from_str(&format!("{}.version", asked_key(p)));
+    if defaults.stringForKey(&key).is_some_and(|v| v == version) {
+        return;
+    }
+    // SAFETY: a string is something that the preferences can keep.
+    unsafe { defaults.setObject_forKey(Some(&version), &key) };
+    let service = match p {
+        Permission::Screen => "ScreenCapture",
+        _ => "ListenEvent",
+    };
+    let done = std::process::Command::new("/usr/bin/tccutil")
+        .args(["reset", service, &app.to_string()])
+        .output();
+    tracing::info!(?p, ?done, "older answer forgotten");
+}
 fn open_settings(p: Permission) {
     let page = match p {
         Permission::Screen => "Privacy_ScreenCapture",
