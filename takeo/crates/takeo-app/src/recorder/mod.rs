@@ -316,6 +316,10 @@ impl Shared {
             s.phase = Phase::Setup;
             let s = &mut *s;
             s.card.again(&s.displays);
+            if place::display_at(&s.displays, s.card.at).is_none() {
+                // Its display was unplugged while it was closed.
+                s.card = s.card_home().unwrap_or(s.card);
+            }
             s.notice = notice.map(|(a, b)| (a, b, Instant::now()));
         }
         self.load(Load::Sources);
@@ -840,13 +844,11 @@ fn sources(sh: &Arc<Shared>) {
         s.window = s.find_window();
         // The first time, and when the display where it was is unplugged.
         let lost = had && place::display_at(&s.displays, s.card.at).is_none();
-        if let Some(d) = shown_display(&s).filter(|_| lost || s.card == Floating::NOWHERE) {
-            let k = place::units_of(d.scale);
-            let r = setup::home(d.bounds, k);
+        if let Some(home) = s.card_home().filter(|_| lost || s.card == Floating::NOWHERE) {
             if lost {
-                s.card.go(r);
+                s.card.go(home.at);
             } else {
-                s.card = Floating::new(r, k);
+                s.card = home;
             }
         }
         let wanted = match s.page {
@@ -881,6 +883,12 @@ fn sources(sh: &Arc<Shared>) {
     }
 }
 impl State {
+    /// The card in the middle of the chosen display.
+    fn card_home(&self) -> Option<Floating> {
+        let d = shown_display(self)?;
+        let k = place::units_of(d.scale);
+        Some(Floating::new(setup::home(d.bounds, k), k))
+    }
     /// The chosen window as it is now. One that was closed, now or in another day, is found again by its name, or when
     /// its program has only one.
     fn find_window(&self) -> Option<WindowInfo> {
