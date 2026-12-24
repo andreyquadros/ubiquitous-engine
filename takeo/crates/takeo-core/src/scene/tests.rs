@@ -806,6 +806,240 @@ fn a_camera_with_another_shape_is_not_stretched() {
     assert!((v.uv.w * 640.0 / (v.uv.h * 480.0) - v.rect.w / v.rect.h).abs() < 1e-3);
 }
 
+/// The camera's outline, its picture, and how opaque they are together.
+fn outlined(f: &Frame) -> Option<(Shape, Video, f32)> {
+    let pair = |l: &[Draw]| {
+        l.windows(2).find_map(|w| match w {
+            [Draw::Shape(s), Draw::Video(v)] if v.source.path == CAMERA => Some((s.clone(), v.clone())),
+            _ => None,
+        })
+    };
+    let alone = pair(&f.layers).map(|(s, v)| (s, v, 1.0));
+    alone.or_else(|| {
+        f.layers.iter().find_map(|d| match d {
+            Draw::Group(g) => pair(&g.layers).map(|(s, v)| (s, v, g.opacity)),
+            _ => None,
+        })
+    })
+}
+fn thickness((s, v, _): &(Shape, Video, f32)) -> f32 {
+    let sides = [
+        v.rect.x - s.rect.x,
+        v.rect.y - s.rect.y,
+        s.rect.right() - v.rect.right(),
+        s.rect.bottom() - v.rect.bottom(),
+    ];
+    assert!(
+        sides.iter().all(|w| (w - sides[0]).abs() < 0.01),
+        "the same all around: {sides:?}"
+    );
+    sides[0]
+}
+const LAYOUTS: [CameraLayout; 4] = [
+    CameraLayout::Corner {
+        corner: Corner::BottomRight,
+    },
+    CameraLayout::Free {
+        at: Vec2::new(0.3, 0.4),
+    },
+    CameraLayout::Split { camera_first: true },
+    CameraLayout::Split { camera_first: false },
+];
+
+#[test]
+fn a_camera_from_before_the_outlines_looks_the_same() {
+    // Nothing of what came later is in the file.
+    let camera = |shape: &str| {
+        serde_json::from_value::<CameraStyle>(serde_json::json!({
+            "enabled": true, "layout": {"type": "corner", "corner": "bottom_right"}, "shape": shape,
+            "size": 0.24, "margin": 0.035, "mirror": true, "shadow": 0.5, "border": 0.0,
+            "border_color": "#FFFFFF", "shrink_on_zoom": true
+        }))
+        .unwrap()
+    };
+    for (shape, w, radius) in [
+        ("circle", 259.2, 129.6),
+        ("rounded", 259.2, 51.84),
+        ("wide", 460.8, 31.104),
+    ] {
+        let ctx = plain(|p| p.camera = camera(shape));
+        let f = ctx.frame(SEC, 1920, 1080, false);
+        let v = f.layers.iter().rev().find_map(|d| match d {
+            Draw::Video(v) if v.source.path == CAMERA => Some(v.clone()),
+            _ => None,
+        });
+        let expected = Video {
+            uv: v.as_ref().unwrap().uv,
+            radius,
+            mirror: true,
+            shadow: Some(Shadow {
+                offset: Vec2::new(0.0, 12.96),
+                blur: 20.736,
+                spread: 0.0,
+                color: Color::BLACK.alpha(0.3),
+            }),
+            ..Video::new(
+                v.as_ref().unwrap().source.clone(),
+                Rect::new(1920.0 - 37.8 - w, 1080.0 - 37.8 - 259.2, w, 259.2),
+            )
+        };
+        let (a, b) = (
+            numbers(&[Draw::Video(v.unwrap())]),
+            numbers(&[Draw::Video(expected)]),
+        );
+        assert_eq!(a.0, b.0, "{shape}");
+        assert!(
+            a.1.iter().zip(&b.1).all(|(x, y)| (x - y).abs() < 1e-3),
+            "{a:?} {b:?}"
+        );
+    }
+}
+
+#[test]
+fn the_outline_shows_in_every_layout_except_when_the_camera_fills_the_video() {
+    for fit in [ScreenFit::Contain, ScreenFit::SmartCrop] {
+        for shape in [CameraShape::Circle, CameraShape::Rounded, CameraShape::Wide] {
+            for corners in [None, Some(0.0), Some(1.0)] {
+                for layout in LAYOUTS {
+                    let with = |border: f32| {
+                        plain(|p| {
+                            p.canvas.fit = fit;
+                            p.camera.layout = layout;
+                            p.camera.shape = shape;
+                            p.camera.corners = corners;
+                            p.camera.border = border;
+                        })
+                        .frame(SEC, 1920, 1080, false)
+                    };
+                    let bare = video(&with(0.0), CAMERA).unwrap();
+                    let o = outlined(&with(0.01)).unwrap_or_else(|| panic!("no outline in {layout:?}"));
+                    assert!((thickness(&o) - 10.8).abs() < 0.01);
+                    // It is as large as the camera was, and what is inside it did not move.
+                    let same = covers(o.0.rect, bare.rect, 0.01) && covers(bare.rect, o.0.rect, 0.01);
+                    assert!(same, "{:?} {:?}", o.0.rect, bare.rect);
+                    assert_eq!((o.0.radius, o.0.shadow), (bare.radius, bare.shadow));
+                    assert_eq!((o.1.shadow, o.1.stroke, o.2), (None, None, 1.0));
+                    for q in [Vec2::new(0.3, 0.4), Vec2::new(0.6, 0.7)] {
+                        assert!(at(&bare, q).dist(at(&o.1, q)) < 0.05, "{layout:?}");
+                    }
+                    let floats = matches!(layout, CameraLayout::Corner { .. } | CameraLayout::Free { .. });
+                    if floats {
+                        let round = match (shape, corners) {
+                            (CameraShape::Circle, _) | (_, Some(1.0)) => 0.5,
+                            (_, Some(k)) => k * 0.5,
+                            (CameraShape::Rounded, None) => 0.2,
+                            (CameraShape::Wide, None) => 0.12,
+                        };
+                        assert!((bare.radius - round * bare.rect.h).abs() < 1e-3);
+                        assert!((o.1.radius - (bare.radius - 10.8).max(0.0)).abs() < 1e-3);
+                    }
+                }
+            }
+        }
+    }
+    let full = plain(|p| {
+        p.camera.layout = CameraLayout::Full;
+        p.camera.border = 0.02;
+        p.camera.shadow = 1.0;
+    })
+    .frame(SEC, 1920, 1080, false);
+    let v = video(&full, CAMERA).unwrap();
+    assert!(outlined(&full).is_none());
+    assert_eq!((v.stroke, v.shadow, v.radius), (None, None, 0.0));
+}
+
+#[test]
+fn the_outline_and_the_shadow_fade_on_the_way_to_full_screen() {
+    let ctx = plain(|p| {
+        p.camera.border = 0.012;
+        p.camera.corners = Some(0.0);
+        p.camera.shape = CameraShape::Wide;
+        p.camera_spans = vec![CameraSpan {
+            id: "x".into(),
+            span: Span::timeline(5 * SEC, 10 * SEC),
+            layout: CameraLayout::Full,
+            origin: Origin::Auto,
+        }];
+    });
+    for (from, there) in [(5 * SEC, true), (10 * SEC, false)] {
+        let (mut widths, mut shadows) = (vec![], vec![]);
+        for i in 0..=43 {
+            let f = ctx.frame(from + i * SEC / 60, 1920, 1080, false);
+            let o = outlined(&f);
+            widths.push(o.as_ref().map_or(0.0, thickness));
+            let s = o.map_or_else(|| video(&f, CAMERA).unwrap().shadow, |o| o.0.shadow);
+            shadows.push(s.map_or(0.0, |s| s.color.a));
+        }
+        if !there {
+            widths.reverse();
+            shadows.reverse();
+        }
+        for (v, all) in [(&widths, 12.96), (&shadows, 0.3)] {
+            assert!((v[0] - all).abs() < 0.01 && v[43] < all * 0.01, "{v:?}");
+            assert!(
+                v.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] < all * 0.1),
+                "{v:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_camera_that_appears_fades_as_one_with_its_outline() {
+    let ctx = plain(|p| {
+        p.camera.border = 0.01;
+        p.camera_spans = vec![CameraSpan {
+            id: "x".into(),
+            span: Span::timeline(5 * SEC, 10 * SEC),
+            layout: CameraLayout::Hidden,
+            origin: Origin::Manual,
+        }];
+    });
+    let mut before = 0.0;
+    for i in 1..20 {
+        let f = ctx.frame(10 * SEC + i * SEC / 60, 1920, 1080, false);
+        let (s, v, k) = outlined(&f).expect("an outline while it comes in");
+        assert_eq!((s.opacity, v.opacity), (1.0, 1.0), "only the two together");
+        assert!(k >= before && k <= 1.0);
+        before = k;
+    }
+    assert!(before > 0.9);
+}
+
+#[test]
+fn a_dark_shadow_falls_and_a_light_one_shines_all_around() {
+    let shadow = |c: u32| {
+        let ctx = plain(|p| {
+            p.camera.shadow_color = Color::hex(c);
+            p.camera.border = 0.004;
+            p.camera.border_color_to = Some(Color::hex(0x22D3EE));
+        });
+        let (s, ..) = outlined(&ctx.frame(SEC, 1920, 1080, false)).unwrap();
+        assert!(matches!(s.fill, Paint::Linear { to, .. } if to == Color::hex(0x22D3EE)));
+        s.shadow.unwrap()
+    };
+    for dark in [0x000000, 0x12152D, 0x330D06] {
+        let s = shadow(dark);
+        assert!(s.offset.y > s.blur * 0.5 && s.spread == 0.0, "{dark:06X}: {s:?}");
+    }
+    for light in [0xFFFFFF, 0x22D3EE, 0xFF5A36, 0x7C3AED] {
+        let s = shadow(light);
+        assert!(s.offset == Vec2::ZERO && s.spread > 0.0, "{light:06X}: {s:?}");
+    }
+}
+
+#[test]
+fn a_translucent_outline_lets_the_picture_through() {
+    let ctx = plain(|p| {
+        p.camera.border = 0.01;
+        p.camera.border_color = Color::WHITE.alpha(0.5);
+    });
+    let f = ctx.frame(SEC, 1920, 1080, false);
+    let v = video(&f, CAMERA).unwrap();
+    assert!(outlined(&f).is_none());
+    assert_eq!(v.stroke, Some((10.8, Color::WHITE.alpha(0.5))));
+}
+
 #[test]
 fn clicks_and_pointer_follow_the_zoom() {
     let click = |effect| {
@@ -1463,6 +1697,9 @@ fn no_number_of_the_document_can_break_a_frame() {
             strokes.iter_mut().for_each(|s| s.points.truncate(4));
         }
     }
+    p.camera.border = 0.01;
+    p.camera.border_color_to = Some(Color::BLACK);
+    p.camera.corners = Some(0.3);
     no_number_breaks(p, 140);
 }
 fn no_number_breaks(mut p: Project, least: usize) {

@@ -6,9 +6,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use takeo_core::geom::{Color, Rect, Vec2};
-use takeo_core::model::{Align, CursorSkin, FontFamily};
+use takeo_core::model::{
+    Align, Background, CameraLayout, CameraShape, CameraStyle, Canvas, Clip, CursorSkin, FontFamily,
+};
 use takeo_core::scene::*;
 use takeo_core::telemetry::CursorShape;
+use takeo_core::time::SEC;
 use takeo_media::{ColorSpace, Matrix, Nv12Frame};
 use takeo_render::{measure, FrameSource, Gpu, RenderError, Renderer, RendererOptions};
 
@@ -455,6 +458,126 @@ fn video_crop_mirror_brightness_and_corners() {
     assert_eq!(
         (p.r(1, 1), p.r(198, 1), p.r(1, 98), p.r(198, 98)),
         (255, 255, 255, 0)
+    );
+}
+
+/// The camera of `style` alone: the page and the recording are both black or white. At 1280 x 720.
+fn webcam(page: Color, person: u8, style: CameraStyle) -> Picture {
+    let mut p = takeo_core::demo::project();
+    p.clips = vec![Clip::take(takeo_core::demo::RECORDED, 0, SEC)];
+    p.overlays.clear();
+    p.camera_spans.clear();
+    p.cursor.visible = false;
+    p.keys.enabled = false;
+    p.canvas = Canvas {
+        background: Background::Solid { color: page },
+        shadow: 0.0,
+        // Round corners come with a hairline of light.
+        radius: 0.0,
+        ..Default::default()
+    };
+    p.camera = style;
+    let still = |luma| Arc::new(nv12(128, 72, (128, 128), |_, _| luma));
+    let camera = p.takes[0].camera.clone().expect("the demo has a camera").path;
+    let mut src = Source::default();
+    let blank = if page == Color::WHITE { 255 } else { 0 };
+    src.frames.insert(p.takes[0].screen.path.clone(), still(blank));
+    src.frames.insert(camera, still(person));
+    let ctx = SceneContext::new(Arc::new(p), &HashMap::new());
+    let frame = ctx.frame(SEC / 2, 1280, 720, false);
+    shoot(&mut renderer(), &mut src, 1280, 720, frame.layers)
+}
+
+#[test]
+fn the_outline_of_the_camera_has_no_seam() {
+    let shapes = [
+        (CameraShape::Circle, None),
+        (CameraShape::Rounded, None),
+        (CameraShape::Rounded, Some(0.0)),
+        (CameraShape::Wide, Some(0.7)),
+    ];
+    let layouts = [
+        // Between two pixels, where every edge is a mix.
+        CameraLayout::Free {
+            at: Vec2::new(0.5013, 0.4987),
+        },
+        CameraLayout::Split { camera_first: true },
+    ];
+    for (page, person) in [(Color::WHITE, 0), (Color::BLACK, 255)] {
+        for ((shape, corners), layout) in shapes.into_iter().flat_map(|s| layouts.map(|l| (s, l))) {
+            let bounds = |border: f32| {
+                let p = webcam(
+                    page,
+                    person,
+                    CameraStyle {
+                        layout,
+                        shape,
+                        corners,
+                        size: 0.7,
+                        shadow: 0.0,
+                        border,
+                        border_color: page,
+                        ..Default::default()
+                    },
+                );
+                let blank = if page == Color::WHITE { 255 } else { 0 };
+                let data = p.data.iter().map(|v| v.abs_diff(blank)).collect();
+                Picture { data, ..p }.ink(2).expect("the person")
+            };
+            // With an outline of the colour of the page only what is inside it stands out. A line that lets the
+            // person through on its outer edge would give the size of the whole.
+            let ((l, t, r, b), inside) = (bounds(0.0), bounds(0.02));
+            for (at, edge) in [
+                (inside.0, l + 14),
+                (inside.1, t + 14),
+                (inside.2, r - 14),
+                (inside.3, b - 14),
+            ] {
+                assert!(
+                    at.abs_diff(edge) <= 1,
+                    "{shape:?} {corners:?} {layout:?}: {inside:?} in {:?}",
+                    (l, t, r, b)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_outline_of_two_colours_goes_from_one_to_the_other() {
+    let ring = |shape| {
+        webcam(
+            Color::BLACK,
+            0,
+            CameraStyle {
+                layout: CameraLayout::Free {
+                    at: Vec2::new(0.5, 0.5),
+                },
+                shape,
+                corners: Some(0.0),
+                size: 0.5,
+                shadow: 0.0,
+                border: 0.02,
+                border_color: Color::hex(0xFF0000),
+                border_color_to: Some(Color::hex(0x0000FF)),
+                ..Default::default()
+            },
+        )
+    };
+    // 360 px of side, from 460, 180 to 820, 540; the round one is touched by the diagonal 53 px further in.
+    for (shape, from, to) in [
+        (CameraShape::Rounded, (464, 184), (816, 536)),
+        (CameraShape::Circle, (518, 238), (762, 482)),
+    ] {
+        let p = ring(shape);
+        let (from, to) = (p.at(from.0, from.1), p.at(to.0, to.1));
+        assert!(from[0] > 240 && from[2] < 15, "{shape:?}: {from:?}");
+        assert!(to[2] > 240 && to[0] < 15, "{shape:?}: {to:?}");
+    }
+    let middle = ring(CameraShape::Rounded).at(816, 184);
+    assert!(
+        middle[0].abs_diff(128) < 6 && middle[2].abs_diff(128) < 6,
+        "{middle:?}"
     );
 }
 

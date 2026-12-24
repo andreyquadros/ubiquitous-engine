@@ -544,9 +544,10 @@ impl Painter<'_> {
         let (c0, c1, axis, mut flags) = match s.fill {
             Paint::Solid(c) => (premul(c, 1.0), [0.0; 4], [0.0; 2], 0.0),
             Paint::Linear { from, to, angle } => {
-                // As in CSS: the colours are reached exactly at the corners.
+                // As in CSS the colours are reached exactly at the corners; on the contour, where these are round.
                 let (cos, sin) = turn(angle);
-                let length = (rect.w * cos).abs() + (rect.h * sin).abs();
+                let round = (2.0 * s.radius * xf.s).clamp(0.0, rect.w.min(rect.h));
+                let length = ((rect.w - round) * cos).abs() + ((rect.h - round) * sin).abs() + round;
                 (
                     premul(from, 1.0),
                     premul(to, 1.0),

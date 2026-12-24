@@ -16,11 +16,27 @@ pub struct Places {
     pub camera: Option<Rect>,
 }
 
-fn videos<'a>(layers: &'a [Draw], offset: Vec2, scale: f32, c: Vec2, out: &mut Vec<(&'a Video, Rect)>) {
+/// A picture of a file on the frame.
+#[derive(Clone, Copy)]
+struct Shown<'a> {
+    video: &'a Video,
+    rect: Rect,
+    /// The same with the outline of the camera, which is a shape just under it.
+    outer: Rect,
+}
+
+fn videos<'a>(layers: &'a [Draw], offset: Vec2, scale: f32, c: Vec2, out: &mut Vec<Shown<'a>>) {
+    let place = |r: Rect| r.transformed(c, scale, offset);
+    let mut under = None;
     for d in layers {
         match d {
-            Draw::Video(v) if v.blur <= 0.0 => {
-                out.push((v, v.rect.transformed(c, scale, offset)));
+            Draw::Video(video) if video.blur <= 0.0 => {
+                let around = |r: &Rect| r.w >= video.rect.w && r.center().dist(video.rect.center()) < 0.5;
+                out.push(Shown {
+                    video,
+                    rect: place(video.rect),
+                    outer: place(under.filter(around).unwrap_or(video.rect)),
+                });
             }
             Draw::Group(g) => videos(
                 &g.layers,
@@ -31,6 +47,10 @@ fn videos<'a>(layers: &'a [Draw], offset: Vec2, scale: f32, c: Vec2, out: &mut V
             ),
             _ => {}
         }
+        under = match d {
+            Draw::Shape(s) => Some(s.rect),
+            _ => None,
+        };
     }
 }
 
@@ -39,18 +59,19 @@ impl Places {
         let canvas = Rect::new(0.0, 0.0, frame.width as f32, frame.height as f32);
         let mut found = vec![];
         videos(&frame.layers, Vec2::ZERO, 1.0, canvas.center(), &mut found);
-        let last = |path: &str| found.iter().rev().find(|(v, _)| v.source.path == path).copied();
+        let last = |path: &str| found.iter().rev().find(|f| f.video.source.path == path).copied();
         let screen = take
             .and_then(|t| last(&t.screen.path))
-            .filter(|(v, _)| v.uv.w > 1e-4 && v.uv.h > 1e-4)
-            .map(|(v, r)| {
-                let (w, h) = (r.w / v.uv.w, r.h / v.uv.h);
-                Rect::new(r.x - v.uv.x * w, r.y - v.uv.y * h, w, h)
+            .filter(|f| f.video.uv.w > 1e-4 && f.video.uv.h > 1e-4)
+            .map(|Shown { video, rect: r, .. }| {
+                let uv = video.uv;
+                let (w, h) = (r.w / uv.w, r.h / uv.h);
+                Rect::new(r.x - uv.x * w, r.y - uv.y * h, w, h)
             });
         let camera = take
             .and_then(|t| t.camera.as_ref())
             .and_then(|c| last(&c.path))
-            .map(|(_, r)| r);
+            .map(|f| f.outer);
         Self {
             canvas,
             screen,
@@ -320,6 +341,39 @@ mod tests {
         assert_eq!(p.camera, Some(Rect::new(10.0, 10.0, 50.0, 50.0)));
         let c = unit(p.screen.unwrap(), Vec2::new(500.0, 250.0));
         assert!((c.x - 0.5).abs() < 1e-6 && (c.y - 0.5).abs() < 1e-6);
+    }
+    #[test]
+    fn the_outline_is_part_of_the_camera_and_a_shadow_is_not_part_of_the_recording() {
+        let shape = |r: Rect| {
+            Draw::Shape(takeo_core::scene::Shape {
+                rect: r,
+                ..Default::default()
+            })
+        };
+        let (window, camera) = (
+            Rect::new(0.0, 0.0, 800.0, 400.0),
+            Rect::new(60.0, 60.0, 80.0, 80.0),
+        );
+        let outer = camera.inset(-10.0);
+        let both = vec![shape(outer), video("camera.mp4", camera, Rect::UNIT)];
+        let faded = Draw::Group(Group {
+            layers: both.clone(),
+            opacity: 0.5,
+            ..Default::default()
+        });
+        for over in [both, vec![faded]] {
+            let mut layers = vec![shape(window.inset(-5.0)), video("screen.mp4", window, Rect::UNIT)];
+            layers.extend(over);
+            let p = Places::of(
+                &Frame {
+                    width: 1000,
+                    height: 500,
+                    layers,
+                },
+                Some(&take()),
+            );
+            assert_eq!((p.screen, p.camera), (Some(window), Some(outer)));
+        }
     }
     #[test]
     fn over_a_card_there_is_no_recording() {

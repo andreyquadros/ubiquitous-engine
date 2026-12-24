@@ -36,6 +36,8 @@ pub struct Cam {
     pub opacity: f32,
     /// 1 floating over the screen, 0 part of the page.
     pub bubble: f32,
+    /// How much of its outline shows: all of it, except where the camera fills the video.
+    pub outline: f32,
     /// Point of `rect` (0..1) that stays still when it shrinks.
     pub pivot: Vec2,
 }
@@ -141,18 +143,18 @@ pub fn arrange(p: &Project, sub: &Subject, look: impl Into<Look>, cv: &Canvas) -
     let bubble = |center: &dyn Fn(f32, f32) -> (Vec2, Vec2)| {
         let m = style.margin * cv.s;
         let mut h = (style.size * cv.s).min(cv.h - 2.0 * m);
-        let (ratio, round) = match style.shape {
-            CameraShape::Circle => (1.0, 0.5),
-            CameraShape::Rounded => (1.0, 0.2),
-            CameraShape::Wide => (16.0 / 9.0, 0.12),
+        let ratio = match style.shape {
+            CameraShape::Circle | CameraShape::Rounded => 1.0,
+            CameraShape::Wide => 16.0 / 9.0,
         };
         h = h.min((cv.w - 2.0 * m) / ratio).max(cv.s * 0.02);
         let (c, pivot) = center(h * ratio, h);
         Some(Cam {
             rect: Rect::from_center(c, h * ratio, h),
-            round,
+            round: 0.5 * style.roundness(),
             opacity: 1.0,
             bubble: 1.0,
+            outline: 1.0,
             pivot,
         })
     };
@@ -187,6 +189,7 @@ pub fn arrange(p: &Project, sub: &Subject, look: impl Into<Look>, cv: &Canvas) -
                 round: 0.0,
                 opacity: 1.0,
                 bubble: 0.0,
+                outline: 0.0,
                 pivot: Vec2::new(0.5, 0.5),
             });
         }
@@ -205,6 +208,7 @@ pub fn arrange(p: &Project, sub: &Subject, look: impl Into<Look>, cv: &Canvas) -
                 round: (screen.radius / cam.w.min(cam.h).max(1.0)).min(0.5),
                 opacity: 1.0,
                 bubble: 0.0,
+                outline: 1.0,
                 pivot: Vec2::new(0.5, 0.5),
             });
             stage.screen = screen;
@@ -309,6 +313,7 @@ pub fn blend(a: &Stage, b: &Stage, k: f32) -> Stage {
                 round: f(a.round, b.round),
                 opacity: f(a.opacity, b.opacity),
                 bubble: f(a.bubble, b.bubble),
+                outline: f(a.outline, b.outline),
                 pivot: a.pivot.lerp(b.pivot, k),
             }),
             (Some(a), None) => Some(alone(a, 1.0 - k)),

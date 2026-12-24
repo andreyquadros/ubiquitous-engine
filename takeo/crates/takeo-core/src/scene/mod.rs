@@ -29,6 +29,7 @@ mod transitions;
 mod view;
 mod xform;
 mod zoom;
+pub use camera::shadow as camera_shadow;
 pub use draw::*;
 
 use crate::captions::Cue;

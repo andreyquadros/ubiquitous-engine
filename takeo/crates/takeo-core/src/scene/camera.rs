@@ -1,6 +1,7 @@
 //! The camera's picture on the page: which part of it is seen, its outline and its shadow.
 
 use super::draw::*;
+use super::ease;
 use super::face::FacePath;
 use super::screen::file_time;
 use super::stage::Cam;
@@ -22,23 +23,18 @@ pub fn draw(
     out: &mut Vec<Draw>,
 ) {
     let short = cam.rect.w.min(cam.rect.h);
+    let radius = cam.round * short;
     let face = faces.filter(|_| style.center_face).and_then(|f| f.at(src));
-    out.push(Draw::Video(Video {
+    let mut picture = Video {
         uv: framing(
             take.camera_aspect(),
             cam.rect.w / cam.rect.h.max(1e-3),
             face,
             style.zoom,
         ),
-        radius: cam.round * short,
+        radius,
         mirror: style.mirror,
-        shadow: (style.shadow * cam.bubble > 0.0).then(|| Shadow {
-            offset: Vec2::new(0.0, short * 0.05),
-            blur: short * 0.08,
-            spread: 0.0,
-            color: style.shadow_color.alpha(0.6 * style.shadow * cam.bubble),
-        }),
-        stroke: (style.border > 0.0 && cam.round > 0.0).then_some((style.border * cv.s, style.border_color)),
+        shadow: shadow(style, style.shadow * cam.bubble, short),
         opacity: cam.opacity,
         ..Video::new(
             VideoRef {
@@ -47,7 +43,60 @@ pub fn draw(
             },
             cam.rect,
         )
+    };
+    let width = (style.border * cv.s * cam.outline).min(short * 0.45);
+    let color = style.border_color;
+    let tint = color.a < 1.0 && style.border_color_to.is_none();
+    if width < 0.05 || tint {
+        // A translucent one lets the picture through, so it goes over it.
+        picture.stroke = (tint && width > 0.0).then_some((width, color));
+        out.push(Draw::Video(picture));
+        return;
+    }
+    // Under the picture and not over it: a line over its edge lets the picture through along the whole contour.
+    let outline = Shape {
+        rect: cam.rect,
+        radius,
+        fill: match style.border_color_to {
+            Some(to) => Paint::Linear {
+                from: color,
+                to,
+                angle: 45.0,
+            },
+            None => Paint::Solid(color),
+        },
+        shadow: picture.shadow.take(),
+        ..Shape::default()
+    };
+    // What is inside the outline stays where it was without it.
+    let (x, y) = (width / cam.rect.w, width / cam.rect.h);
+    picture.uv = picture.uv.sub(Rect::new(x, y, 1.0 - 2.0 * x, 1.0 - 2.0 * y));
+    picture.rect = cam.rect.inset(width);
+    picture.radius = (radius - width).max(0.0);
+    if cam.opacity >= 1.0 {
+        out.extend([Draw::Shape(outline), Draw::Video(picture)]);
+        return;
+    }
+    // Faded one by one, the outline would show through the picture.
+    picture.opacity = 1.0;
+    out.push(Draw::Group(Group {
+        layers: vec![Draw::Shape(outline), Draw::Video(picture)],
+        opacity: cam.opacity,
+        ..Group::default()
     }));
+}
+
+/// A dark colour is a shadow, soft and a little below; a light one shines all around, because light does not fall.
+pub fn shadow(style: &CameraStyle, strength: f32, short: f32) -> Option<Shadow> {
+    let c = style.shadow_color;
+    let glow = ease::ramp(0.2, 0.55, c.r.max(c.g).max(c.b));
+    let side = |dark: f32, light: f32| ease::lerp(dark, light, glow);
+    (strength > 0.0).then(|| Shadow {
+        offset: Vec2::new(0.0, short * side(0.05, 0.0)),
+        blur: short * side(0.08, 0.07),
+        spread: short * side(0.0, 0.02),
+        color: c.alpha(side(0.6, 0.9) * strength),
+    })
 }
 
 /// Part of the camera's picture (0..1) that fills a place `shape` wide by 1 tall. `aspect` is the picture's own.
