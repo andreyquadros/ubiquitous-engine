@@ -510,15 +510,6 @@ crate::messages! {
 
     // --- automatic edit
     AutoIntro: "O Takeo monta o vídeo por você: corta, aproxima, legenda e dá o acabamento.", "Takeo puts the video together for you: it cuts, zooms, captions and finishes it.";
-    OptSilences: "Cortar pausas", "Cut pauses";
-    OptFillers: "Cortar vícios de fala", "Cut filler words";
-    OptRetakes: "Cortar repetições", "Cut retakes";
-    OptIdle: "Acelerar esperas", "Speed up waiting";
-    OptZooms: "Zooms automáticos", "Automatic zooms";
-    OptFull: "Tela cheia ao apresentar", "Full screen to present";
-    OptCamera: "Mover a câmera", "Move the camera";
-    OptTalk: "Câmera em tela cheia quando eu só falo", "Full-screen camera when I just talk";
-    OptOpening: "Cartela de abertura", "Opening title";
     OptRhythm: "Ritmo dos cortes", "Rhythm of the cuts";
     AutoNote: "Algum pedido especial?", "Any special request?";
     AutoNoteHint: "Ex.: mais dinâmico, para iniciantes", "E.g. more dynamic, for beginners";

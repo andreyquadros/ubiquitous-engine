@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::editor::inspector::portrait;
+use crate::prefs;
 use egui::accesskit::{Role, Toggled};
 use takeo_core::demo::RECORDED;
 use takeo_core::geom::Color;
@@ -744,17 +745,17 @@ fn the_automatic_edit_asks_when_the_camera_takes_the_screen() {
         r.d().ask = Some(Ask::AutoEdit);
         r.settle();
         r.shot(&format!("auto-talk-{tag}"));
-        assert!(auto(&r).talk_full && r.chosen(t(K::OptTalk)));
+        assert!(auto(&r).talk_full && r.chosen(prefs::t(prefs::K::Talk)));
         r.click(&format!("{}: 15 s", t(K::MouseStill)));
         assert_eq!(auto(&r).talk_after, 15 * SEC);
-        r.click(t(K::OptTalk));
+        r.click(prefs::t(prefs::K::Talk));
         assert!(!auto(&r).talk_full);
         assert!(r.h.query_by_label(t(K::MouseStill)).is_none());
         // Without the camera there is nothing to choose about it.
-        r.click(t(K::OptCamera));
-        assert!(r.h.query_by_label(t(K::OptTalk)).is_none());
-        r.click(t(K::OptCamera));
-        r.click(t(K::OptTalk));
+        r.click(prefs::t(prefs::K::Layouts));
+        assert!(r.h.query_by_label(prefs::t(prefs::K::Talk)).is_none());
+        r.click(prefs::t(prefs::K::Layouts));
+        r.click(prefs::t(prefs::K::Talk));
         r.click(t(K::AutoBegin));
         r.finished();
         r.h.get_by_label(&tf(K::DidCameras, &[("n", &4)]));
@@ -774,5 +775,5 @@ fn without_a_camera_there_is_nothing_to_dress_nor_to_cut_to() {
     assert!(r.looked().is_empty() && !r.running());
     r.d().ask = Some(Ask::AutoEdit);
     r.settle();
-    assert!(r.h.query_by_label(t(K::OptTalk)).is_none());
+    assert!(r.h.query_by_label(prefs::t(prefs::K::Talk)).is_none());
 }

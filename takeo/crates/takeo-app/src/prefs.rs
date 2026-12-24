@@ -46,7 +46,7 @@ crate::messages! {
 
     Fps: "Fluidez da gravação", "Recording smoothness";
     FpsHelp: "60 quadros por segundo deixam a rolagem e o mouse mais suaves. 30 pesa menos no computador.", "60 frames per second make scrolling and the mouse smoother. 30 is lighter on the computer.";
-    FpsN: "{n} por segundo", "{n} per second";
+    FpsN: "{n} quadros/s", "{n} frames/s";
     Countdown: "Contagem antes de gravar", "Countdown before recording";
     None: "Sem contagem", "None";
     Seconds: "{n} segundos", "{n} seconds";
@@ -59,11 +59,11 @@ crate::messages! {
     SilencesHelp: "Encurta os silêncios entre as frases.", "Shortens the silence between sentences.";
     Pause: "Pausa mínima", "Shortest pause to cut";
     PauseS: "{n} s", "{n} s";
-    Fillers: "Tirar “é…”, “hum…”", "Remove “um…”, “uh…”";
-    FillersHelp: "Precisa das legendas ligadas para ouvir as palavras.", "Needs captions on, to hear the words.";
-    Retakes: "Tirar frases repetidas", "Remove repeated sentences";
+    Fillers: "Cortar vícios de fala", "Cut filler words";
+    FillersHelp: "“É…”, “hum…”. Precisa das legendas ligadas para ouvir as palavras.", "“Um…”, “uh…”. Needs captions on, to hear the words.";
+    Retakes: "Cortar repetições", "Cut retakes";
     RetakesHelp: "Quando você erra e começa a frase de novo, fica só a última.", "When you slip and start the sentence again, only the last one stays.";
-    Idle: "Acelerar trechos parados", "Speed up idle parts";
+    Idle: "Acelerar esperas", "Speed up waiting";
     IdleHelp: "Momentos sem fala e com pouco movimento na tela.", "Moments with no speech and little happening on the screen.";
     Off: "Não", "Off";
     Movement: "Movimento", "Movement";
@@ -73,9 +73,9 @@ crate::messages! {
     Gentle: "Leve", "Gentle";
     Medium: "Média", "Medium";
     Strong: "Forte", "Strong";
-    Full: "Tela cheia em apresentações", "Full screen for presentations";
+    Full: "Tela cheia ao apresentar", "Full-screen presentations";
     FullHelp: "Slides e vídeos em tela cheia ocupam o quadro inteiro.", "Slides and full screen videos fill the whole frame.";
-    Layouts: "Trocar a posição da câmera", "Change the camera position";
+    Layouts: "Mover a câmera", "Move the camera";
     LayoutsHelp: "Você em destaque quando explica, no canto quando mostra a tela.", "You take the frame when you explain, and a corner when you show the screen.";
     Talk: "Câmera em tela cheia quando eu só falo", "Full-screen camera when I just talk";
     TalkHelp: "Enquanto o mouse fica parado, o seu rosto ocupa o vídeo todo.", "While the mouse is still, your face takes the whole video.";
@@ -157,8 +157,8 @@ crate::messages! {
     KeysIntro: "Funcionam em qualquer programa enquanto o gravador está aberto.", "They work in any app while the recorder is open.";
     KeyRecord: "Gravar e parar", "Record and stop";
     KeyPause: "Pausar e continuar", "Pause and resume";
-    KeyRestart: "Recomeçar a gravação", "Start the recording over";
-    KeyMark: "Marcar um zoom", "Mark a zoom";
+    KeyRestart: "Reiniciar", "Restart";
+    KeyMark: "Zoom aqui", "Zoom here";
     KeyPen: "Caneta", "Pen";
     KeyBoard: "Quadro branco", "Whiteboard";
     KeyClear: "Limpar o desenho", "Clear the drawing";
@@ -679,7 +679,8 @@ fn keys_of(s: &str) -> Vec<String> {
     one.set(Action::Record, s.into());
     one.keys(Action::Record)
 }
-fn action_name(a: Action) -> &'static str {
+/// Also on the card. Whoever learned it from a button finds its word here.
+pub fn action_name(a: Action) -> &'static str {
     t(match a {
         Action::Record => K::KeyRecord,
         Action::Pause => K::KeyPause,

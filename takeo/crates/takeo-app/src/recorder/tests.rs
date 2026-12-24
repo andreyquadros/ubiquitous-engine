@@ -911,6 +911,36 @@ fn shortcuts_do_what_the_buttons_do() {
     assert!(said(&h).contains(&Said::Marked));
 }
 
+/// On the card the words of the settings, and in those of a shortcut the ones of the button that does the same.
+#[test]
+fn an_option_has_the_same_words_everywhere() {
+    use crate::prefs::{self, K};
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        let mut h = desk(Fake::default(), lang, setup::SIZE, 1.0, FRONT);
+        shared(&h).open(Some(Page::Options));
+        h.run_steps(2);
+        let sixty = prefs::tf(K::FpsN, &[("n", &60)]);
+        h.get_by_label(&format!("{}: {sixty}", prefs::t(K::Fps)));
+        for (a, button) in [
+            (Action::Record, setup::t(setup::K::Record)),
+            (Action::Pause, bar::t(bar::K::Pause)),
+            (Action::Restart, bar::t(bar::K::Restart)),
+            (Action::Mark, bar::t(bar::K::Zoom)),
+            (Action::Pen, bar::t(bar::K::Pen)),
+            (Action::Board, bar::t(bar::K::Board)),
+            (Action::Clear, overlay::clear_name()),
+        ] {
+            let name = prefs::action_name(a);
+            assert!(sees(&h, name), "{name}");
+            assert!(
+                name.to_lowercase().contains(&button.to_lowercase()),
+                "{name}: {button}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_window_that_closed_is_not_recorded() {
     let _turn = speak(Lang::PtBr);

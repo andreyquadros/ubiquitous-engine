@@ -4,7 +4,6 @@
 use super::signs::{self, Part};
 use super::{bar_id, notice, place, Ask, Phase, Shared, Spot, State};
 use crate::icons::{fill, regular as ic};
-use crate::recorder::hotkeys::Action;
 use crate::said::sentence;
 use crate::theme::{mono, semibold, Tokens};
 use crate::widgets::{focus_ring, sized_button, Kind, Tone};
@@ -19,7 +18,6 @@ use takeo_capture::RecordStatus;
 use takeo_core::geom;
 
 crate::messages! {
-    Record: "Gravar", "Record";
     Stop: "Parar", "Stop";
     Pause: "Pausar", "Pause";
     Resume: "Continuar", "Resume";
@@ -518,19 +516,6 @@ fn question(ui: &mut Ui, sh: &Shared, r: Rect, ask: Ask) {
             sh.state().asking = None;
         }
     });
-}
-
-/// The shortcuts that matter now, for the options.
-pub fn shortcut_names() -> [(Action, &'static str); 7] {
-    [
-        (Action::Record, t(K::Record)),
-        (Action::Pause, t(K::Pause)),
-        (Action::Restart, t(K::Restart)),
-        (Action::Mark, t(K::Zoom)),
-        (Action::Pen, t(K::Pen)),
-        (Action::Board, t(K::Board)),
-        (Action::Clear, super::overlay::clear_name()),
-    ]
 }
 
 #[cfg(test)]

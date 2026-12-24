@@ -1111,6 +1111,41 @@ fn the_automatic_edit_changes_nothing_until_it_ends() {
     assert_eq!(*r.p(), before);
 }
 
+/// What the settings choose for every video is asked again before this one: in other words it would look like
+/// something else.
+#[test]
+fn the_automatic_edit_uses_the_words_of_the_settings() {
+    use egui::accesskit::Role;
+    for lang in [Lang::PtBr, Lang::En] {
+        let mut r = rig_with(lang, (1440.0, 900.0), 1.0, demo(), Fake::default(), false);
+        let asked = |r: &Rig| -> Vec<String> {
+            let all = r.h.query_all_by_role(Role::CheckBox);
+            all.filter_map(|n| n.accesskit_node().label()).collect()
+        };
+        let behind = asked(&r);
+        r.d().ask = Some(Ask::AutoEdit);
+        r.settle();
+        let asked: Vec<_> = asked(&r).into_iter().filter(|n| !behind.contains(n)).collect();
+        assert!(asked.len() > 9, "{asked:?}");
+        let settings = crate::tests::settings(lang);
+        let mut h = crate::tests::app(Arc::default(), settings, vec2(1360.0, 1500.0), 1.0);
+        h.state_mut().screen = crate::app::Screen::Settings;
+        h.state_mut().prefs.tab = crate::prefs::Tab::Auto;
+        h.run_steps(3);
+        // How much faster the waits go has more than two answers there: `Acelerar esperas: 4×`.
+        let known = [Role::Switch, Role::RadioButton].map(|role| h.query_all_by_role(role));
+        let known = known
+            .into_iter()
+            .flatten()
+            .filter_map(|n| n.accesskit_node().label());
+        let known: Vec<_> = known
+            .filter_map(|n| Some(n.split(": ").next()?.to_owned()))
+            .collect();
+        let others: Vec<_> = asked.iter().filter(|n| !known.contains(n)).collect();
+        assert!(others.is_empty(), "{others:?} are none of {known:?}");
+    }
+}
+
 #[test]
 fn a_microphone_that_heard_nothing_is_told_after_the_edit() {
     for (lang, says) in [
