@@ -104,6 +104,7 @@ pub fn window(id: &str, size: Vec2) -> ViewportBuilder {
 pub fn protect(ctx: &egui::Context) -> bool {
     let first = ctx.cumulative_frame_nr() == 0;
     if first {
+        place::forget(ctx);
         ctx.send_viewport_cmd(ViewportCommand::ContentProtected(!takeo_capture::others_see()));
         crate::spaces::join(super::t(super::K::WindowTitle));
         ctx.request_repaint();

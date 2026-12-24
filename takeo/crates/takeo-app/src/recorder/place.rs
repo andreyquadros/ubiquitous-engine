@@ -68,6 +68,15 @@ impl Map {
     }
 }
 
+/// What `hold` knows of the window of `ctx`.
+fn note(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique(("place", ctx.viewport_id()))
+}
+/// For a new window: that the one before it was in its place says nothing of this one.
+pub fn forget(ctx: &egui::Context) {
+    let id = note(ctx);
+    ctx.data_mut(|d| d.remove::<(Rect, u8)>(id));
+}
 /// Puts the window of `ctx` where it belongs and insists a few times: with displays of different scales, the first
 /// request is understood with the scale of the display where the window was born. True once it is there; from then
 /// on the person may move it.
@@ -76,7 +85,7 @@ pub fn hold(ctx: &egui::Context, want: Rect) -> bool {
     let Some(now) = ctx.input(|i| i.viewport().inner_rect) else {
         return true;
     };
-    let id = egui::Id::unique(("place", ctx.viewport_id()));
+    let id = note(ctx);
     let (last, left) = ctx
         .data(|d| d.get_temp::<(Rect, u8)>(id))
         .unwrap_or((want, TRIES));
@@ -283,6 +292,47 @@ mod tests {
             let mut f = Floating::new(at(told.0, told.1), 1.0);
             assert!((0..12).all(|_| !pass(&mut f, is).0), "{told:?}");
             assert!(pass(&mut f, (80.0, 90.0)).0);
+        }
+    }
+    /// The controls of one recording and those of the next have the same name, but for the system they are another
+    /// window. With displays of different scales, it is born in the wrong place every time.
+    #[test]
+    fn a_window_that_opens_again_is_brought_to_its_place_again() {
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        let id = egui::ViewportId::from_hash_of("small");
+        let main = |open: bool| {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                if open {
+                    ui.ctx().show_viewport_deferred(id, Default::default(), |_, _| {});
+                }
+            });
+            out.textures_delta.clear();
+        };
+        // One pass of it while the system has it at `x`: whether it was told to go somewhere else.
+        let told = |x: f32| {
+            let r = egui::Rect::from_min_size(pos2(x, 60.0), egui::vec2(300.0, 100.0));
+            let mut input = egui::RawInput {
+                viewport_id: id,
+                ..Default::default()
+            };
+            input.viewports.entry(id).or_default().inner_rect = Some(r);
+            let mut out = ctx.run_ui(input, |ui| {
+                if super::super::bar::protect(ui.ctx()) {
+                    hold(ui.ctx(), Rect::new(50.0, 60.0, 300.0, 100.0));
+                }
+            });
+            out.textures_delta.clear();
+            let all = &out.viewport_output[&id].commands;
+            all.iter().any(|c| matches!(c, ViewportCommand::OuterPosition(_)))
+        };
+        for time in 1..=3 {
+            main(true);
+            // In its first pass it only asks to be left out of the recording.
+            assert_eq!([told(900.0), told(900.0)], [false, true], "{time}");
+            // Once it was there, the person may take it elsewhere.
+            assert_eq!([told(50.0), told(400.0)], [false, false], "{time}");
+            main(false);
         }
     }
     #[test]
