@@ -56,12 +56,10 @@ pub struct Asked {
     swaps: bool,
     /// Not while the system does not allow it.
     pub sent: bool,
-    /// Nothing failed since then: a warning does not say what it is about.
-    coming: bool,
 }
 impl Reminders {
     pub fn turning(&self, p: Part) -> bool {
-        self.asked.iter().any(|a| a.coming && Part::from(&a.what) == p)
+        self.asked.iter().any(|a| a.sent && Part::from(&a.what) == p)
     }
 }
 
@@ -99,11 +97,17 @@ impl State {
     }
     /// Keeps a status that has just come, and what it says of what was asked for.
     pub fn take_status(&mut self, new: RecordStatus) {
-        let failed = new.warnings.len() > self.status.warnings.len();
+        let said = self.status.warnings.len();
+        let failed = |p: Part| {
+            let mut news = new.warnings.iter().skip(said);
+            news.any(|w| w.starts_with(p.did_not()))
+        };
+        let r = &mut self.reminders;
+        r.asked.retain(|a| !(a.sent && failed(Part::from(&a.what))));
         (self.parts, self.status) = (new.parts, new);
         // Another microphone is on when nothing is wrong with it. A pause does not tell.
         let hears = !self.status.paused && self.lost(Part::Mic).is_none();
-        for mut a in std::mem::take(&mut self.reminders.asked) {
+        for a in std::mem::take(&mut self.reminders.asked) {
             let on = Part::from(&a.what).within(self.parts) && (hears || !a.swaps);
             if a.sent && on {
                 match &a.what {
@@ -117,9 +121,7 @@ impl State {
                     Extra::System => self.prefs.system_audio = true,
                 }
                 self.devices.add(a.what);
-            } else if !(a.sent && failed && a.swaps) {
-                // It is remembered if it comes on all the same.
-                a.coming &= !failed;
+            } else {
                 self.reminders.asked.push(a);
             }
         }
@@ -165,7 +167,6 @@ impl Shared {
                 what: what.clone(),
                 swaps,
                 sent,
-                coming: sent,
             });
             // It was answered of the one that was there.
             r.fine.retain(|m| Part::of(*m) != part);

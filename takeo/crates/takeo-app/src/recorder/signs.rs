@@ -78,6 +78,14 @@ impl Part {
             Part::System => K::System,
         })
     }
+    /// How the capture begins to say that it did not turn on.
+    pub fn did_not(self) -> &'static str {
+        match self {
+            Part::Camera => "a câmera não ligou: ",
+            Part::Mic => "o microfone não ligou: ",
+            Part::System => "o som do sistema não ligou: ",
+        }
+    }
     /// The words of the button that does it.
     pub fn turn_on(self) -> &'static str {
         t(match self {

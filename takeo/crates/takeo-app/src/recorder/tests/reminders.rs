@@ -453,9 +453,8 @@ fn what_does_not_turn_on_says_why_and_may_be_tried_again() {
     assert!(sh.state().prefs.camera_on);
 }
 
-/// A warning does not say what it is about.
 #[test]
-fn what_comes_on_after_something_else_failed_is_remembered_too() {
+fn what_else_goes_wrong_does_not_stop_what_is_on_its_way() {
     let _turn = speak(Lang::PtBr);
     let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
     let sh = begin(&mut h, false, false, true);
@@ -465,12 +464,35 @@ fn what_comes_on_after_something_else_failed_is_remembered_too() {
     wait(&mut h, "Ligando…", true);
     let why = "a câmera não ligou: o dispositivo não está conectado";
     h.state().fake.status.lock().warnings.push(why.into());
-    wait(&mut h, "Ligando…", false);
-    assert!(sees(&h, "Ligar o microfone"), "nobody waits for ever");
+    tells(&mut h, Some(why));
+    assert!(sees(&h, "Ligando…") && !sees(&h, "Ligar o microfone"));
     waits.store(false, Relaxed);
     until(&mut h, "on", |_| sh.state().parts.mic);
     let s = sh.state();
     assert_eq!((s.prefs.mic_on, s.devices.mic.as_deref()), (true, Some("yeti")));
+}
+
+/// Otherwise the next take, or this one started over, would go back to the one that was unplugged.
+#[test]
+fn the_new_microphone_stays_chosen_when_the_old_one_is_unplugged_meanwhile() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = begin(&mut h, true, true, true);
+    missing(&h, &[Missing::Muted]);
+    tells(&mut h, Some(MUTED));
+    let waits = h.state().fake.add_waits.clone();
+    waits.store(true, Relaxed);
+    click(&mut h, "Trocar de microfone");
+    h.run_steps(3);
+    click(&mut h, "Microfone do MacBook");
+    let gone = "o microfone foi desconectado";
+    h.state().fake.status.lock().warnings.push(gone.into());
+    tells(&mut h, Some(gone));
+    waits.store(false, Relaxed);
+    until(&mut h, "on", |_| sh.state().status.missing.is_empty());
+    let s = sh.state();
+    let now = (s.prefs.mic.as_deref(), s.devices.mic.as_deref());
+    assert_eq!(now, (Some("mac"), Some("mac")));
 }
 
 #[test]
