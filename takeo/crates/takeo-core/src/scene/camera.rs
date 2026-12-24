@@ -54,12 +54,14 @@ pub fn draw(
 ///
 /// With a `face`, it is the part that has it in the middle, a little above half the height. A picture of the shape
 /// of its place has no room to move, so it comes closer, by the least that does it; and it comes closer to a face
-/// that would look small. `zoom` is the least the person wants.
+/// that would look small, but never so close that the face is cut. `zoom` is the least the person wants.
 pub fn framing(aspect: f32, shape: f32, face: Option<Rect>, zoom: f32) -> Rect {
     /// A webcam has no pixels to spare: past this the face stays as centred as the picture allows.
     const CLOSEST: f32 = 1.6;
     /// Share of the height that a face should have, from the eyebrows to the chin.
     const FACE: f32 = 0.28;
+    /// The most of its place that a face may take: any closer, only to centre it, would cut its edges.
+    const LARGE: f32 = 0.7;
     /// Where its middle may be in the height, and where it is when there is room: the eyes near the upper third.
     const HIGH: f32 = 0.38;
     const LOW: f32 = 0.5;
@@ -73,7 +75,8 @@ pub fn framing(aspect: f32, shape: f32, face: Option<Rect>, zoom: f32) -> Rect {
             .max(h * HIGH / c.y.max(1e-3))
             .max(h * (1.0 - LOW) / (1.0 - c.y).max(1e-3))
             .max(h * FACE / f.h.max(1e-3));
-        z = z.max(need.min(CLOSEST));
+        let fits = LARGE * (w / f.w.max(1e-3)).min(h / f.h.max(1e-3));
+        z = z.max(need.min(CLOSEST).min(fits));
         c.y += (0.5 - BEST) * h / z;
     }
     let (w, h) = (w / z, h / z);

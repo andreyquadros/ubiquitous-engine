@@ -129,6 +129,7 @@ fn average(c: Vec2, w: f32, h: f32, time: f32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::super::camera::framing;
+    use super::super::xform::covers;
     use super::*;
     use crate::time::secs;
 
@@ -258,29 +259,38 @@ mod tests {
         assert!(start.elapsed().as_millis() < 500, "{:?}", start.elapsed());
     }
 
-    /// The shapes of a bubble, a wide one, a full video, a split, a vertical and a square one.
-    const SHAPES: [f32; 6] = [1.0, 16.0 / 9.0, 1.7, 0.62, 9.0 / 16.0, 0.8];
+    /// The shapes of a bubble, a wide one, a full video, a split, a vertical and a square one, and of the strip that a
+    /// split leaves in a square one.
+    const SHAPES: [f32; 7] = [1.0, 16.0 / 9.0, 1.7, 0.62, 9.0 / 16.0, 0.8, 2.5];
 
     #[test]
     fn the_face_is_in_the_middle_and_the_picture_fills_its_place() {
         let aspect = 16.0 / 9.0;
-        for shape in SHAPES {
+        for (shape, size) in SHAPES.iter().flat_map(|s| [0.1, 0.32, 0.45].map(|h| (*s, h))) {
             for i in 0..=20 {
                 for j in 0..=20 {
                     let (x, y) = (i as f32 / 20.0, j as f32 / 20.0);
-                    let r = framing(aspect, shape, Some(face(x, y, 0.32)), 1.0);
+                    let f = face(x, y, size);
+                    let r = framing(aspect, shape, Some(f), 1.0);
                     assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() < 1.00001 && r.bottom() < 1.00001);
                     assert!((r.w * aspect / r.h / shape - 1.0).abs() < 1e-3, "{shape}: {r:?}");
-                    // Never closer than it may, and as centred as that allows.
+                    // Never closer than it may, never so close that the face is cut, and as centred as that allows.
                     let whole = framing(aspect, shape, None, 1.0);
                     let closer = whole.w / r.w;
                     assert!((0.999..1.601).contains(&closer), "{closer}");
+                    let share = (f.w / r.w).max(f.h / r.h);
+                    assert!(share < 0.701 || closer < 1.001, "{shape} {f:?}: {r:?}");
+                    assert!(
+                        covers(r, f, 1e-4) || !covers(Rect::UNIT, f, 0.0),
+                        "{shape} {f:?}: {r:?}"
+                    );
+                    let closest = closer > 1.59 || share > 0.699;
                     let seen = Vec2::new((x - r.x) / r.w, (y - r.y) / r.h);
                     let edge =
                         |v: f32, lo: f32, len: f32| lo < 1e-4 && v < 0.5 || lo + len > 0.9999 && v > 0.5;
-                    assert!((seen.x - 0.5).abs() < 1e-3 || (closer > 1.59 && edge(seen.x, r.x, r.w)));
+                    assert!((seen.x - 0.5).abs() < 1e-3 || (closest && edge(seen.x, r.x, r.w)));
                     let high = (0.379..0.501).contains(&seen.y);
-                    assert!(high || (closer > 1.59 && edge(seen.y, r.y, r.h)), "{seen:?}");
+                    assert!(high || (closest && edge(seen.y, r.y, r.h)), "{seen:?}");
                 }
             }
         }
