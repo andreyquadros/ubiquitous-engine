@@ -558,6 +558,12 @@ pub struct Canvas {
     /// How the recording fits a canvas of a different shape.
     pub fit: ScreenFit,
 }
+impl Canvas {
+    /// For one that somebody just chose, to be seen: a recording that fills the video would hide it.
+    pub fn set_background(&mut self, b: Background) {
+        (self.background, self.fit) = (b, ScreenFit::Contain);
+    }
+}
 impl Default for Canvas {
     fn default() -> Self {
         Self {
@@ -634,6 +640,16 @@ pub enum Background {
         blur: f32,
         dim: f32,
     },
+}
+impl Background {
+    /// A picture in the place of this one, with the same adjustments when this is a picture too.
+    pub fn picture(&self, path: String) -> Self {
+        let (blur, dim) = match self {
+            Background::Image { blur, dim, .. } => (*blur, *dim),
+            _ => (0.0, 0.0),
+        };
+        Background::Image { path, blur, dim }
+    }
 }
 impl Default for Background {
     fn default() -> Self {
