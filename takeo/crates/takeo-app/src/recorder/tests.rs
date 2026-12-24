@@ -542,6 +542,22 @@ fn an_area_too_small_is_not_an_area() {
     assert_eq!(started(&h.state().fake), 0);
 }
 
+/// By a slow hand, or on a computer so busy that it takes a second to draw the controls again.
+#[test]
+fn a_button_held_for_two_seconds_was_pressed() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, bar::SIZE, 1.0, |ui, sh| {
+        bar::contents(ui, sh);
+    });
+    start(&mut h);
+    h.run_steps(2);
+    let at = h.get_by_label("Pausar").rect().center();
+    h.hover_at(at);
+    h.drag_at(at);
+    h.run_steps(8);
+    h.drop_at(at);
+    until(&mut h, "paused", |d| d.fake.said.lock().contains(&Said::Paused));
+}
 #[test]
 fn from_the_first_click_to_the_project() {
     let _turn = speak(Lang::PtBr);

@@ -135,6 +135,9 @@ pub fn install(ctx: &egui::Context) {
         s.interaction.selectable_labels = false;
         s.animation_time = 0.10;
     });
+    // A slow hand presses a button too, and so does a quick one on a computer that is busy recording. Only the menu of a
+    // long touch is lost, which has a button of its own.
+    ctx.options_mut(|o| o.input_options.max_click_duration = f64::INFINITY);
 }
 
 fn visuals() -> Visuals {

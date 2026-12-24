@@ -1,7 +1,7 @@
 //! The card before recording: what will be recorded, who will be seen and what will be heard, all of it alive, so that
 //! nobody finds out at the end of a lesson that it was the wrong microphone.
 
-use super::bar::{grip, protect, window, SURFACE};
+use super::bar::{grip, moves, protect, window, SURFACE};
 use super::camera::{portrait, Look};
 use super::trial::{Chime, Trial};
 use super::{card_id, chosen, panel, place, shown_display, source, Mode, Page, Phase, Shared, State};
@@ -177,9 +177,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> egui::ViewportId {
             sh.state().card.follow(&ctx);
             returned(&ctx, &sh);
         }
-        if contents(ui, &sh).drag_started() {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-        }
+        moves(&contents(ui, &sh));
     });
     card_id()
 }
