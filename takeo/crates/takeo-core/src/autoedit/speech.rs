@@ -46,9 +46,18 @@ pub(super) struct TakePlan {
     pub sentence_ends: Vec<Us>,
     pub activity: Activity,
     pub telemetry: Telemetry,
-    pub warning: Option<&'static str>,
+    pub warning: Option<Warning>,
     /// Until when there was no microphone: what was said, and whether anything was, is not known.
     pub unheard: Us,
+}
+/// What there is to tell about the sound of the microphone.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Warning {
+    /// It was muted, or it was another one.
+    Silent,
+    OnlyNoise,
+    /// There may be a voice in the noise.
+    Unclear,
 }
 
 pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePlan {
@@ -80,7 +89,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         .mic
         .as_ref()
         .map_or(0, |m| m.offset.clamp(-duration, duration));
-    let voice = match a.levels.as_ref().filter(|_| !nobody) {
+    let mut voice = match a.levels.as_ref().filter(|_| !nobody) {
         None => vec![],
         Some(l) => match voiced(l, offset, whole) {
             Some(v) if words.is_empty() && l.voice.len() != l.db.len() => {
@@ -89,14 +98,22 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
             Some(v) => v,
             None => {
                 if words.is_empty() && l.db.iter().any(|d| *d > FLOOR_DB + 1.0) {
-                    plan.warning = Some(
-                        "O som do microfone não permite distinguir voz de ruído: nenhuma pausa foi cortada.",
-                    );
+                    plan.warning = Some(Warning::Unclear);
                 }
                 vec![]
             }
         },
     };
+    // Turned on a moment before the end, it had no time to hear anything.
+    let listened = take.mic.is_some() && duration - plan.unheard >= 2 * SEC;
+    if let Some(l) = a.levels.as_ref().filter(|_| listened) {
+        if is_silent(l) {
+            plan.warning = Some(Warning::Silent);
+        } else if words.is_empty() && is_noise(l, &voice) {
+            voice.clear();
+            plan.warning.get_or_insert(Warning::OnlyNoise);
+        }
+    }
     // Somebody on the other side of a call, or the video being shown: as much a part of the take as the voice.
     let playing = match (&a.system, &take.system) {
         (Some(l), Some(m)) => sounding(l, m.offset.clamp(-duration, duration), whole),
@@ -337,32 +354,48 @@ pub fn levels_from_pcm(samples: &[f32], rate: u32) -> LevelTrack {
     }
 }
 
-/// Stretches with voice, in take time. `None` when voice and room cannot be told apart.
-fn voiced(l: &LevelTrack, offset: Us, whole: TimeRange) -> Option<Vec<TimeRange>> {
-    if !(MS..=SEC).contains(&l.hop) || l.db.is_empty() {
-        return None;
-    }
-    let level = |d: f32| {
+/// Not even the noise of a quiet room, which is some 10 dB above this; a muted microphone gives zeros, or the last
+/// bit of 16 at -90. The click of a device that opens is not a sound.
+fn is_silent(l: &LevelTrack) -> bool {
+    const NOTHING_DB: f32 = -80.0;
+    let sound = l.db.iter().filter(|d| **d > NOTHING_DB).count() as Us;
+    (MS..=SEC).contains(&l.hop) && sound * l.hop < 500 * MS
+}
+
+/// Whether noise is all there is. The detector hears a voice here and there in any noise, and all the time in that
+/// of a fan; but nobody talks without getting louder and quieter.
+fn is_noise(l: &LevelTrack, voice: &[TimeRange]) -> bool {
+    let total: Us = voice.iter().map(|r| r.len()).sum();
+    total < 300 * MS || low_and_high(l).is_some_and(|(low, high)| high - low < 6.0)
+}
+
+/// Levels that the sound is seldom below, and seldom above.
+fn low_and_high(l: &LevelTrack) -> Option<(f32, f32)> {
+    let level = |d: &f32| {
         if d.is_finite() {
             d.max(FLOOR_DB)
         } else {
             FLOOR_DB
         }
     };
+    // Digital zeros (muted or gated microphone) say nothing about the room.
+    let mut live: Vec<f32> = l.db.iter().map(level).filter(|d| *d > FLOOR_DB + 1.0).collect();
+    let mut percentile = |p: f32| {
+        let i = (live.len().max(1) - 1) as f32 * p;
+        (!live.is_empty()).then(|| *live.select_nth_unstable_by(i as usize, f32::total_cmp).1)
+    };
+    Some((percentile(0.10)?, percentile(0.95)?))
+}
+
+/// Stretches with voice, in take time. `None` when voice and room cannot be told apart.
+fn voiced(l: &LevelTrack, offset: Us, whole: TimeRange) -> Option<Vec<TimeRange>> {
+    if !(MS..=SEC).contains(&l.hop) || l.db.is_empty() {
+        return None;
+    }
     let (values, open, close): (&[f32], f32, f32) = if l.voice.len() == l.db.len() {
         (&l.voice, 0.5, 0.35)
     } else {
-        // Digital zeros (muted or gated microphone) say nothing about the room.
-        let mut live: Vec<f32> =
-            l.db.iter()
-                .map(|d| level(*d))
-                .filter(|d| *d > FLOOR_DB + 1.0)
-                .collect();
-        let mut percentile = |p: f32| {
-            let i = (live.len().max(1) - 1) as f32 * p;
-            (!live.is_empty()).then(|| *live.select_nth_unstable_by(i as usize, f32::total_cmp).1)
-        };
-        let (noise, speech) = (percentile(0.10)?, percentile(0.95)?);
+        let (noise, speech) = low_and_high(l)?;
         let distance = speech - noise;
         if distance < 12.0 {
             return None;

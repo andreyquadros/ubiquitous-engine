@@ -43,6 +43,7 @@ struct Fake {
     /// The conversation each time something was asked.
     asked: Mutex<Vec<Vec<ChatMessage>>>,
 }
+const MUTED: &str = "O microfone não captou nenhum som em “Gravação 2”: ele podia estar mudo.";
 fn wait(held: &AtomicBool) {
     while held.load(Relaxed) {
         std::thread::sleep(Duration::from_millis(3));
@@ -292,10 +293,11 @@ impl Engine for Fake {
                 sped_up: 3,
                 zooms: 9,
                 camera: 0,
-                warnings: vec![],
+                warnings: vec![MUTED.into()],
             },
             summary: "Dei um título a cada parte e destaquei o botão de exportar.".into(),
             warnings: vec![
+                MUTED.into(),
                 "Não foi possível falar com a OpenAI, então títulos e capítulos ficaram de fora.".into(),
             ],
         })
@@ -932,6 +934,24 @@ fn the_automatic_edit_changes_nothing_until_it_ends() {
     r.h.get_by_label(&tf(K::DidSilences, &[("n", &31)]));
     r.click(t(K::UndoAll));
     assert_eq!(*r.p(), before);
+}
+
+#[test]
+fn a_microphone_that_heard_nothing_is_told_after_the_edit() {
+    for (lang, says) in [
+        (Lang::PtBr, MUTED),
+        (
+            Lang::En,
+            "The microphone picked up no sound in “Gravação 2”: it may have been muted.",
+        ),
+    ] {
+        let mut r = rig_with(lang, (1440.0, 900.0), 1.0, demo(), Fake::default(), false);
+        r.d().ask = Some(Ask::AutoEdit);
+        r.settle();
+        r.click(t(K::AutoBegin));
+        // Once, although both the edit and its report bring it.
+        r.h.get_by_label(says);
+    }
 }
 
 #[test]

@@ -19,7 +19,7 @@ use crate::telemetry::Telemetry;
 use crate::time::{merge_ranges, TimeRange, Us, MS, SEC};
 use crate::timeline::{keep_music, TimelineMap};
 use serde::{Deserialize, Serialize};
-use speech::{covered, overlaps_any, subtract, TakePlan};
+use speech::{covered, overlaps_any, subtract, TakePlan, Warning};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -132,6 +132,16 @@ pub fn auto_edit(
     analyses: &HashMap<String, TakeAnalysis>,
     opts: &AutoEditOptions,
 ) -> AutoEditReport {
+    let several = project.takes.len() > 1;
+    edit(project, analyses, opts, several)
+}
+/// `several`: a warning about one recording says which.
+fn edit(
+    project: &mut Project,
+    analyses: &HashMap<String, TakeAnalysis>,
+    opts: &AutoEditOptions,
+    several: bool,
+) -> AutoEditReport {
     let mut report = AutoEditReport::default();
     let before = TimelineMap::new(project).duration;
     let nothing = TakeAnalysis::default();
@@ -146,7 +156,8 @@ pub fn auto_edit(
         .collect();
     for t in &project.takes {
         if let Some(w) = plans.get(&t.id).and_then(|p| p.warning) {
-            warn(&mut report, w);
+            let name = Some(t.name.as_str()).filter(|n| several && !n.is_empty());
+            warn(&mut report, &about_the_microphone(w, name));
         }
     }
     for clip in &mut project.clips {
@@ -204,7 +215,7 @@ pub fn edit_added(
         music: false,
         ..opts.clone()
     };
-    let report = auto_edit(&mut part, analyses, &opts);
+    let report = edit(&mut part, analyses, &opts, project.takes.len() > 1);
     for new in part.clips {
         if let Some(old) = project.clips.iter_mut().find(|c| c.id == new.id) {
             *old = new;
@@ -226,6 +237,24 @@ pub fn edit_added(
 fn warn(report: &mut AutoEditReport, w: &str) {
     if !report.warnings.iter().any(|x| x == w) {
         report.warnings.push(w.to_string());
+    }
+}
+
+fn about_the_microphone(w: Warning, recording: Option<&str>) -> String {
+    match (w, recording) {
+        (Warning::Silent, None) => "O microfone não captou nenhum som: ele podia estar mudo.".into(),
+        (Warning::Silent, Some(r)) => {
+            format!("O microfone não captou nenhum som em “{r}”: ele podia estar mudo.")
+        }
+        (Warning::OnlyNoise, None) => {
+            "O microfone só captou ruído, nenhuma voz: talvez não fosse o microfone certo.".into()
+        }
+        (Warning::OnlyNoise, Some(r)) => {
+            format!("O microfone só captou ruído em “{r}”, nenhuma voz: talvez não fosse o microfone certo.")
+        }
+        (Warning::Unclear, _) => {
+            "O som do microfone não permite distinguir voz de ruído: nenhuma pausa foi cortada.".into()
+        }
     }
 }
 

@@ -549,6 +549,93 @@ mod turned_on_late {
         assert_eq!(edited(true), expected);
     }
 
+    #[test]
+    fn a_microphone_that_heard_nobody_is_told_once() {
+        const MUTED: &str = "O microfone não captou nenhum som: ele podia estar mudo.";
+        const NOISE: &str = "O microfone só captou ruído, nenhuma voz: talvez não fosse o microfone certo.";
+        let heard = |db: f32, voice: Option<f32>| {
+            let voice = voice.map_or(vec![], |v| vec![v; 6000]);
+            LevelTrack {
+                hop: LevelTrack::HOP,
+                db: vec![db; 6000],
+                voice,
+            }
+        };
+        let told = |levels: LevelTrack, f: &dyn Fn(&mut Take)| {
+            let mut p = project("", vec![], 60.0);
+            p.takes[0].mic = Some(MediaRef::new("mic.wav"));
+            f(&mut p.takes[0]);
+            let a = with(None, Some(levels));
+            let first = auto_edit(&mut p, &a, &AutoEditOptions::default()).warnings;
+            assert_eq!(auto_edit(&mut p, &a, &AutoEditOptions::default()).warnings, first);
+            first
+        };
+        let transcribed = |words: Vec<Word>| {
+            move |t: &mut Take| {
+                t.transcript = Some(Transcript {
+                    lang: "pt".into(),
+                    words: words.clone(),
+                })
+            }
+        };
+        assert_eq!(told(heard(-120.0, Some(0.0)), &|_| {}), [MUTED]);
+        assert_eq!(told(heard(-90.0, None), &transcribed(vec![])), [MUTED]);
+        // Devices click when they open.
+        let mut opened = heard(-120.0, Some(0.0));
+        opened.db[..20].fill(-15.0);
+        assert_eq!(told(opened, &|_| {}), [MUTED]);
+        assert_eq!(told(heard(-45.0, Some(0.1)), &|_| {}), [NOISE]);
+        // The room of somebody who said nothing, very quiet.
+        assert_eq!(told(heard(-74.0, Some(0.1)), &|_| {}), [NOISE]);
+        // A fan is a voice to the detector, but one that is never louder nor quieter.
+        assert_eq!(told(heard(-45.0, Some(0.9)), &|_| {}), [NOISE]);
+        assert_eq!(told(heard(-45.0, None), &transcribed(vec![])), [NOISE]);
+        // Nobody listened to it for a voice: the edit only says that it cannot tell.
+        let unclear = told(heard(-45.0, None), &|_| {});
+        assert!(unclear.len() == 1 && unclear != [NOISE], "{unclear:?}");
+
+        let mut talking = heard(-30.0, Some(0.9));
+        for i in (0..6000).filter(|i| i % 100 > 60) {
+            (talking.db[i], talking.voice[i]) = (-55.0, 0.1);
+        }
+        assert_eq!(told(talking.clone(), &|_| {}), [""; 0]);
+        // A chair that creaks once is not somebody.
+        let mut creak = talking.clone();
+        creak.voice[25..].fill(0.1);
+        assert_eq!(told(creak, &|_| {}), [NOISE]);
+        let words = transcribed(say("bom dia pessoal", 1.0));
+        assert!(!told(heard(-45.0, Some(0.1)), &words).contains(&NOISE.to_string()));
+        // Made without a microphone, or with one that had no time to hear anything.
+        assert_eq!(told(heard(-120.0, Some(0.0)), &|t| t.mic = None), [""; 0]);
+        let last_second = |t: &mut Take| t.mic = from(59.0, "mic.wav");
+        assert_eq!(told(heard(-120.0, Some(0.0)), &last_second), [""; 0]);
+        let last_minute = |t: &mut Take| t.mic = from(30.0, "mic.wav");
+        assert_eq!(told(heard(-120.0, Some(0.0)), &last_minute), [MUTED]);
+
+        // Among several recordings, which one.
+        let mut p = project("", vec![], 60.0);
+        let mut a = with(None, Some(talking));
+        for (id, db) in [("u", -120.0), ("v", -45.0)] {
+            let take = Take {
+                id: id.into(),
+                name: format!("Gravação {id}"),
+                mic: Some(MediaRef::new("mic.wav")),
+                ..p.takes[0].clone()
+            };
+            p.clips.push(Clip::take(id, 0, take.duration));
+            p.takes.push(take);
+            let levels = Some(heard(db, Some(0.1)));
+            a.insert(id.into(), with(None, levels).remove("t").unwrap());
+        }
+        let muted = "O microfone não captou nenhum som em “Gravação u”: ele podia estar mudo.";
+        let noise =
+            "O microfone só captou ruído em “Gravação v”, nenhuma voz: talvez não fosse o microfone certo.";
+        let r = auto_edit(&mut p, &a, &AutoEditOptions::default());
+        assert_eq!(r.warnings, [muted, noise]);
+        let r = edit_added(&mut p, "v", &a, &AutoEditOptions::default());
+        assert_eq!(r.warnings, [noise]);
+    }
+
     /// Somebody who talks for 40 seconds and does something at these moments, with a camera from a moment on.
     fn lecture(camera: Option<f64>, clicks: Vec<Click>) -> Project {
         let words = (0..16).flat_map(|i| say("e assim seguimos falando.", i as f64 * 2.5));
