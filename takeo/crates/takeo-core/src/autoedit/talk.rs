@@ -22,12 +22,14 @@ const RESTLESS: Us = 4 * SEC;
 /// Someone who says nothing for this long is not talking, when the pause was left in the video.
 const SILENT: Us = 5 * SEC;
 
-/// The moments of a run, in take time and in order. `placed` is what the person put on the screen, on the timeline.
+/// The moments of a run, in take time and in order. `placed` is what the person put on the screen and `before` since
+/// when the screen is back from the last moment, both on the timeline.
 /// A run that opens or closes the video deserves the camera for a short hello or goodbye too.
 pub(super) fn moments(
     r: &Run,
-    t: &TakePlan,
+    (take, t): (&Take, &TakePlan),
     placed: &[TimeRange],
+    before: Option<Us>,
     (opening, closing): (bool, bool),
     o: &AutoEditOptions,
 ) -> Vec<TimeRange> {
@@ -45,9 +47,9 @@ pub(super) fn moments(
             .collect()
     };
     let mut done = t.activity.done.clone();
-    if closing {
-        // The hand that reaches for the stop button after the last word does not count.
-        done.retain(|a| a.start < last.end);
+    if closing || r.src.end >= take.duration {
+        // The hand that reaches for the stop button after the last word does not count, unless it still does something.
+        done.retain(|a| a.start < last.end || t.activity.is_used(*a));
     }
     let mut silent = subtract(TimeRange::new(first.start, last.end), &t.speech);
     silent.retain(|s| r.place(*s).is_some_and(|p| p.kept >= SILENT));
@@ -59,7 +61,8 @@ pub(super) fn moments(
         let least = if at_an_end { MIN_FULL } else { o.talk_after };
         s.len() >= least.max(MIN_FULL)
     };
-    let mut free = r.out.start;
+    // Between one and the next the screen is there for a while, or not at all.
+    let mut free = before.map_or(r.out.start, |b| b + ASIDE_GAP);
     let mut found = vec![];
     for gap in subtract(r.out, &merge_ranges(busy.concat(), 0)) {
         let mut still = subtract(gap, &drifts);
@@ -67,27 +70,26 @@ pub(super) fn moments(
         let mut restless = subtract(gap, &still);
         restless.retain(|r| r.len() > RESTLESS || still.is_empty());
         for s in subtract(gap, &restless) {
-            let (opens, closes) = (s.start == r.out.start, s.end == r.out.end);
+            let opens = s.start == r.out.start && (free <= s.start || before == Some(s.start));
+            let closes = s.end == r.out.end;
             let until = if closes {
                 s.end
             } else {
                 s.end - BEFORE - LAYOUT_CHANGE
             };
-            let from = if opens {
-                s.start
-            } else if s.len() < o.talk_after {
-                // A goodbye is short: the pause that was cut before it was time to look too.
-                let looked = r.to_source(s.start - 1) + AFTER;
-                let next = r.place(TimeRange::new(looked, r.src.end));
-                next.map_or(until, |p| p.out.start.max(s.start))
-            } else {
-                s.start + AFTER
-            }
-            .max(free);
             let close = (s.len() / 5).min(CLOSE);
             let start = if opens {
-                from
+                s.start
             } else {
+                let from = if s.len() < o.talk_after {
+                    // A goodbye is short: the pause that was cut before it was time to look too.
+                    let looked = r.to_source(s.start - 1) + AFTER;
+                    let next = r.place(TimeRange::new(looked, r.src.end));
+                    next.map_or(until, |p| p.out.start.max(s.start))
+                } else {
+                    s.start + AFTER
+                }
+                .max(free);
                 next_sentence(r, t, from, close.min(until - from - MIN_FULL))
             };
             let end = if closes {
@@ -190,28 +192,42 @@ pub(super) fn sentences<'a>(words: &'a [&'a Spoken]) -> impl Iterator<Item = &'a
 /// "olha só" is how a sentence begins, "neste vídeo" how a lesson does and "aqui embaixo" how it ends.
 const POINTING: [&str; 3] = [
     // Portuguese
-    "vocês|você|como|já podem|pode|conseguem|consegue ver|observar|notar|enxergar / \
-     estão|está vendo aqui / \
+    "vocês|você|gente|como|já podem|pode|conseguem|consegue ver|observar|notar|enxergar / \
+     estão|está|tão|tá vendo aqui / \
      dá pra|para ver / \
+     dá|dê|deem|dar uma olhada / \
      na|nessa|nesta|essa|esta|minha tela / \
+     no|nos gráfico|gráficos|slide|slides|mapa|diagrama / \
      repare|reparem|observem|notem|percebam|olhem|vejam / \
      observe|note|perceba|veja que|como|aqui|esse|essa|este|esta|isso / \
      olha|olhe aqui|isso|isto|esse|essa|este|esta|como / \
-     aqui temos|vemos|está|estão / \
+     aqui temos|vemos|está|estão|aparece|aparecem|mostra|diz / \
      aqui a gente tem|vê / \
      aqui nós temos|vemos / \
+     aqui em cima / \
+     aqui do lado / \
+     isso|isto|esse|essa|este|esta aqui é|são|está|mostra|representa / \
+     aparece|aparecem|escrito|mostrar|mostrando aqui / \
      canto superior|inferior|esquerdo|direito / \
-     nesse|neste|esse|este|desse|deste gráfico|slide|botão|menu|mapa|diagrama|desenho|esquema|código|texto|ícone / \
-     nessa|nesta|essa|esta|dessa|desta tabela|imagem|figura|planilha|página|janela|foto|aba|fórmula",
+     no|do lado esquerdo|direito / \
+     nesse|neste|esse|este|desse|deste gráfico|slide|botão|menu|mapa|diagrama|desenho|esquema|código|texto|ícone|\
+     trecho|parágrafo|arquivo|site / \
+     nessa|nesta|essa|esta|dessa|desta tabela|imagem|figura|planilha|página|janela|foto|aba|fórmula|linha|coluna|\
+     equação|lista / \
+     nesses|nestes|esses|estes gráficos|slides|botões|mapas|desenhos|textos|ícones / \
+     nessas|nestas|essas|estas tabelas|imagens|figuras|fotos|linhas|colunas|equações",
     // English
     "you can|could see|notice / \
      as you see / \
+     as we can see / \
+     is|are right here / \
      look at|here|how / \
      take|have a look / \
      notice that|how|the|this / \
      the|my|this|your|on screen / \
      here you|we have|see / \
-     this|that|these chart|charts|graph|table|slide|picture|image|figure|diagram|button|page|window|map|menu|code / \
+     this|that|these chart|charts|graph|table|slide|picture|image|figure|diagram|button|page|window|map|menu|code|\
+     line|row|column|list|equation|file / \
      top|bottom|upper|lower left|right",
     // Spanish
     "pueden|puedes|podemos|podéis ver|observar|notar / \
@@ -220,12 +236,14 @@ const POINTING: [&str; 3] = [
      miren|mirad|mira|mire|fíjense|fíjate|fijaos|observen este|esta|esto|aquí|cómo|la|el|en / \
      aquí tenemos|vemos|está|están / \
      este|ese gráfico|botón|menú|mapa|diagrama|dibujo|esquema|código|texto|icono / \
-     esta|esa tabla|gráfica|imagen|figura|diapositiva|hoja|página|ventana|foto|fórmula",
+     esta|esa tabla|gráfica|imagen|figura|diapositiva|hoja|página|ventana|foto|fórmula|línea|columna|lista|ecuación",
 ];
 
 /// When the person points at the screen with words: that sentence, and a while to look.
 pub(super) fn pointing(words: &[&Spoken]) -> Vec<TimeRange> {
     const LOOK: Us = 2 * SEC;
+    /// Who points again before this is still explaining what is on the screen.
+    const AGAIN: Us = 20 * SEC;
     // Without full stops a sentence may last for minutes.
     const SINCE: Us = 4 * SEC;
     const UNTIL: Us = 8 * SEC;
@@ -250,5 +268,5 @@ pub(super) fn pointing(words: &[&Spoken]) -> Vec<TimeRange> {
             }
         }
     }
-    v
+    merge_ranges(v, AGAIN)
 }

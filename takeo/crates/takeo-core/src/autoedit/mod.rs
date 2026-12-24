@@ -641,9 +641,12 @@ fn only_talking(
     let placed = merge_ranges(placed.flat_map(|s| map.resolve(s)).collect(), 0);
     let mut found: Vec<(usize, TimeRange)> = vec![];
     for (i, r) in runs.iter().enumerate() {
-        let Some((_, t)) = planned(r) else { continue };
+        let Some(t) = planned(r) else { continue };
         let ends = (i == 0, i + 1 == runs.len());
-        for s in talk::moments(r, t, &placed, ends, o) {
+        let before = found.last().and_then(|(j, s)| Some(runs[*j].place(*s)?.out.end));
+        // A title between two pieces does not show the screen.
+        let before = before.map(|b| if b == runs[i - 1].out.end { r.out.start } else { b });
+        for s in talk::moments(r, t, &placed, before, ends, o) {
             // Written in take time, a moment already serves every place where that stretch is used.
             let used = |(j, x): &(usize, TimeRange)| runs[*j].take == r.take && x.overlaps(&s);
             if !found.iter().any(used) {

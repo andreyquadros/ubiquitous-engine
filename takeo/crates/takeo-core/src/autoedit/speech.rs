@@ -768,6 +768,7 @@ pub(super) struct Activity {
     pub known: bool,
     /// Typing, scrolling, shortcuts, dragging.
     work: Vec<TimeRange>,
+    clicks: Vec<TimeRange>,
     /// The pointer travelling with nothing else happening.
     moves: Vec<TimeRange>,
     /// Both, and the clicks.
@@ -818,11 +819,13 @@ impl Activity {
             let drift = r.len() < Self::DRIFT_TIME && path < Self::DRIFT;
             if drift { &mut drifts } else { &mut done }.push(r);
         }
-        done.extend(click_windows(t, duration, CLICK_BEFORE, CLICK_AFTER));
+        let clicks = click_windows(t, duration, CLICK_BEFORE, CLICK_AFTER);
+        done.extend(&clicks);
         let any = [&done[..], &drifts].concat();
         Self {
             known: t.cursor.len() > 1 || !any.is_empty(),
             work: merge_ranges(work, 700 * MS),
+            clicks,
             moves,
             any: merge_ranges(any, 0),
             done: merge_ranges(done, 0),
@@ -848,6 +851,10 @@ impl Activity {
     }
     pub fn is_busy(&self, r: TimeRange) -> bool {
         overlaps_any(&self.work, r)
+    }
+    /// The pointer does something there, and does not only go somewhere.
+    pub fn is_used(&self, r: TimeRange) -> bool {
+        self.is_busy(r) || overlaps_any(&self.clicks, r)
     }
 }
 
