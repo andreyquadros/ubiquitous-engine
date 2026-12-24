@@ -4,6 +4,7 @@
 //! ships.
 
 use crate::settings::Settings;
+use crate::update::Build;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use takeo_ai::{Ai, AiConfig, AiError, Provider};
@@ -14,6 +15,7 @@ use takeo_capture::{
 use takeo_core::model::{Project, Take};
 use takeo_engine::{Opened, ProjectDir};
 use takeo_speech::{ModelInfo, SpeechError};
+use takeo_update::{Failed, Offer, Updates, Version};
 
 /// `(width, height, RGBA)`
 pub type Picture = (u32, u32, Vec<u8>);
@@ -150,6 +152,55 @@ pub trait Platform: Send + Sync + 'static {
     fn save_settings(&self, s: &Settings) -> anyhow::Result<()> {
         s.save()
     }
+
+    // --- new versions
+    fn build(&self) -> Option<Build> {
+        Build::this()
+    }
+    fn look_for_update(&self) -> takeo_update::Result<Option<Offer>> {
+        match self.build() {
+            Some(b) => updates()?.look(b.version),
+            None => Ok(None),
+        }
+    }
+    fn get_update(
+        &self,
+        offer: &Offer,
+        progress: &mut dyn FnMut(u64, u64),
+        cancel: &AtomicBool,
+    ) -> takeo_update::Result<()> {
+        updates()?.get(offer, progress, cancel)
+    }
+    /// The change happens when this program ends.
+    fn install_update(&self, v: Version, relaunch: bool) -> takeo_update::Result<()> {
+        updates()?.install(v, relaunch).map(std::mem::forget)
+    }
+    fn failed_update(&self) -> Option<Failed> {
+        takeo_update::failed(&Settings::updates_dir())
+    }
+    fn update_settled(&self) {
+        takeo_update::settled(&Settings::updates_dir());
+    }
+    /// The versions that did not update themselves had no name of their own for macOS: what was allowed to one of them
+    /// is not valid for the next, and is not asked again either, because its switch is still on in the settings of the
+    /// system. Without the old answers, the system asks.
+    fn forget_permissions(&self) {
+        if cfg!(target_os = "macos") {
+            let r = std::process::Command::new("/usr/bin/tccutil")
+                .args(["reset", "All", "app.ubiqx.takeo"])
+                .output();
+            tracing::info!("permissions of the versions before: {r:?}");
+        }
+    }
+}
+
+fn updates() -> std::io::Result<Updates> {
+    Ok(Updates {
+        address: crate::update::ADDRESS.into(),
+        key: include_str!("../../../packaging/updates.pub").into(),
+        dir: Settings::updates_dir(),
+        program: std::env::current_exe()?,
+    })
 }
 
 /// Name of the entry in the system's store. It must never change: the key would seem to be gone.

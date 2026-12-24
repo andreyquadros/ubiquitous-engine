@@ -2,12 +2,20 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use takeo_app::{app::App, instance, platform::Native, selftest, settings::Settings};
+use takeo_app::{app::App, instance, platform::Native, selftest, settings::Settings, update::Build};
 
 fn main() {
     // The program also transcribes, in a process of its own: a crash there must not close the editor.
     if let Some(code) = takeo_speech::worker_main(std::env::args_os()) {
         std::process::exit(code);
+    }
+    // And it changes its own version, from a copy that does not have to close.
+    if let Some(code) = takeo_update::worker_main(std::env::args_os()) {
+        std::process::exit(code);
+    }
+    let version = Build::this().map(|b| b.version);
+    if std::env::args_os().skip(1).any(|a| a == "--version") {
+        return println!("Takeo {}", version.map_or("dev".into(), |v| v.to_string()));
     }
     // Shader compilers and the audio system talk a lot at this level: only ours is worth reading.
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
@@ -32,6 +40,9 @@ fn main() {
             None
         }
     };
+    if version.is_some_and(|v| !takeo_update::begin(&Settings::updates_dir(), v)) {
+        return;
+    }
     #[cfg(target_os = "macos")]
     let documents = takeo_app::documents::listen();
     let r = eframe::run_native(

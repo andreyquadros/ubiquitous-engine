@@ -25,6 +25,10 @@ pub struct Settings {
     /// Applied to new projects.
     pub brand: BrandKit,
     pub export: ExportSettings,
+    /// New versions come and take over by themselves.
+    pub auto_update: bool,
+    /// The version that ran last, to say when it changes.
+    pub last_version: Option<takeo_update::Version>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -47,6 +51,8 @@ impl Default for Settings {
                 resolution: 2160,
                 ..Default::default()
             },
+            auto_update: true,
+            last_version: None,
         }
     }
 }
@@ -176,10 +182,14 @@ impl Settings {
     }
     /// Downloaded speech models.
     pub fn models_dir() -> PathBuf {
-        dirs::data_local_dir()
-            .unwrap_or_default()
-            .join("Takeo")
-            .join("models")
+        Self::data_dir().join("models")
+    }
+    /// New versions, until they are in their place.
+    pub fn updates_dir() -> PathBuf {
+        Self::data_dir().join("updates")
+    }
+    fn data_dir() -> PathBuf {
+        dirs::data_local_dir().unwrap_or_default().join("Takeo")
     }
     pub fn remember(&mut self, project: PathBuf) {
         self.recent.retain(|p| *p != project);

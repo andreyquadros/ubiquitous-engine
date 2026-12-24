@@ -27,7 +27,7 @@ const SIZES: [(&str, Vec2, f32); 3] = [
 ];
 const LANGS: [(&str, Lang); 2] = [("pt", Lang::PtBr), ("en", Lang::En)];
 
-fn settings(lang: Lang) -> Settings {
+pub(crate) fn settings(lang: Lang) -> Settings {
     Settings {
         lang: Some(lang),
         onboarded: true,
@@ -35,7 +35,7 @@ fn settings(lang: Lang) -> Settings {
         ..Default::default()
     }
 }
-fn app(fake: Arc<Fake>, s: Settings, size: Vec2, ppp: f32) -> Harness<'static, App> {
+pub(crate) fn app(fake: Arc<Fake>, s: Settings, size: Vec2, ppp: f32) -> Harness<'static, App> {
     let platform: Arc<dyn Platform> = fake;
     Harness::builder()
         .with_size(size)
@@ -43,7 +43,7 @@ fn app(fake: Arc<Fake>, s: Settings, size: Vec2, ppp: f32) -> Harness<'static, A
         .wgpu()
         .build_eframe(move |cc| App::with(cc, platform, s).expect("app"))
 }
-fn project(parent: &Path, name: &str, seconds: i64) -> PathBuf {
+pub(crate) fn project(parent: &Path, name: &str, seconds: i64) -> PathBuf {
     // Not every name can be a folder on Windows.
     let dir = parent.join(format!("{}.takeo", name.replace(':', "")));
     std::fs::create_dir_all(&dir).unwrap();
@@ -56,7 +56,7 @@ fn project(parent: &Path, name: &str, seconds: i64) -> PathBuf {
     dir
 }
 /// Waits for words to be on the screen.
-fn appears(h: &mut Harness<App>, text: &str) {
+pub(crate) fn appears(h: &mut Harness<App>, text: &str) {
     for _ in 0..600 {
         h.run_steps(1);
         if h.query_all_by_label_contains(text).next().is_some() {
@@ -67,7 +67,7 @@ fn appears(h: &mut Harness<App>, text: &str) {
     panic!("never said: {text}");
 }
 /// For each language and size, with a name for the pictures.
-fn everywhere(mut f: impl FnMut(Lang, Vec2, f32, &str)) {
+pub(crate) fn everywhere(mut f: impl FnMut(Lang, Vec2, f32, &str)) {
     for (l, lang) in LANGS {
         let _turn = speak(lang);
         for (s, size, ppp) in SIZES {

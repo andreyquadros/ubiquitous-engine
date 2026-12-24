@@ -513,6 +513,17 @@ const ENGLISH: &[(&str, &str)] = &[
     ("tempo esgotado", "timed out"),
     ("não foi possível conectar", "could not connect"),
     ("o proxy da rede recusou a conexão", "the proxy of the network refused the connection"),
+    // ------------------------------------------------------------------------------------ new versions
+    ("Esta cópia do Takeo não foi instalada. Baixe o instalador e abra o Takeo que ele instala.", "This copy of Takeo was not installed. Download the installer and open the Takeo that it installs."),
+    ("O Takeo está aberto de dentro do instalador. Arraste-o para a pasta Aplicativos e abra por lá.", "Takeo is open from inside the installer. Drag it to the Applications folder and open it from there."),
+    ("O Takeo ainda não está na pasta Aplicativos. Arraste-o para lá e abra de novo.", "Takeo is not in the Applications folder yet. Drag it there and open it again."),
+    ("O Takeo não tem permissão para mudar {}. Baixe o instalador e instale a versão nova.", "Takeo is not allowed to change {}. Download the installer and install the new version."),
+    ("Esta versão é antiga demais para se atualizar sozinha. Baixe o instalador.", "This version is too old to update itself. Download the installer."),
+    ("a lista de versões veio com erro", "the list of versions came with an error"),
+    ("a assinatura do arquivo não confere", "the signature of the file does not match"),
+    ("a versão nova não funciona neste computador: {}", "the new version does not work on this computer: {}"),
+    ("a versão nova fechou antes de mostrar a janela", "the new version closed before it showed its window"),
+    // ------------------------------------------------------------------------------------ voice models
     ("falta de memória ({})", "out of memory ({})"),
     ("não foi possível ler o áudio ({})", "could not read the sound ({})"),
     ("pasta temporária com nome inválido", "temporary folder with an invalid name"),
@@ -688,7 +699,9 @@ mod tests {
         ];
         let apart = ["describe.rs", "demo.rs", "demo", "synth", "tests.rs", "tests"];
         let mut missing = vec![];
-        for name in ["core", "media", "capture", "render", "speech", "ai", "engine", "fetch"] {
+        for name in [
+            "core", "media", "capture", "render", "speech", "ai", "engine", "fetch", "update",
+        ] {
             let mut files = vec![];
             sources(&crates.join(format!("takeo-{name}/src")), &mut files);
             assert!(!files.is_empty());
