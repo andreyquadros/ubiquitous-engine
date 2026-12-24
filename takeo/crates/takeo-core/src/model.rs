@@ -14,7 +14,9 @@ use crate::motion::MotionScene;
 use crate::time::{TimeRange, Us, MS, SEC};
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA_VERSION: u32 = 1;
+/// A version refuses a project with a larger number than its own. This goes up when the one before would lose something
+/// by saving it. 2: the colours and the corners of the camera, and the face in the middle of it.
+pub const SCHEMA_VERSION: u32 = 2;
 pub type Id = String;
 
 /// Short random id with a readable prefix (`zoom-1f3a9c2e`).
