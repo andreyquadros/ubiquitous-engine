@@ -105,15 +105,13 @@ pub fn run(sh: &Arc<Shared>, rx: &Receiver<Order>) {
         for done in free {
             let _ = done.send(());
         }
-        if right {
-            continue;
-        }
         let Some(id) = want else {
+            // Turned off, or unplugged: when it comes back it deserves another try.
             failed = None;
             look(sh, Look::Off);
             continue;
         };
-        if failed.as_ref() == Some(&id) {
+        if right || failed.as_ref() == Some(&id) {
             continue;
         }
         if last != id {

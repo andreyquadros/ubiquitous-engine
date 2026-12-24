@@ -1214,6 +1214,34 @@ fn a_camera_that_does_not_open_says_so_and_waits_to_be_told() {
 }
 
 #[test]
+fn a_camera_that_failed_is_tried_again_after_the_switch_or_the_cable() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake::default();
+    fake.camera_fails.store(true, Relaxed);
+    let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    let look = |l: Look| {
+        let sh = sh.clone();
+        move |_: &mut Desk| sh.state().look == l
+    };
+    until(&mut h, "refused", look(Look::Failed));
+    h.run_steps(2);
+    // Turning it off and on again is what everybody does first.
+    click(&mut h, "Gravar com a câmera");
+    until(&mut h, "off", look(Look::Off));
+    h.run_steps(2);
+    click(&mut h, "Gravar com a câmera");
+    until(&mut h, "tried", |d| d.fake.camera_tries.load(Relaxed) == 2);
+    until(&mut h, "refused again", look(Look::Failed));
+    // And then the cable.
+    let cable = std::mem::take(&mut *h.state().fake.cameras.lock());
+    until(&mut h, "unplugged", look(Look::Off));
+    h.state().fake.camera_fails.store(false, Relaxed);
+    *h.state().fake.cameras.lock() = cable;
+    until(&mut h, "open", look(Look::Live));
+}
+
+#[test]
 fn the_microphone_is_tested_by_ear() {
     let _turn = speak(Lang::PtBr);
     let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
