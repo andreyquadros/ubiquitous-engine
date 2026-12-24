@@ -35,6 +35,7 @@ crate::messages! {
     Loses: "O que foi gravado até agora será apagado.", "What was recorded so far will be deleted.";
     StartOver: "Recomeçar", "Start over";
     Keep: "Continuar gravando", "Keep recording";
+    Back: "Voltar", "Back";
     Starting: "Preparando a gravação", "Getting ready";
     StartsIn: "Começa em {n}", "Starts in {n}";
     Cancel: "Cancelar", "Cancel";
@@ -470,7 +471,13 @@ fn question(ui: &mut Ui, sh: &Shared, r: Rect, ask: Ask) {
                 Ask::Restart => sh.restart(),
             }
         }
-        let keep = sized_button(ui, Kind::Secondary, "", t(K::Keep), vec2(0.0, 40.0));
+        // In a pause it goes on paused.
+        let no = if sh.state().status.paused {
+            K::Back
+        } else {
+            K::Keep
+        };
+        let keep = sized_button(ui, Kind::Secondary, "", t(no), vec2(0.0, 40.0));
         if keep.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             sh.state().asking = None;
         }

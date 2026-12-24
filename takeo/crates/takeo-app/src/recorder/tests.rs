@@ -937,7 +937,8 @@ fn starting_over_asks_and_then_records_the_same_from_zero() {
         click(&mut h, "Reiniciar");
         assert!(sees(&h, "Recomeçar do zero?"));
         assert!(sees(&h, "O que foi gravado até agora será apagado."));
-        click(&mut h, "Continuar gravando");
+        // It is paused, and stays so.
+        click(&mut h, "Voltar");
         assert_eq!(sh.state().phase, Phase::Recording);
         assert_eq!(sh.state().asking, None);
         click(&mut h, "Reiniciar");
