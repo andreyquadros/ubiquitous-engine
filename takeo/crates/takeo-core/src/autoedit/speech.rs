@@ -3,7 +3,7 @@
 //! Everything is relative to the recording itself (percentiles of its own level, its own words): a fixed level
 //! in dB falls under the noise of a loud room, and then the whole take reads as speech.
 
-use super::{AutoEditOptions, LevelTrack, TakeAnalysis};
+use super::{talk, AutoEditOptions, LevelTrack, TakeAnalysis};
 use crate::geom::Vec2;
 use crate::model::{Clip, CutReason, Take, Word};
 use crate::telemetry::{Click, CursorSample, Telemetry};
@@ -44,6 +44,12 @@ pub(super) struct TakePlan {
     pub speech: Vec<TimeRange>,
     /// Ends of the sentences that stay.
     pub sentence_ends: Vec<Us>,
+    /// Words that stay, disjoint; empty without a transcript.
+    pub words: Vec<TimeRange>,
+    /// From the end of a sentence to the start of the next. Without a transcript, wherever the voice stops.
+    pub pauses: Vec<TimeRange>,
+    /// There is something to look at or to hear although nobody touches anything.
+    pub to_see: Vec<TimeRange>,
     pub activity: Activity,
     pub telemetry: Telemetry,
     pub warning: Option<&'static str>,
@@ -64,6 +70,9 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         quiet: vec![],
         speech: vec![],
         sentence_ends: vec![],
+        words: vec![],
+        pauses: vec![],
+        to_see: vec![],
         activity,
         telemetry,
         warning: None,
@@ -99,6 +108,11 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         (Some(l), Some(m)) => sounding(l, m.offset.clamp(-duration, duration), whole),
         _ => vec![],
     };
+    // The sound of a notification says nothing about the picture.
+    let heard = playing.iter().filter(|r| r.len() >= 1500 * MS);
+    let to_see = [talk::shown(take, &plan.telemetry), a.moving.clone()].concat();
+    let to_see = to_see.iter().chain(heard).filter_map(|r| r.intersect(&whole));
+    plan.to_see = merge_ranges(to_see.collect(), 0);
     if words.is_empty() && voice.is_empty() {
         plan.quiet = idle_stretches(&plan.activity, &playing, whole);
         return plan;
@@ -159,11 +173,27 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         .into_iter()
         .flat_map(|r| subtract(r, &holes))
         .collect();
-    plan.sentence_ends = words
+    let said: Vec<&Spoken> = words
         .iter()
         .zip(&drop)
-        .filter(|(w, d)| d.is_none() && w.ends)
-        .map(|(w, _)| w.at.end)
+        .filter_map(|(w, d)| d.is_none().then_some(w))
+        .collect();
+    plan.sentence_ends = said.iter().filter(|w| w.ends).map(|w| w.at.end).collect();
+    plan.to_see.extend(talk::pointing(&said));
+    plan.to_see = merge_ranges(plan.to_see, 0);
+    let next = said.iter().skip(1).map(|w| w.at.start).chain([duration]);
+    plan.words = (said.iter().zip(next))
+        .map(|(w, next)| TimeRange::new(w.at.start, w.at.end.min(next)))
+        .collect();
+    let sentences: Vec<TimeRange> = talk::sentences(&said)
+        .map(|s| TimeRange::new(s[0].at.start, s[s.len() - 1].at.end))
+        .collect();
+    let told = if said.is_empty() { &keep } else { &sentences };
+    plan.pauses = (0..=told.len())
+        .map(|i| {
+            let from = i.checked_sub(1).map_or(0, |i| told[i].end);
+            TimeRange::new(from, told.get(i).map_or(duration, |r| r.start))
+        })
         .collect();
 
     // ---- the gaps between kept speech
@@ -435,12 +465,12 @@ fn only_voice(v: Vec<TimeRange>, t: &Telemetry, duration: Us) -> Vec<TimeRange> 
 
 // -------------------------------------------------------------------------------------------- the words
 
-struct Spoken {
-    at: TimeRange,
+pub(super) struct Spoken {
+    pub at: TimeRange,
     text: String,
     /// Lower case, letters and digits only.
-    key: String,
-    ends: bool,
+    pub key: String,
+    pub ends: bool,
 }
 
 fn spoken_words(take: &Take, duration: Us) -> Vec<Spoken> {
@@ -742,10 +772,15 @@ pub(super) struct Activity {
     moves: Vec<TimeRange>,
     /// Both, and the clicks.
     pub any: Vec<TimeRange>,
+    /// The same without `drifts`: the mouse that is nudged for a moment, and goes nowhere.
+    pub done: Vec<TimeRange>,
+    pub drifts: Vec<TimeRange>,
 }
 impl Activity {
     /// The hand that rests on the mouse trembles; a shorter path than this is not a movement.
     const TRAVEL: f32 = 0.03;
+    const DRIFT: f32 = 0.12;
+    const DRIFT_TIME: Us = 1200 * MS;
 
     fn of(t: &Telemetry, duration: Us) -> Self {
         let mut work: Vec<TimeRange> = vec![];
@@ -776,15 +811,22 @@ impl Activity {
                 .iter()
                 .map(|s| TimeRange::new(s.start() - 300 * MS, s.end() + 1200 * MS)),
         );
-        let moves = movements(&t.cursor);
-        let mut any = work.clone();
-        any.extend(&moves);
-        any.extend(click_windows(t, duration, CLICK_BEFORE, CLICK_AFTER));
+        let travels = movements(&t.cursor);
+        let moves: Vec<TimeRange> = travels.iter().map(|m| m.0).collect();
+        let (mut done, mut drifts) = (work.clone(), vec![]);
+        for (r, path) in travels {
+            let drift = r.len() < Self::DRIFT_TIME && path < Self::DRIFT;
+            if drift { &mut drifts } else { &mut done }.push(r);
+        }
+        done.extend(click_windows(t, duration, CLICK_BEFORE, CLICK_AFTER));
+        let any = [&done[..], &drifts].concat();
         Self {
             known: t.cursor.len() > 1 || !any.is_empty(),
             work: merge_ranges(work, 700 * MS),
             moves,
             any: merge_ranges(any, 0),
+            done: merge_ranges(done, 0),
+            drifts,
         }
     }
     /// Splits a silent stretch into what must be seen and what may go. The pointer wandering for a second while
@@ -809,7 +851,8 @@ impl Activity {
     }
 }
 
-fn movements(cursor: &[CursorSample]) -> Vec<TimeRange> {
+/// With the length of each path, in screens.
+fn movements(cursor: &[CursorSample]) -> Vec<(TimeRange, f32)> {
     let mut v: Vec<(TimeRange, f32)> = vec![];
     for w in cursor.windows(2) {
         let d = Vec2::new(w[0].x, w[0].y).dist(Vec2::new(w[1].x, w[1].y));
@@ -827,7 +870,7 @@ fn movements(cursor: &[CursorSample]) -> Vec<TimeRange> {
         }
     }
     v.retain(|(_, path)| *path >= Activity::TRAVEL);
-    v.into_iter().map(|m| m.0).collect()
+    v
 }
 
 /// A demo without voice: silence is its normal state, so nothing is cut and only the waiting goes faster.

@@ -49,6 +49,9 @@ use view::View;
 use xform::Canvas;
 use zoom::{Follow, Watch, ZoomIn, ZoomPath};
 
+/// How long the camera and the screen take to change places.
+pub(crate) const LAYOUT_CHANGE: Us = Schedule::<Look>::MOVE;
+
 /// Everything that is worth computing once per edit instead of once per frame: the timeline map, the smoothed
 /// cursor, the camera path (a spring simulated over the whole timeline, so that seeking gives the same picture
 /// as playing) and the caption cues. Building it for a 30-minute project must take well under 100 ms.

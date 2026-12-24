@@ -343,7 +343,7 @@ impl Schedule<Look> {
     }
 }
 impl<T: Copy + PartialEq> Schedule<T> {
-    const MOVE: Us = 700 * MS;
+    pub const MOVE: Us = 700 * MS;
     /// A layout seen for less than this would only flicker.
     const FLICKER: Us = 250 * MS;
 
