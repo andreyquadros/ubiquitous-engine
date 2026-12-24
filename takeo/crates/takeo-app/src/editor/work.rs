@@ -48,6 +48,8 @@ struct Job {
     rx: Receiver<Result<Done, String>>,
     /// Only one looks for the face of the person. In a long recording it takes minutes, so it says how far it is.
     face: Option<Progress>,
+    /// It began without anybody asking for it.
+    unasked: bool,
 }
 #[derive(Default)]
 pub struct Work {
@@ -119,13 +121,16 @@ impl Work {
             cancel,
             rx,
             face: None,
+            unasked: false,
         });
         let last = self.jobs.len() - 1;
         &mut self.jobs[last]
     }
 
+    /// What the person would lose by leaving. What nobody asked for is not worth a question.
     pub fn busy(&self) -> Option<&str> {
-        self.jobs.last().map(|j| j.label.as_str())
+        let asked = self.jobs.iter().rfind(|j| !j.unasked);
+        asked.map(|j| j.label.trim_end_matches('…'))
     }
 
     pub fn import(
@@ -223,7 +228,7 @@ impl Work {
         let (engine, dir) = (engine.clone(), d.doc.dir.clone());
         let done = Progress::default();
         let told = done.clone();
-        self.run(ctx, t(K::FindingFace).into(), move |stop| {
+        let job = self.run(ctx, t(K::FindingFace).into(), move |stop| {
             let count = takes.len() as f32;
             let mut found = HashMap::new();
             for (n, t) in takes.into_iter().enumerate() {
@@ -232,8 +237,8 @@ impl Work {
                 found.insert(t.id, faces);
             }
             Ok(Done::Faces(found))
-        })
-        .face = Some(done);
+        });
+        (job.face, job.unasked) = (Some(done), !again);
     }
     /// The camera of the automatic edit alone, over the cuts as they are.
     pub fn talk(

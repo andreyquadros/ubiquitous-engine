@@ -34,13 +34,15 @@ impl Rig {
         let r = self.h.get_by_role_and_label(Role::Slider, label).rect();
         self.drag(r.center(), at(r, to, 0.5));
     }
-    fn face_job(&self) -> bool {
-        self.h.state().e.busy().is_some()
+    /// The search for the face that nobody asked for keeps nobody in the project: `busy` does not tell about it.
+    fn running(&self) -> bool {
+        let e = &self.h.state().e;
+        e.busy().is_some() || e.work.looking()
     }
     /// Until nothing runs behind the window.
     fn finished(&mut self) {
         let end = Instant::now() + self.patience;
-        while self.face_job() {
+        while self.running() {
             assert!(Instant::now() < end, "the job does not end");
             std::thread::sleep(Duration::from_millis(5));
             self.h.run_steps(2);
@@ -369,6 +371,32 @@ fn a_cancelled_search_changes_nothing_and_waits_to_be_asked() {
     assert_eq!(r.p().take(RECORDED).unwrap().faces, Some(face()));
 }
 
+/// The one that begins with the panel is not worth a question to whoever only came to look.
+#[test]
+fn only_a_search_that_was_asked_for_holds_the_project() {
+    let open = || {
+        let mut p = program(Fake::default());
+        p.fake.search.store(true, Relaxed);
+        p.h.state_mut().editor.as_mut().unwrap().desk.tab = Tab::Camera;
+        p.h.run_steps(4);
+        assert!(p.h.query_all_by_label(t(K::FindingFace)).count() > 0);
+        p
+    };
+    let mut p = open();
+    p.press(t(K::Projects));
+    assert!(p.h.state().editor.is_none());
+    drop(p);
+
+    let mut p = open();
+    p.press(t(K::Cancel));
+    p.h.get_by_label(t(K::FindFace)).scroll_to_me();
+    p.h.run_steps(4);
+    p.press(t(K::FindFace));
+    p.press(t(K::Projects));
+    assert!(p.h.state().editor.is_some());
+    p.h.get_by_label("Ainda em andamento: Procurando o seu rosto.");
+}
+
 /// The switch asks for what the panel had no reason to look for.
 #[test]
 fn turning_the_centre_on_looks_for_the_face() {
@@ -585,7 +613,7 @@ fn without_a_camera_there_is_nothing_to_dress_nor_to_cut_to() {
     r.settle();
     r.h.get_by_label(t(K::NoCamera));
     assert!(r.h.query_by_label(t(K::LooksTitle)).is_none());
-    assert!(r.looked().is_empty() && !r.face_job());
+    assert!(r.looked().is_empty() && !r.running());
     r.d().ask = Some(Ask::AutoEdit);
     r.settle();
     assert!(r.h.query_by_label(t(K::OptTalk)).is_none());
