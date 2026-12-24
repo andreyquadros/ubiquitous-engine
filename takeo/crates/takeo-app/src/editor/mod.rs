@@ -824,6 +824,10 @@ impl Editor {
     pub fn save(&mut self) -> anyhow::Result<()> {
         self.desk.doc.save()
     }
+    /// The automatic edit is at work, or what it did is on the screen.
+    pub fn summing_up(&self) -> bool {
+        self.auto.holds()
+    }
     /// What would be lost by leaving now, ready to show.
     pub fn busy(&self) -> Option<String> {
         if self.exporter.progress().is_some() {

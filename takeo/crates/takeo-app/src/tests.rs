@@ -596,6 +596,26 @@ fn a_project_that_had_to_be_repaired_says_so_until_it_is_read() {
     assert!(h.state().notice.is_none());
 }
 
+/// It comes at the end of a recording, when the automatic edit begins, which may take minutes.
+#[test]
+fn what_went_wrong_in_a_recording_is_still_there_after_its_edit() {
+    let long = std::time::Duration::from_secs(600);
+    let mut said = Notice {
+        tone: Tone::Warn,
+        text: "O microfone ficou mudo na maior parte da gravação.".into(),
+        folder: None,
+        at: Instant::now() - long,
+    };
+    assert_eq!(said.left(false), Some(std::time::Duration::ZERO));
+    assert!(said.left(true).unwrap().as_secs() > 5);
+    assert!(said.left(false).unwrap().as_secs() > 5, "only now it is read");
+    // What went well does not wait, and what is serious waits for the person.
+    (said.tone, said.at) = (Tone::Good, Instant::now() - long);
+    assert_eq!(said.left(true), Some(std::time::Duration::ZERO));
+    said.tone = Tone::Bad;
+    assert_eq!(said.left(false), None);
+}
+
 #[test]
 fn an_interrupted_recording_is_recovered() {
     let _turn = speak(Lang::PtBr);

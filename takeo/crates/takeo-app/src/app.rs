@@ -130,6 +130,19 @@ pub(crate) struct Notice {
     pub(crate) folder: Option<PathBuf>,
     pub(crate) at: Instant,
 }
+impl Notice {
+    /// For how long it still stays. `None`: until somebody closes it. `edits`: the automatic edit is on the screen.
+    pub(crate) fn left(&mut self, edits: bool) -> Option<Duration> {
+        if self.tone == Tone::Bad || self.folder.is_some() {
+            return None;
+        }
+        // What went wrong in a recording comes together with its edit, and is read when that is over.
+        if self.tone == Tone::Warn && edits {
+            self.at = Instant::now();
+        }
+        Some(NOTICE.saturating_sub(self.at.elapsed()))
+    }
+}
 /// What a thread opened for us.
 pub(crate) struct Opened {
     dir: ProjectDir,
@@ -798,9 +811,9 @@ impl App {
         }
     }
     fn show_notice(&mut self, ctx: &egui::Context) {
-        let Some(n) = &self.notice else { return };
-        if n.tone != Tone::Bad && n.folder.is_none() {
-            let left = NOTICE.saturating_sub(n.at.elapsed());
+        let edits = self.editor.as_ref().is_some_and(|e| e.summing_up());
+        let Some(n) = &mut self.notice else { return };
+        if let Some(left) = n.left(edits) {
             if left.is_zero() {
                 self.notice = None;
                 return;
