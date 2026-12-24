@@ -5171,6 +5171,7 @@ dependencies = [
 name = "takeo-update"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "minisign",
  "minisign-verify",
  "rustix 1.1.7",

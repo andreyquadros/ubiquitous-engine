@@ -2,6 +2,7 @@
 Unicode true
 !include MUI2.nsh
 !include FileFunc.nsh
+!include LogicLib.nsh
 !ifndef VERSION
   !define VERSION "0.1.0"
 !endif
@@ -34,18 +35,33 @@ VIAddVersionKey "LegalCopyright" "Andrey Quadros"
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 !insertmacro MUI_LANGUAGE "English"
 
+; Written next to its place, which it takes in one step: there is always a whole program there.
+!macro Program FROM TO
+  File "/oname=${TO}.new" "${FROM}"
+  StrCpy $0 0
+  ${Do}
+    System::Call 'kernel32::MoveFileEx(t "$INSTDIR\${TO}.new", t "$INSTDIR\${TO}", i 1) i .r1'
+    ${If} $1 <> 0
+      ${ExitDo}
+    ${EndIf}
+    ; A program that is open keeps its file locked. Takeo updates itself with nobody to ask, after its own end:
+    ; the system only needs a moment more.
+    IntOp $0 $0 + 1
+    ${If} ${Silent}
+    ${AndIf} $0 < 40
+      Sleep 250
+    ${ElseIf} ${Cmd} `MessageBox MB_RETRYCANCEL "Feche o Takeo para continuar." /SD IDCANCEL IDCANCEL`
+      Delete "$INSTDIR\${TO}.new"
+      Abort
+    ${EndIf}
+  ${Loop}
+!macroend
+
 Section
   SetOutPath "$INSTDIR"
-  ; An app that is still open keeps its file locked: ask instead of failing half way.
-  retry:
-  ClearErrors
-  File "/oname=Takeo.exe" "${BIN}\takeo-app.exe"
-  IfErrors 0 +3
-    MessageBox MB_RETRYCANCEL "Feche o Takeo para continuar." IDRETRY retry
-    Abort
-  SetOutPath "$INSTDIR\cli"
-  File "${BIN}\takeo.exe"
-  SetOutPath "$INSTDIR"
+  !insertmacro Program "${BIN}\takeo-app.exe" "Takeo.exe"
+  CreateDirectory "$INSTDIR\cli"
+  !insertmacro Program "${BIN}\takeo.exe" "cli\takeo.exe"
   File "..\..\THIRD-PARTY-NOTICES.md"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Takeo.lnk" "$INSTDIR\Takeo.exe"
@@ -73,6 +89,8 @@ Section Uninstall
     MessageBox MB_RETRYCANCEL "Feche o Takeo para continuar." /SD IDCANCEL IDRETRY retry
     Abort
   RMDir "$INSTDIR\cli"
+  ; New versions that were waiting.
+  RMDir /r "$LOCALAPPDATA\Takeo\updates"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.md"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

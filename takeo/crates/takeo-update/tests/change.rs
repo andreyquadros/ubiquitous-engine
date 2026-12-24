@@ -1,6 +1,7 @@
 //! Whole updates, from the list on the internet to the window of the new version, in a temporary folder.
 //!
 //! This program plays every part: the test, the old and the new Takeo, the helper, and on Windows the installer too.
+//! With `TAKEO_PACKAGED`, one of the files that the scripts in `packaging/` make, the real Takeo plays its own.
 
 use minisign::KeyPair;
 use sha2::{Digest, Sha256};
@@ -33,6 +34,9 @@ fn main() {
     }
     if std::env::args().skip(1).any(|a| a == "--list") {
         return;
+    }
+    if let Some(file) = std::env::var_os("TAKEO_PACKAGED") {
+        return the_real_program(Path::new(&file));
     }
     let tests: [(&str, fn()); 9] = [
         ("restart_to_update", restart_to_update),
@@ -169,7 +173,7 @@ fn only_what_is_signed_is_taken() {
         ("an old version", &file, sign(&w.key, &file, "0.1.1")),
         ("no signature", &file, String::new()),
     ] {
-        let offer = w.offer_signed(file, &signature);
+        let offer = w.offer_signed(NEW, file, &signature);
         let r = w.updates.get(&offer, &mut |_, _| {}, &AtomicBool::new(false));
         assert!(matches!(r, Err(Error::Signature)), "{what}: {r:?}");
         // Neither prepared nor kept.
@@ -222,7 +226,7 @@ fn places_that_cannot_change() {
     {
         use std::os::unix::fs::PermissionsExt;
         let mut w = World::new();
-        let app = w.updates.program.ancestors().nth(3).unwrap().to_path_buf();
+        let app = w.app();
         let folder = app.parent().unwrap().to_path_buf();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
         // The administrator can write anywhere.
@@ -238,6 +242,62 @@ fn places_that_cannot_change() {
         let r = w.get(&w.new_version("fine"));
         assert!(matches!(r, Err(Error::Translocated)), "{r:?}");
     }
+}
+
+/// Opens windows, and works in the folder where the Takeo of this computer keeps its updates: only for a computer that
+/// nobody uses.
+fn the_real_program(file: &Path) {
+    let name = file.file_name().unwrap().to_str().unwrap();
+    // Takeo-0.1.42-macos-arm64.app.tar.gz
+    let version = name.split('-').nth(1).unwrap();
+    let bytes = fs::read(file).unwrap();
+    let mut w = World::new();
+    w.updates.dir = dirs::data_local_dir().unwrap().join("Takeo/updates");
+    let app = w.app();
+    fs::remove_dir_all(&app).unwrap();
+    install(file, &app);
+    // The change has to bring this file back.
+    let notices = app.join(match cfg!(windows) {
+        true => "THIRD-PARTY-NOTICES.md",
+        false => "Contents/Resources/THIRD-PARTY-NOTICES.md",
+    });
+    fs::write(&notices, "old").unwrap();
+    let offer = w.offer_signed(version, &bytes, &sign(&w.key, &bytes, version));
+    w.updates
+        .get(&offer, &mut |_, _| {}, &AtomicBool::new(false))
+        .unwrap();
+    drop(w.updates.install(offer.version, true).unwrap());
+    // Only a program with a window leaves this.
+    w.clean(version);
+    assert_ne!(fs::read_to_string(&notices).unwrap(), "old");
+    assert!(w.close_the_real_one());
+    println!("change::the_real_program: {version} took its place");
+
+    w.get(&w.new_version("broken")).unwrap();
+    w.close_and_change(true);
+    until("the real one is back and has read why", || {
+        let note = fs::read_to_string(w.updates.dir.join("failed.json"));
+        note.is_ok_and(|n| n.contains("\"new\":false"))
+    });
+    assert_eq!(w.installed(), version);
+    assert!(w.close_the_real_one());
+    println!("change::the_real_program: {version} came back");
+}
+fn install(file: &Path, app: &Path) {
+    #[cfg(windows)]
+    let done = {
+        use std::os::windows::process::CommandExt;
+        let folder = format!("/D={}", app.display());
+        Command::new(file).raw_arg("/S").raw_arg(folder).status()
+    };
+    #[cfg(not(windows))]
+    let done = Command::new("tar")
+        .arg("-xzf")
+        .arg(file)
+        .arg("-C")
+        .arg(app.parent().unwrap())
+        .status();
+    assert!(done.unwrap().success());
 }
 
 // ------------------------------------------------------------------------------------------------ world
@@ -320,20 +380,20 @@ impl World {
         fs::read(file).unwrap()
     }
     fn offer(&self, file: &[u8]) -> Offer {
-        self.offer_signed(file, &sign(&self.key, file, NEW))
+        self.offer_signed(NEW, file, &sign(&self.key, file, NEW))
     }
-    fn offer_signed(&self, file: &[u8], signature: &str) -> Offer {
+    fn offer_signed(&self, version: &str, file: &[u8], signature: &str) -> Offer {
         let sha256: String = Sha256::digest(file).iter().map(|b| format!("{b:02x}")).collect();
         let entry = serde_json::json!({ "bytes": file.len(), "sha256": sha256, "signature": signature });
         let list = serde_json::json!({
             "schema": 1,
             "product": "takeo",
-            "version": NEW,
+            "version": version,
             "files": { "macos-arm64": entry, "windows-x64": entry },
         });
         *self.files.lock().unwrap() = HashMap::from([
             ("takeo-latest.json".into(), list.to_string().into()),
-            (file_name(NEW), file.into()),
+            (file_name(version), file.into()),
         ]);
         self.updates.look(v(OLD)).unwrap().unwrap()
     }
@@ -347,6 +407,24 @@ impl World {
     /// By hand, until it ends.
     fn open(&self) {
         Command::new(&self.updates.program).status().unwrap();
+    }
+    /// `false` when it was not open.
+    fn close_the_real_one(&self) -> bool {
+        let mut end = match cfg!(windows) {
+            true => Command::new("taskkill"),
+            false => Command::new("pkill"),
+        };
+        match cfg!(windows) {
+            true => end.args(["/F", "/IM", PROGRAM]),
+            // Nothing else has the name of this folder in its command line.
+            false => end.arg("-f").arg(self.tmp.path().file_name().unwrap()),
+        };
+        end.status().unwrap().success()
+    }
+    /// What is in its place: the bundle, or the folder of the installation.
+    fn app(&self) -> PathBuf {
+        let up = if cfg!(windows) { 1 } else { 3 };
+        self.updates.program.ancestors().nth(up).unwrap().into()
     }
     fn busy(&self) -> bool {
         let f = fs::File::open(self.updates.dir.join("helper.lock")).unwrap();
@@ -372,12 +450,7 @@ impl World {
     }
     /// This version is in its place and nothing else is left.
     fn clean(&self, version: &str) {
-        let app = self
-            .updates
-            .program
-            .ancestors()
-            .nth(if cfg!(windows) { 1 } else { 3 })
-            .unwrap();
+        let app = self.app();
         let others = |dir: &Path, mine: &[&str]| {
             let all = fs::read_dir(dir)
                 .unwrap()
