@@ -279,7 +279,7 @@ crate::messages! {
     TonePurple: "Roxo", "Purple";
     TonePink: "Rosa", "Pink";
     ToneOther: "Outra cor", "Another color";
-    TalkCut: "Cortar para mim quando eu só falo", "Cut to me when I just talk";
+    TalkCut: "Ocupar a tela quando eu só falo", "Fill the screen when I just talk";
     TalkHint: "Onde você só fala, com o mouse parado, a sua câmera ocupa a tela.", "Where you just talk, with the mouse still, your camera fills the screen.";
     MouseStill: "Mouse parado por", "Mouse still for";
     SecondsN: "{n} s", "{n} s";
@@ -512,15 +512,6 @@ crate::messages! {
 
     // --- automatic edit
     AutoIntro: "O Takeo monta o vídeo por você: corta, aproxima, legenda e dá o acabamento.", "Takeo puts the video together for you: it cuts, zooms, captions and finishes it.";
-    OptSilences: "Cortar pausas", "Cut pauses";
-    OptFillers: "Cortar vícios de fala", "Cut filler words";
-    OptRetakes: "Cortar repetições", "Cut retakes";
-    OptIdle: "Acelerar esperas", "Speed up waiting";
-    OptZooms: "Zooms automáticos", "Automatic zooms";
-    OptFull: "Tela cheia ao apresentar", "Full screen to present";
-    OptCamera: "Mover a câmera", "Move the camera";
-    OptTalk: "Câmera em tela cheia quando eu só falo", "Full-screen camera when I just talk";
-    OptOpening: "Cartela de abertura", "Opening title";
     OptRhythm: "Ritmo dos cortes", "Rhythm of the cuts";
     AutoNote: "Algum pedido especial?", "Any special request?";
     AutoNoteHint: "Ex.: mais dinâmico, para iniciantes", "E.g. more dynamic, for beginners";

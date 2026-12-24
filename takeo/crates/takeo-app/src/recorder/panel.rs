@@ -1,8 +1,9 @@
 //! The pages that take the place of the choices on the card.
 
-use super::bar::shortcut_names;
+use super::hotkeys::ACTIONS;
 use super::{remind, shown_display, Load, Mode, Page, Shared, Thumb};
 use crate::icons::regular as ic;
+use crate::prefs;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::{elided, focus_ring, keycaps, message, segmented, Tone};
 use egui::{
@@ -16,9 +17,7 @@ crate::messages! {
     Options: "Opções e atalhos", "Options and shortcuts";
     NoWindows: "Nenhuma janela aberta. Abra o programa que você quer gravar.", "No open windows. Open the program you want to record.";
     Looking: "Procurando…", "Looking…";
-    Smooth: "Fluidez do vídeo", "Smoothness of the video";
     SmoothWhy: "60 deixa o mouse e as animações mais suaves. 30 gera arquivos menores.", "60 makes the mouse and the animations smoother. 30 makes smaller files.";
-    Fps: "{n} quadros/s", "{n} fps";
     Shortcuts: "Atalhos em qualquer programa", "Shortcuts in any program";
     Change: "Para trocar um atalho, abra as Configurações do Takeo.", "To change a shortcut, open the Settings of Takeo.";
 }
@@ -216,9 +215,10 @@ fn options(ui: &mut Ui, sh: &Shared) {
     };
     {
         let ui = &mut part(ui, r.left(), "options");
-        head(ui, t(K::Smooth));
-        let (a, b) = (tf(K::Fps, &[("n", &30)]), tf(K::Fps, &[("n", &60)]));
-        if segmented(ui, t(K::Smooth), &mut fps, &[(30, &a), (60, &b)]) {
+        let name = prefs::t(prefs::K::Fps);
+        head(ui, name);
+        let n = [30, 60].map(|n| prefs::tf(prefs::K::FpsN, &[("n", &n)]));
+        if segmented(ui, name, &mut fps, &[(30, &n[0]), (60, &n[1])]) {
             sh.state().prefs.fps = fps;
         }
         small(ui, t(K::SmoothWhy));
@@ -232,14 +232,18 @@ fn options(ui: &mut Ui, sh: &Shared) {
     let ui = &mut part(ui, r.right() - half, "shortcuts");
     head(ui, t(K::Shortcuts));
     ui.spacing_mut().item_spacing.y = 4.0;
-    for (a, name) in shortcut_names() {
+    for a in ACTIONS {
         let keys = keys.keys(a);
         if keys.is_empty() {
             continue;
         }
         ui.horizontal(|ui| {
             ui.set_height(27.0);
-            ui.label(RichText::new(name).size(13.0).color(Tokens::TEXT2));
+            ui.label(
+                RichText::new(prefs::action_name(a))
+                    .size(13.0)
+                    .color(Tokens::TEXT2),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| keycaps(ui, &keys));
         });
     }

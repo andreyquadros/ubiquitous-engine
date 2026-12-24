@@ -17,13 +17,14 @@ crate::messages! {
     Mic: "microfone", "microphone";
     System: "som do computador", "computer sound";
     Goes: "Vai para o vídeo: {what}.", "Goes into the video: {what}.";
+    Broken: "Com problema: {what}.", "Problem with: {what}.";
     StaysOut: "Fica de fora: {what}.", "Stays out: {what}.";
     TurnCamera: "Ligar a câmera", "Turn on the camera";
     TurnMic: "Ligar o microfone", "Turn on the mic";
     TurnSystem: "Gravar o som", "Record the sound";
     Turning: "Ligando…", "Starting…";
     NoMic: "Sem microfone", "No microphone";
-    NoSound: "Sem som", "No sound";
+    Muted: "Microfone mudo", "Mic is muted";
     NoVoice: "Sem voz", "No voice";
     Help: "O que fazer?", "What to do?";
 }
@@ -123,7 +124,8 @@ impl State {
     }
 }
 
-/// Side by side: what stays out of the video is crossed, and amber while there is something to turn on.
+/// Side by side: what stays out of the video is crossed, and amber while there is something to turn on. What is on and
+/// does not work has a warning beside it.
 pub fn glance(ui: &mut Ui, sh: &Shared, r: Rect) -> Response {
     let all = {
         let s = sh.state();
@@ -131,7 +133,12 @@ pub fn glance(ui: &mut Ui, sh: &Shared, r: Rect) -> Response {
         let parts = if choosing { s.chosen_parts() } else { s.parts };
         Part::ALL.map(|p| {
             let on = p.within(parts);
-            let wrong = s.lost(p).is_some() || (p == Part::Camera && s.look == Look::Failed);
+            let failed = match p {
+                Part::Camera => s.look == Look::Failed,
+                Part::Mic => false,
+                Part::System => s.deaf,
+            };
+            let wrong = on && (failed || s.lost(p).is_some());
             // The computer has none, and nobody asked for it.
             let none = match p {
                 Part::Camera => !s.prefs.camera_on && s.cameras.is_empty(),
@@ -143,22 +150,33 @@ pub fn glance(ui: &mut Ui, sh: &Shared, r: Rect) -> Response {
                 false if none => Tokens::TEXT3,
                 _ => Tokens::WARN,
             };
-            (p, on, ink)
+            (p, on, wrong, ink)
         })
     };
-    for (i, (p, on, ink)) in all.into_iter().enumerate() {
+    let h = r.height();
+    for (i, (p, on, wrong, ink)) in all.into_iter().enumerate() {
         let at = pos2(r.left() + r.width() * (i as f32 + 0.5) / 3.0, r.center().y);
-        let font = FontId::proportional(r.height());
-        ui.painter()
-            .text(at, Align2::CENTER_CENTER, p.icon(on), font, ink);
+        let sign = |at, icon, size| {
+            ui.painter()
+                .text(at, Align2::CENTER_CENTER, icon, FontId::proportional(size), ink);
+        };
+        sign(at, p.icon(on), h);
+        if wrong {
+            sign(at + vec2(0.6, -0.3) * h, ic::WARNING_CIRCLE, h * 0.6);
+        }
     }
-    let said: Vec<_> = [(K::Goes, true), (K::StaysOut, false)]
-        .into_iter()
-        .filter_map(|(k, on)| {
-            let what: Vec<_> = all.iter().filter(|a| a.1 == on).map(|a| a.0.name()).collect();
-            (!what.is_empty()).then(|| tf(k, &[("what", &what.join(", "))]))
-        })
-        .collect();
+    let said: Vec<_> = [
+        (K::Goes, true, false),
+        (K::Broken, true, true),
+        (K::StaysOut, false, false),
+    ]
+    .into_iter()
+    .filter_map(|(k, on, wrong)| {
+        let these = all.iter().filter(|a| (a.1, a.2) == (on, wrong));
+        let what: Vec<_> = these.map(|a| a.0.name()).collect();
+        (!what.is_empty()).then(|| tf(k, &[("what", &what.join(", "))]))
+    })
+    .collect();
     let said = said.join(" ");
     let resp = ui.interact(r, ui.unique_id().with("glance"), Sense::hover());
     resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, &said));
@@ -197,7 +215,7 @@ pub fn source(ui: &mut Ui, sh: &Shared, r: Rect, part: Part, level: f32) {
             let short = if m == Missing::NoVoice {
                 K::NoVoice
             } else {
-                K::NoSound
+                K::Muted
             };
             (t(short), notice::lost(m).to_owned())
         }

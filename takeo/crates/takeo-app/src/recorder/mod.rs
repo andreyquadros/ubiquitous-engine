@@ -30,7 +30,7 @@ pub use place::Spot;
 pub use remind::{remind_me, Reminder};
 
 use crate::platform::{Meter, Platform};
-use crate::said::{said, sentence};
+use crate::said::sentence;
 use crate::settings::{RecordPrefs, Settings};
 use crate::widgets::Tone;
 use camera::{Look, Order};
@@ -66,7 +66,7 @@ crate::messages! {
     NeedMic: "Libere o microfone para gravar a sua voz.", "Allow the microphone to record your voice.";
     NeedInput: "Libere o monitoramento de entrada para gravar os cliques e atalhos.", "Allow input monitoring to record clicks and shortcuts.";
     Gone: "A janela ou a tela escolhida não está mais aberta. Escolha outra.", "The window or display you chose is no longer open. Choose another.";
-    DeviceLost: "Não foi possível usar {name}. Veja se outro programa está com ele.", "Could not use {name}. Check if another program is using it.";
+    NotStarted: "A gravação não começou. {why}", "The recording did not start. {why}";
     Wait: "Um instante: ainda estou procurando a câmera e o microfone.", "One moment: I am still looking for the camera and the microphone.";
     ChooseWindow: "Escolha uma janela.", "Choose a window.";
     ChooseArea: "Escolha uma área da tela.", "Choose an area of the screen.";
@@ -86,7 +86,7 @@ pub fn explain(e: &CaptureError) -> String {
         })
         .into(),
         CaptureError::SourceGone => t(K::Gone).into(),
-        CaptureError::Device(name) => tf(K::DeviceLost, &[("name", &said(name))]),
+        CaptureError::Device(why) => tf(K::NotStarted, &[("why", &sentence(why))]),
         CaptureError::Backend(s) => sentence(s),
         CaptureError::Io(e) => sentence(e),
     }
@@ -617,7 +617,10 @@ impl State {
     }
     /// Starts it, and says when it ends.
     fn count_down(&mut self) -> Instant {
+        // Nothing is measured while it counts, and what was wrong still is.
+        let missing = std::mem::take(&mut self.status.missing);
         self.clean();
+        self.status.missing = missing;
         (self.page, self.trial, self.chime, self.aside) = (None, None, None, Aside::No);
         self.parts = Parts {
             camera: self.devices.camera.is_some(),
@@ -971,6 +974,8 @@ pub struct Recorder {
     typing: bool,
     /// The program that gets it back afterwards.
     front: Option<crate::focus::Front>,
+    /// How much the person enlarged the letters of the main window.
+    zoom: f32,
     _everywhere: crate::spaces::Everywhere,
 }
 impl Recorder {
@@ -1003,6 +1008,10 @@ impl Recorder {
             controls_wait: AtomicBool::default(),
         });
         shared.check_permissions();
+        // Our windows were measured to fit on a small display: with larger letters they would be cut.
+        let zoom = ctx.zoom_factor();
+        ctx.set_zoom_factor(1.0);
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let worker = spawn("takeo-record", {
             // The threads end when the recorder closes its side of the channels.
             let sh = shared.clone();
@@ -1024,6 +1033,7 @@ impl Recorder {
             tracked: Instant::now(),
             typing: true,
             front: crate::focus::current(),
+            zoom,
             _everywhere: crate::spaces::Everywhere::enter(),
         }
     }
@@ -1242,6 +1252,8 @@ impl Drop for Recorder {
     fn drop(&mut self) {
         // They close now: a thread that is still ending must not call one back.
         self.shared.windows.lock().clear();
+        self.shared.ctx.set_zoom_factor(self.zoom);
+        self.shared.ctx.options_mut(|o| o.zoom_with_keyboard = true);
         {
             // A test that is playing stops.
             let mut s = self.shared.state();

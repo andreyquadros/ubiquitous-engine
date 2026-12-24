@@ -487,6 +487,8 @@ const ENGLISH: &[(&str, &str)] = &[
     ("{} foi desconectado durante a gravação", "{} was disconnected during the recording"),
     ("câmera não encontrada", "camera not found"),
     ("a câmera não abriu; talvez outro programa a esteja usando", "the camera did not open; perhaps another program is using it"),
+    // On Windows a code comes after it, with words of the system.
+    ("{} (0x{})", "{} (0x{})"),
     ("a câmera não tem um formato conhecido", "the camera has no known format"),
     ("a câmera parou", "the camera stopped"),
     ("{} não ligou: {}", "{} did not turn on: {}"),
@@ -656,6 +658,11 @@ mod tests {
                 format!("{name} did not turn on: the device is not connected")
             );
         }
+        // With the code and the words of Windows at the end.
+        assert_eq!(
+            en("a câmera não ligou: a câmera não abriu; talvez outro programa a esteja usando (0xC00D3704 In use.)"),
+            "the camera did not turn on: the camera did not open; perhaps another program is using it (0xC00D3704 In use.)"
+        );
         // The system and the services speak for themselves.
         assert_eq!(
             en("sem conexão: No route to host"),

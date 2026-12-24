@@ -140,13 +140,13 @@ fn the_card_says_what_is_missing_without_being_asked() {
         let _turn = speak(lang);
         let [muted, dark, plays, turn_on] = match lang {
             Lang::PtBr => [
-                "O microfone está mudo. Ligue-o ou escolha outro.",
+                "O microfone está mudo. Tire do mudo ou troque.",
                 "A imagem está escura: a câmera pode estar tampada.",
                 "O computador está tocando som agora, e ele vai ficar de fora.",
                 "Ligar",
             ],
             Lang::En => [
-                "The mic is muted. Turn it on or choose another.",
+                "The mic is muted. Unmute it or choose another.",
                 "The picture is dark: the camera may be covered.",
                 "The computer is playing sound now, and it will be left out.",
                 "Turn on",
@@ -374,6 +374,34 @@ fn the_countdown_leaves_time_to_see_what_stays_out() {
             back(&mut h);
         }
     }
+}
+/// Nothing is measured while it counts, and a microphone that was muted on the card still is.
+#[test]
+fn the_countdown_does_not_forget_what_is_wrong() {
+    const WRONG: &str = "Com problema: microfone.";
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake {
+        voice: loud(0.0),
+        ..small_display()
+    };
+    let mut h = desk(fake, Lang::PtBr, SMALL, 1.0, |ui, sh| {
+        let counting = matches!(sh.state().phase, Phase::Countdown { .. });
+        if counting {
+            overlay::contents(ui, sh);
+        } else {
+            FRONT(ui, sh);
+        }
+    });
+    let sh = shared(&h);
+    wait(&mut h, WRONG, true);
+    sh.state().prefs.countdown = 1;
+    sh.record();
+    h.run_steps(2);
+    look(&mut h, "countdown-wrong");
+    assert!(sees(&h, WRONG));
+    // The recording finds out by itself, and until then has nothing to say.
+    until(&mut h, "recording", |_| sh.state().phase == Phase::Recording);
+    stays_quiet(&mut h);
 }
 
 // --------------------------------------------------------------------------------- the controls

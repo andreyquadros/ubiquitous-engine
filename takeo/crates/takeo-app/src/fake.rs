@@ -418,7 +418,8 @@ impl Platform for Fake {
     fn start(&self, c: RecordConfig) -> Result<Box<dyn Recording>, CaptureError> {
         self.sees()?;
         if self.start_fails.load(Relaxed) {
-            return Err(CaptureError::Device("Yeti".into()));
+            let why = "microfone: o dispositivo não está conectado";
+            return Err(CaptureError::Device(why.into()));
         }
         self.minds.store(c.mind_system, Relaxed);
         // Also when the camera is off: it may be turned on.
@@ -646,6 +647,8 @@ pub fn until<S>(h: &mut egui_kittest::Harness<S>, what: &str, mut f: impl FnMut(
     for _ in 0..600 {
         h.run_steps(1);
         if f(h.state_mut()) {
+            // It may have become true after what is on the screen was drawn.
+            h.run_steps(1);
             return;
         }
         std::thread::sleep(Duration::from_millis(5));

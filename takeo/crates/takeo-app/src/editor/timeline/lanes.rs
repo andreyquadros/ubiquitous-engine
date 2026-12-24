@@ -117,12 +117,13 @@ pub fn overlay_label(k: &OverlayKind) -> String {
         own.replace('\n', " ")
     }
 }
+/// Of a moment. Most are short, and the whole name of a camera that takes the screen would not fit.
 pub fn layout_label(l: &CameraLayout) -> &'static str {
     t(match l {
         CameraLayout::Hidden => K::LayoutHidden,
         CameraLayout::Corner { .. } => K::LayoutCorner,
         CameraLayout::Free { .. } => K::LayoutFree,
-        CameraLayout::Full => K::LayoutFull,
+        CameraLayout::Full => K::CameraFull,
         CameraLayout::Split { .. } => K::LayoutSplit,
     })
 }
@@ -221,12 +222,7 @@ impl Lanes {
                     Sel::Camera(c.id.clone()),
                     &c.span,
                     ic::USER_RECTANGLE,
-                    // Most moments are short, and the whole name would not fit.
-                    match c.layout {
-                        CameraLayout::Full => t(K::CameraFull),
-                        _ => layout_label(&c.layout),
-                    }
-                    .into(),
+                    layout_label(&c.layout).into(),
                 )
             })
             .collect();

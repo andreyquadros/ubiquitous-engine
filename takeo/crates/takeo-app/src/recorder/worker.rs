@@ -134,6 +134,8 @@ fn session(sh: &Arc<Shared>, rx: &Receiver<Job>, req: &Request, at: Instant) -> 
             Err(RecvTimeoutError::Timeout) => break,
         }
     }
+    // The recording finds out by itself.
+    sh.state().status.missing.clear();
     sh.set_phase(Phase::Starting);
     let started = match begin(sh, req) {
         Ok(s) => s,

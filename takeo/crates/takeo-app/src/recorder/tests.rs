@@ -244,6 +244,63 @@ fn the_card_in_every_state() {
     }
 }
 
+/// Its sign is amber, and the words must not say the contrary.
+#[test]
+fn what_is_broken_is_not_said_to_go_into_the_video() {
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        let fake = Fake {
+            camera_fails: true.into(),
+            ..Default::default()
+        };
+        let mut h = desk(fake, lang, setup::SIZE, 1.0, FRONT);
+        let sh = shared(&h);
+        until(&mut h, "refused", |_| sh.state().look == Look::Failed);
+        h.run_steps(2);
+        let [camera, both] = match lang {
+            Lang::PtBr => [
+                "Vai para o vídeo: microfone, som do computador. Com problema: câmera.",
+                "Vai para o vídeo: microfone. Com problema: câmera, som do computador.",
+            ],
+            Lang::En => [
+                "Goes into the video: microphone, computer sound. Problem with: camera.",
+                "Goes into the video: microphone. Problem with: camera, computer sound.",
+            ],
+        };
+        assert!(sees(&h, camera));
+        sh.state().deaf = true;
+        h.run_steps(2);
+        assert!(sees(&h, both));
+    }
+}
+
+/// The keys of a Mac have longer names, and whoever changed the shortcut may have chosen more of them.
+#[test]
+fn the_keys_beside_the_button_cover_nothing() {
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        let mut h = desk(Fake::default(), lang, setup::SIZE, 1.0, FRONT);
+        let sh = shared(&h);
+        for (keys, fits) in [
+            ("ctrl+alt+KeyR", true),
+            // Almost as wide as the Ctrl Option R of a Mac.
+            ("ctrl+alt+Home", true),
+            ("ctrl+alt+shift+super+PageDown", false),
+        ] {
+            sh.state().shortcuts.set(Action::Record, keys.into());
+            h.run_steps(2);
+            let options = h.get_by_label(setup::t(setup::K::Options)).rect();
+            let keys = sh.state().shortcuts.text(Action::Record);
+            let keys = h.query_by_label(&keys).map(|k| k.rect());
+            assert!(
+                keys.is_none_or(|k| !k.intersects(options)),
+                "{lang:?}: {keys:?} over {options:?}"
+            );
+            assert_eq!(keys.is_some(), fits, "{lang:?}");
+        }
+    }
+}
+
 #[test]
 fn the_controls_in_every_state() {
     for (l, lang) in LANGS {
@@ -733,8 +790,34 @@ fn a_device_that_fails_goes_back_to_the_choices_and_leaves_nothing_behind() {
         let s = sh.state();
         s.phase == Phase::Setup && s.notice.is_some()
     });
-    assert!(sh.state().current_notice().is_some_and(|n| n.1.contains("Yeti")));
+    let why = sh.state().current_notice().map(|n| n.1.to_owned());
+    let whole = "A gravação não começou. Microfone: o dispositivo não está conectado.";
+    assert_eq!(why.as_deref(), Some(whole));
     assert_eq!(std::fs::read_dir(h.state().folder.path()).unwrap().count(), 0);
+}
+
+/// Windows ends with a code and with words of its own, and the Mac begins with the name of the device.
+#[test]
+fn why_a_recording_did_not_start_is_said_in_one_language() {
+    let all = [
+        (
+            "a câmera não abriu; talvez outro programa a esteja usando (0xC00D3704 In use.)",
+            "A gravação não começou. A câmera não abriu; talvez outro programa a esteja usando (0xC00D3704 In use.).",
+            "The recording did not start. The camera did not open; perhaps another program is using it (0xC00D3704 In use.).",
+        ),
+        (
+            "câmera: o dispositivo não está conectado",
+            "A gravação não começou. Câmera: o dispositivo não está conectado.",
+            "The recording did not start. Camera: the device is not connected.",
+        ),
+    ];
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        for (why, pt, en) in all {
+            let said = explain(&CaptureError::Device(why.into()));
+            assert_eq!(said, if lang == Lang::En { en } else { pt });
+        }
+    }
 }
 
 #[test]
@@ -853,6 +936,36 @@ fn shortcuts_do_what_the_buttons_do() {
     act(&h, Action::Record);
     until(&mut h, "finished", |d| d.end.is_some());
     assert!(said(&h).contains(&Said::Marked));
+}
+
+/// On the card the words of the settings, and in those of a shortcut the ones of the button that does the same.
+#[test]
+fn an_option_has_the_same_words_everywhere() {
+    use crate::prefs::{self, K};
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        let mut h = desk(Fake::default(), lang, setup::SIZE, 1.0, FRONT);
+        shared(&h).open(Some(Page::Options));
+        h.run_steps(2);
+        let sixty = prefs::tf(K::FpsN, &[("n", &60)]);
+        h.get_by_label(&format!("{}: {sixty}", prefs::t(K::Fps)));
+        for (a, button) in [
+            (Action::Record, setup::t(setup::K::Record)),
+            (Action::Pause, bar::t(bar::K::Pause)),
+            (Action::Restart, bar::t(bar::K::Restart)),
+            (Action::Mark, bar::t(bar::K::Zoom)),
+            (Action::Pen, bar::t(bar::K::Pen)),
+            (Action::Board, bar::t(bar::K::Board)),
+            (Action::Clear, overlay::clear_name()),
+        ] {
+            let name = prefs::action_name(a);
+            assert!(sees(&h, name), "{name}");
+            assert!(
+                name.to_lowercase().contains(&button.to_lowercase()),
+                "{name}: {button}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1194,7 +1307,7 @@ fn when_it_cannot_start_over_the_card_comes_back_and_says_why() {
         s.phase == Phase::Setup && s.notice.is_some()
     });
     h.run_steps(2);
-    assert!(sees(&h, "Não foi possível usar Yeti"));
+    assert!(sees(&h, "A gravação não começou."));
     assert!(projects(&h).is_empty());
     // And everything on it is alive again.
     until(&mut h, "camera", |_| sh.state().look == Look::Live);
@@ -1837,6 +1950,35 @@ impl Desktop {
         let drawn = out.shapes.iter().any(|s| s.shape != egui::Shape::Noop);
         (drawn, out.viewport_output[&id].commands.clone())
     }
+}
+
+/// Its windows were measured to fit on small displays: larger letters would be cut there.
+#[test]
+fn letters_enlarged_with_the_keyboard_wait_outside_the_recorder() {
+    let ctx = Desktop::new().ctx;
+    // How large the letters are after this key. It counts from the next pass on.
+    let press = |key: Option<Key>| {
+        let event = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        for events in [key.map(event).into_iter().collect(), vec![]] {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |_| {}).textures_delta.clear();
+        }
+        ctx.zoom_factor()
+    };
+    assert_eq!(press(Some(Key::Equals)), 1.1);
+    let rec = Recorder::open(&ctx, Arc::new(Fake::default()), &Settings::default(), None);
+    assert_eq!([press(None), press(Some(Key::Equals))], [1.0, 1.0]);
+    drop(rec);
+    assert_eq!([press(None), press(Some(Key::Equals))], [1.1, 1.2]);
 }
 
 /// The system gives it to the window that is pressed, and has the mouse until the end of a drag, which it does not tell.

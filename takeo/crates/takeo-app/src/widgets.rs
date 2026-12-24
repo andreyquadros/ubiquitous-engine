@@ -278,19 +278,24 @@ pub fn link(ui: &mut Ui, text: &str) -> Response {
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+fn keycap(ui: &Ui, key: &str) -> (std::sync::Arc<egui::Galley>, f32) {
+    let g = ui.painter().layout_no_wrap(key.into(), mono(11.0), Tokens::TEXT2);
+    let wide = (g.size().x + 10.0).max(20.0);
+    (g, wide)
+}
+/// How much room `keycaps` takes.
+pub fn keys_width(ui: &Ui, keys: &[String]) -> f32 {
+    let all = keys.iter().map(|k| keycap(ui, k).1 + 4.0).sum::<f32>();
+    (all - 4.0).max(0.0)
+}
 /// A shortcut as keys: `Ctrl Alt R`.
 pub fn keycaps(ui: &mut Ui, keys: &[String]) {
-    let all: Vec<_> = keys
-        .iter()
-        .map(|k| ui.painter().layout_no_wrap(k.clone(), mono(11.0), Tokens::TEXT2))
-        .collect();
-    let wide = |g: &std::sync::Arc<egui::Galley>| (g.size().x + 10.0).max(20.0);
-    let width = all.iter().map(|g| wide(g) + 4.0).sum::<f32>() - 4.0;
-    let (r, resp) = ui.allocate_exact_size(vec2(width.max(0.0), 20.0), Sense::hover());
+    let (r, resp) = ui.allocate_exact_size(vec2(keys_width(ui, keys), 20.0), Sense::hover());
     resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, keys.join(" ")));
     let mut x = r.left();
-    for g in all {
-        let k = Rect::from_min_size(pos2(x, r.top()), vec2(wide(&g), 20.0));
+    for k in keys {
+        let (g, wide) = keycap(ui, k);
+        let k = Rect::from_min_size(pos2(x, r.top()), vec2(wide, 20.0));
         x = k.right() + 4.0;
         ui.painter().rect(
             k,

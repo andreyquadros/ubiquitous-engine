@@ -17,7 +17,7 @@ crate::messages! {
     WelcomeHelp: "Você grava do seu jeito, com erros e pausas. No final, o vídeo já vem com cortes, zoom e legendas.", "Record it your way, slips and pauses included. When you stop, the video already has cuts, zoom and captions.";
     Language: "Idioma do programa", "App language";
     Permissions: "O macOS precisa da sua permissão", "macOS needs your permission";
-    PermissionsHelp: "O Takeo só usa a tela, a câmera e o microfone enquanto você grava.", "Takeo only uses the screen, the camera and the microphone while you record.";
+    PermissionsHelp: "O Takeo só usa a tela, a câmera e o microfone com o gravador aberto.", "Takeo only uses the screen, the camera and the microphone while the recorder is open.";
     Screen: "Gravar a tela", "Record the screen";
     ScreenHelp: "Obrigatória. O macOS pode pedir para reabrir o Takeo.", "Required. macOS may ask you to reopen Takeo.";
     Mic: "Usar o microfone", "Use the microphone";

@@ -6,6 +6,7 @@ use super::engine::Engine;
 use super::kit;
 use super::text::*;
 use crate::icons::regular as ic;
+use crate::prefs;
 use crate::said::{said, sentence};
 use crate::theme::{display, semibold, Tokens};
 use egui::{Align, Layout, RichText, Ui};
@@ -247,26 +248,27 @@ pub fn stillness(ui: &mut Ui, still: &mut Us) {
     kit::segments(ui, t(K::MouseStill), still, &all);
 }
 
-/// `camera`: whether the person was filmed.
+/// `camera`: whether the person was filmed. In the settings the same choices, with the same names, are for every video.
 fn choices(ui: &mut Ui, o: &mut AutoEditOptions, camera: bool) {
     kit::halves(ui, |c| {
+        use prefs::{t, K};
         let ui = &mut c[0];
         ui.spacing_mut().item_spacing.y = 2.0;
-        kit::switch(ui, t(K::OptSilences), &mut o.cut_silences);
-        kit::switch(ui, t(K::OptFillers), &mut o.remove_fillers);
-        kit::switch(ui, t(K::OptRetakes), &mut o.remove_retakes);
+        kit::switch(ui, t(K::Silences), &mut o.cut_silences);
+        kit::switch(ui, t(K::Fillers), &mut o.remove_fillers);
+        kit::switch(ui, t(K::Retakes), &mut o.remove_retakes);
         let mut fast = o.idle_speed > 1.0;
-        if kit::switch(ui, t(K::OptIdle), &mut fast).changed() {
+        if kit::switch(ui, t(K::Idle), &mut fast).changed() {
             o.idle_speed = if fast { 4.0 } else { 1.0 };
         }
-        kit::switch(ui, t(K::LaneMusic), &mut o.music);
+        kit::switch(ui, t(K::Music), &mut o.music);
         let ui = &mut c[1];
         ui.spacing_mut().item_spacing.y = 2.0;
-        kit::switch(ui, t(K::OptZooms), &mut o.zooms);
-        kit::switch(ui, t(K::OptFull), &mut o.full_screen);
-        kit::switch(ui, t(K::OptCamera), &mut o.camera_layouts);
-        kit::switch(ui, t(K::LaneCaptions), &mut o.captions);
-        kit::switch(ui, t(K::OptOpening), &mut o.opening_card);
+        kit::switch(ui, t(K::Zooms), &mut o.zooms);
+        kit::switch(ui, t(K::Full), &mut o.full_screen);
+        kit::switch(ui, t(K::Layouts), &mut o.camera_layouts);
+        kit::switch(ui, t(K::Captions), &mut o.captions);
+        kit::switch(ui, t(K::Opening), &mut o.opening_card);
     });
     if o.cut_silences {
         ui.add_space(4.0);
@@ -289,7 +291,7 @@ fn choices(ui: &mut Ui, o: &mut AutoEditOptions, camera: bool) {
     }
     if camera && o.camera_layouts {
         ui.add_space(4.0);
-        kit::switch(ui, t(K::OptTalk), &mut o.talk_full);
+        kit::switch(ui, prefs::t(prefs::K::Talk), &mut o.talk_full);
         if o.talk_full {
             stillness(ui, &mut o.talk_after);
         }
