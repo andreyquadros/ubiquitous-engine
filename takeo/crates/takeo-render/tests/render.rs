@@ -4,7 +4,7 @@ use parking_lot::{Mutex, MutexGuard};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::model::{Align, CursorSkin, FontFamily};
 use takeo_core::scene::*;
@@ -644,6 +644,37 @@ fn a_landscape_covers_every_shape_of_video() {
             .sum();
         assert!(apart < 2 * want.len() as u64, "{w}×{h}: {apart}");
     }
+}
+
+/// The preview draws for as long as it is told to: an editor at rest would never rest.
+#[test]
+fn a_landscape_given_up_while_it_opens_is_no_reason_to_go_on_drawing() {
+    let mut r = renderer();
+    let show = |r: &mut Renderer, path: &str| {
+        let picture = Image {
+            path: path.into(),
+            rect: Rect::new(0.0, 0.0, 1000.0, 600.0),
+            radius: 0.0,
+            cover: true,
+            blur: 0.0,
+            rotation: 0.0,
+            opacity: 1.0,
+        };
+        let frame = Frame {
+            width: 1000,
+            height: 600,
+            layers: vec![Draw::Image(picture)],
+        };
+        r.render(&frame, &mut Source::default()).expect("rendered");
+    };
+    show(&mut r, "builtin:scenery/lagoon");
+    let start = Instant::now();
+    while !r.needs_repaint() {
+        assert!(start.elapsed() < Duration::from_secs(60), "never opened");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    show(&mut r, "");
+    assert!(!r.needs_repaint());
 }
 
 // ---------------------------------------------------------------------------------------------- text

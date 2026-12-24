@@ -229,7 +229,7 @@ impl Renderer {
             return Err(RenderError::Gpu("nada foi desenhado".into()));
         };
         self.atlas.begin_frame();
-        self.images.begin_frame();
+        self.images.begin_frame(&self.gpu, &self.pipes);
         self.cursors.begin_frame();
         self.videos.begin_frame(&mut self.pool);
         self.blurs.begin_frame(&mut self.pool);

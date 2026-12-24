@@ -61,13 +61,19 @@ impl Images {
     pub fn forget(&mut self) {
         self.map.clear();
     }
-    pub fn begin_frame(&mut self) {
+    pub fn begin_frame(&mut self, gpu: &Gpu, pipes: &Pipes) {
         self.clock += 1;
         let size = |e: &Entry| if let Entry::Ready(p) = e { p.bytes } else { 0 };
         if self.map.values().map(size).sum::<u64>() > BUDGET {
             let last = self.clock - 1;
             self.map
                 .retain(|_, e| !matches!(e, Entry::Ready(p) if p.used < last));
+        }
+        // Even when nothing shows it any more: while it waits here, `sharper` asks for another drawing.
+        if let Some((of, work)) = self.opening.take_if(|(_, work)| work.is_finished()) {
+            if let Ok(img) = work.join() {
+                self.keep(gpu, pipes, of, &img);
+            }
         }
     }
     /// `rect` is where it goes, which tells how big a landscape has to be.
@@ -118,11 +124,6 @@ impl Images {
             .into_iter()
             .find(|w| width <= *w as f32)
             .unwrap_or(3840);
-        if let Some((of, work)) = self.opening.take_if(|(_, work)| work.is_finished()) {
-            if let Ok(img) = work.join() {
-                self.keep(gpu, pipes, of, &img);
-            }
-        }
         let known = self.scenery.iter().position(|(slug, _)| *slug == s.slug);
         let have = known.map_or(0, |i| self.scenery[i].1.surface.size.0);
         if have < need {
@@ -389,6 +390,7 @@ mod tests {
         let mut all = Images::new(PathBuf::new());
         let width = |all: &mut Images, slug: &str, w: f32, h: f32| {
             let path = format!("{}{slug}", takeo_scenery::PREFIX);
+            all.begin_frame(&gpu, &pipes);
             let p = all.get(&gpu, &pipes, &path, Rect::new(0.0, 0.0, w, h))?;
             Some(p.surface.size.0)
         };
