@@ -60,9 +60,8 @@ fn desk(fake: Fake, lang: Lang, size: Vec2, ppp: f32, paint: Paint) -> Harness<'
             },
             desk,
         );
-    until(&mut h, "loaded", |d| {
-        let s = d.rec.as_ref().unwrap().shared.state();
-        s.loaded.is_some() && !s.mics.is_empty()
+    until(&mut h, "listed", |d| {
+        d.rec.as_ref().unwrap().shared.state().listed
     });
     h
 }
@@ -1066,19 +1065,21 @@ fn starting_over_counts_down_again_and_may_be_given_up() {
     assert_eq!((started(&h.state().fake), projects(&h).len()), (1, 0));
 }
 
+/// Closes the recorder and opens another one.
+fn reopen(h: &mut Harness<Desk>, project: Option<(ProjectDir, String)>) -> Arc<Shared> {
+    let d = h.state_mut();
+    let ctx = d.rec.take().unwrap().shared.ctx.clone();
+    d.rec = Some(Recorder::open(&ctx, d.fake.clone(), &d.settings, project));
+    shared(h)
+}
 /// A project that already has a recording, open in the recorder.
 fn adding(h: &mut Harness<Desk>) -> PathBuf {
     let path = h.state().folder.path().join("Aula.takeo");
     std::fs::create_dir_all(&path).unwrap();
     std::fs::write(path.join("take-1-screen.mp4"), vec![0; 5000]).unwrap();
     save(&path, "Aula");
-    let d = h.state_mut();
-    let ctx = d.rec.take().unwrap().shared.ctx.clone();
-    let project = Some((ProjectDir { dir: path.clone() }, "Aula".into()));
-    d.rec = Some(Recorder::open(&ctx, d.fake.clone(), &d.settings, project));
-    until(h, "loaded", |d| {
-        d.rec.as_ref().unwrap().shared.state().loaded.is_some()
-    });
+    let sh = reopen(h, Some((ProjectDir { dir: path.clone() }, "Aula".into())));
+    until(h, "listed", |_| sh.state().listed);
     path
 }
 fn save(project: &std::path::Path, name: &str) {
@@ -1131,6 +1132,31 @@ fn when_it_cannot_start_over_the_card_comes_back_and_says_why() {
     // And everything on it is alive again.
     until(&mut h, "camera", |_| sh.state().look == Look::Live);
     until(&mut h, "microphone", |_| sh.meter.lock().is_some());
+}
+
+#[test]
+fn nothing_is_left_out_because_the_devices_were_still_being_listed() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    h.state().fake.slow.store(true, Relaxed);
+    let sh = reopen(&mut h, None);
+    until(&mut h, "the card", |_| sh.state().loaded.is_some());
+    h.run_steps(2);
+    // Nothing is known of them yet, which is not the same as there being none.
+    look(&mut h, "card-listing-pt");
+    assert!(sees(&h, "Procurando…"));
+    assert!(!sees(&h, "Nenhum microfone conectado") && !sees(&h, "Nenhuma câmera conectada"));
+    sh.record();
+    h.run_steps(2);
+    assert_eq!(sh.state().phase, Phase::Setup);
+    assert!(sees(&h, "Um instante"));
+    assert_eq!(started(&h.state().fake), 0);
+    h.state().fake.slow.store(false, Relaxed);
+    until(&mut h, "listed", |_| sh.state().listed);
+    start(&mut h);
+    let last = said(&h).pop();
+    let (camera, mic) = (Some("cam".into()), Some("yeti".into()));
+    assert_eq!(last, Some(Said::Started("Display(1)".into(), camera, mic, true)));
 }
 
 #[test]
@@ -1576,11 +1602,8 @@ fn what_was_chosen_is_there_the_next_time() {
     let kept: Settings = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
     assert_eq!(kept, h.state().settings);
 
-    let d = h.state_mut();
-    d.settings = kept;
-    let ctx = d.rec.take().unwrap().shared.ctx.clone();
-    d.rec = Some(Recorder::open(&ctx, d.fake.clone(), &d.settings, None));
-    let sh = shared(&h);
+    h.state_mut().settings = kept;
+    let sh = reopen(&mut h, None);
     until(&mut h, "loaded", |_| sh.state().window.is_some());
     until(&mut h, "microphone", |_| {
         sh.meter.lock().as_ref().is_some_and(|m| m.0 == "mac")
@@ -1760,7 +1783,7 @@ fn no_window_opens_that_nobody_declared() {
                 rec.logic(ctx, &mut settings);
                 rec.show(ctx);
             });
-            if rec.phase() == phase && now == windows {
+            if rec.phase() == phase && now == windows && sh.state().listed {
                 return;
             }
             std::thread::sleep(Duration::from_millis(10));

@@ -43,6 +43,8 @@ pub struct Fake {
     pub voice: f32,
     pub system: f32,
     pub deaf: AtomicBool,
+    /// While this is true, the lists of devices and the sound of the computer do not come.
+    pub slow: AtomicBool,
     /// Everything that was played, when there are speakers.
     pub played: Mutex<Vec<Sound>>,
     pub speakers: bool,
@@ -100,6 +102,7 @@ impl Default for Fake {
             voice: 0.35,
             system: 0.5,
             deaf: Default::default(),
+            slow: Default::default(),
             played: Default::default(),
             speakers: true,
             mic_waits: Default::default(),
@@ -274,6 +277,11 @@ impl Fake {
             _ => Err(CaptureError::Permission(p)),
         }
     }
+    fn takes_its_time(&self) {
+        while self.slow.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 impl Platform for Fake {
     fn displays(&self) -> Result<Vec<DisplayInfo>, CaptureError> {
@@ -303,6 +311,7 @@ impl Platform for Fake {
             .collect())
     }
     fn cameras(&self) -> Result<Vec<DeviceInfo>, CaptureError> {
+        self.takes_its_time();
         Ok(self.cameras.lock().clone())
     }
     fn microphones(&self) -> Result<Vec<DeviceInfo>, CaptureError> {
@@ -333,6 +342,7 @@ impl Platform for Fake {
     }
     fn listen_system(&self) -> Result<Box<dyn Level>, CaptureError> {
         self.sees()?;
+        self.takes_its_time();
         if self.deaf.load(Relaxed) {
             return Err(CaptureError::Backend("O som do computador não respondeu.".into()));
         }

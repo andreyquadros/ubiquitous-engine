@@ -632,6 +632,14 @@ fn pick(ui: &mut Ui, name: &str, all: &[DeviceInfo], now: &Option<String>) -> Op
     });
     picked
 }
+/// There is no device of a kind, or nobody knows yet.
+fn none(ui: &mut Ui, listed: bool, why: K) {
+    if listed {
+        message(ui, Tone::Info, t(why));
+    } else {
+        hint(ui, t(K::Looking));
+    }
+}
 /// What is wrong with a device, and the button that solves it.
 fn trouble(ui: &mut Ui, why: &str, solve: &str) -> bool {
     let mut clicked = false;
@@ -646,10 +654,11 @@ fn trouble(ui: &mut Ui, why: &str, solve: &str) -> bool {
 }
 
 fn camera(ui: &mut Ui, sh: &Shared) {
-    let (all, mut on, now, blocked, failed) = {
+    let (all, listed, mut on, now, blocked, failed) = {
         let s = sh.state();
         (
             s.cameras.clone(),
+            s.listed,
             s.prefs.camera_on,
             s.prefs.camera.clone(),
             s.missing.contains(&Permission::Camera),
@@ -671,8 +680,7 @@ fn camera(ui: &mut Ui, sh: &Shared) {
         return;
     }
     if all.is_empty() {
-        message(ui, Tone::Info, t(K::NoCamera));
-        return;
+        return none(ui, listed, K::NoCamera);
     }
     let failed = failed && on;
     let mut picked = None;
@@ -699,10 +707,11 @@ fn camera(ui: &mut Ui, sh: &Shared) {
 }
 
 fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
-    let (all, mut on, now, blocked, trial) = {
+    let (all, listed, mut on, now, blocked, trial) = {
         let s = sh.state();
         (
             s.mics.clone(),
+            s.listed,
             s.prefs.mic_on,
             s.prefs.mic.clone(),
             s.missing.contains(&Permission::Microphone),
@@ -724,8 +733,7 @@ fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
         return;
     }
     if all.is_empty() {
-        message(ui, Tone::Info, t(K::NoMic));
-        return;
+        return none(ui, listed, K::NoMic);
     }
     if let Some(id) = pick(ui, t(K::Mic), &all, &now) {
         {

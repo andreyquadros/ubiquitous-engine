@@ -60,6 +60,7 @@ crate::messages! {
     NeedInput: "Libere o monitoramento de entrada para gravar os cliques e atalhos.", "Allow input monitoring to record clicks and shortcuts.";
     Gone: "A janela ou a tela escolhida não está mais aberta. Escolha outra.", "The window or display you chose is no longer open. Choose another.";
     DeviceLost: "Não foi possível usar {name}. Veja se outro programa está com ele.", "Could not use {name}. Check if another program is using it.";
+    Wait: "Um instante: ainda estou procurando a câmera e o microfone.", "One moment: I am still looking for the camera and the microphone.";
     ChooseWindow: "Escolha uma janela.", "Choose a window.";
     ChooseArea: "Escolha uma área da tela.", "Choose an area of the screen.";
     NoDisplay: "Nenhuma tela foi encontrada.", "No display was found.";
@@ -150,7 +151,9 @@ pub struct State {
     pub windows: Vec<WindowInfo>,
     pub cameras: Vec<DeviceInfo>,
     pub mics: Vec<DeviceInfo>,
-    /// `None` until the lists arrive.
+    /// Those two arrived. Until then, empty does not mean that there is none.
+    pub listed: bool,
+    /// The same for the displays and the windows.
     pub loaded: Option<Result<(), String>>,
     pub thumbs: HashMap<Thumb, egui::TextureHandle>,
     /// What is going to be recorded, as it was a moment ago.
@@ -214,7 +217,6 @@ pub struct Shared {
 #[derive(PartialEq)]
 enum Load {
     Sources,
-    Devices,
     /// What is going to be recorded was changed.
     Picture,
     /// Opens the chosen microphone and the sound of the computer, or closes them.
@@ -499,6 +501,10 @@ impl State {
         if self.missing.contains(&Permission::Screen) {
             return Err(needs(Permission::Screen));
         }
+        // The shortcut that opens the recorder also starts it, and may be pressed twice: what is on would be left out.
+        if !self.listed && (self.prefs.camera_on || self.prefs.mic_on) {
+            return Err(t(K::Wait).into());
+        }
         let source = source(self).map_err(|k| t(k).to_owned())?;
         let (area, on) = place(self, &source)
             .map(|(area, d)| (area, d.clone()))
@@ -639,13 +645,11 @@ fn loader(sh: &Arc<Shared>, rx: &Receiver<Load>) {
         if due || all.contains(&Load::Sources) {
             sources(sh);
         }
-        if due || all.contains(&Load::Devices) {
-            devices(sh);
-        }
         if due {
+            devices(sh);
             lists = Instant::now() + LISTS;
         }
-        if due || all.contains(&Load::Sound) || all.contains(&Load::Devices) {
+        if due || all.contains(&Load::Sound) {
             listen(sh);
         }
         let changed = all.contains(&Load::Picture) || all.contains(&Load::Sources);
@@ -667,8 +671,8 @@ fn devices(sh: &Shared) {
     }
     let (cameras, mics) = (cameras.unwrap_or_default(), mics.unwrap_or_default());
     let mut s = sh.state();
-    if (&s.cameras, &s.mics) != (&cameras, &mics) {
-        (s.cameras, s.mics) = (cameras, mics);
+    if (s.listed, &s.cameras, &s.mics) != (true, &cameras, &mics) {
+        (s.listed, s.cameras, s.mics) = (true, cameras, mics);
         drop(s);
         sh.look_again();
     }
@@ -1139,6 +1143,7 @@ impl State {
             windows: vec![],
             cameras: vec![],
             mics: vec![],
+            listed: false,
             loaded: None,
             thumbs: HashMap::new(),
             picture: None,
