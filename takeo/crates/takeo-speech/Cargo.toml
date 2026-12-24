@@ -9,19 +9,14 @@ authors.workspace = true
 
 [dependencies]
 takeo-core.workspace = true
-# Only for the proxy of the system settings.
-takeo-ai.workspace = true
+takeo-fetch.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 num_cpus = "1.17"
-fs4 = "1.1"
 libc = "0.2"
-sha2 = "0.10"
-ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls-no-provider", "socks-proxy"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 whisper-rs = "0.16"
 
 [target.'cfg(target_os = "macos")'.dependencies]

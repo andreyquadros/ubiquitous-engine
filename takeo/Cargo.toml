@@ -20,8 +20,10 @@ takeo-capture = { path = "crates/takeo-capture" }
 takeo-render = { path = "crates/takeo-render" }
 takeo-engine = { path = "crates/takeo-engine" }
 takeo-ai = { path = "crates/takeo-ai" }
+takeo-fetch = { path = "crates/takeo-fetch" }
 takeo-speech = { path = "crates/takeo-speech" }
 takeo-scenery = { path = "crates/takeo-scenery" }
+takeo-update = { path = "crates/takeo-update" }
 
 anyhow = "1.0"
 bytemuck = { version = "1.21", features = ["derive"] }

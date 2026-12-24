@@ -13,6 +13,7 @@ use crate::recorder::{worker, Outcome, Recorder};
 use crate::said::said;
 use crate::settings::{Settings, Shortcuts};
 use crate::theme::{display, Tokens};
+use crate::update::Update;
 use crate::voice::Voice;
 use crate::widgets::{button, Kind, Tone};
 use egui::{vec2, Align2, FontId, Frame, Margin, RichText, Stroke, ViewportCommand, ViewportId};
@@ -49,6 +50,7 @@ crate::messages! {
     StopLoses: "Se você sair agora, isso para e o resultado se perde.", "If you leave now it stops, and its result is lost.";
     CloseStay: "Continuar aqui", "Stay here";
     CloseLeave: "Fechar", "Close";
+    RestartFailed: "Não foi possível atualizar. {why}", "Could not update. {why}";
 }
 
 /// What every screen may use.
@@ -150,6 +152,8 @@ enum Choosing {
 #[derive(Clone)]
 pub(crate) enum Next {
     Close,
+    /// Closes, and opens again in the new version.
+    Restart,
     Home,
     Open(Vec<PathBuf>),
     Record(Option<ProjectDir>),
@@ -173,6 +177,7 @@ pub struct App {
     pub onboarding: Onboarding,
     pub library: Library,
     voice: Voice,
+    pub(crate) update: Update,
     platform: Arc<dyn Platform>,
     query: String,
     hotkeys: Option<Hotkeys>,
@@ -214,7 +219,7 @@ impl App {
     pub fn with(
         cc: &eframe::CreationContext,
         platform: Arc<dyn Platform>,
-        settings: Settings,
+        mut settings: Settings,
     ) -> anyhow::Result<Self> {
         let ctx = &cc.egui_ctx;
         crate::theme::install(ctx);
@@ -224,6 +229,7 @@ impl App {
             .ok_or_else(|| anyhow::anyhow!("sem placa de vídeo"))?;
         crate::i18n::set(settings.lang.unwrap_or_else(crate::i18n::from_system));
         let library = Library::new(ctx, platform.clone());
+        let kept = settings.clone();
         Ok(Self {
             screen: if settings.onboarded {
                 Screen::Home
@@ -237,6 +243,7 @@ impl App {
             onboarding: Onboarding::default(),
             library,
             voice: Voice::new(platform.clone()),
+            update: Update::new(platform.clone(), &mut settings),
             platform,
             query: String::new(),
             hotkeys: None,
@@ -248,7 +255,7 @@ impl App {
             work: None,
             notice: None,
             key: None,
-            kept: settings.clone(),
+            kept,
             changed: None,
             closing: None,
             leaving: false,
@@ -353,9 +360,22 @@ impl App {
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
             }
+            Next::Restart => self.restart(ctx),
             Next::Home => self.go(ctx, Go::Home),
             Next::Open(files) => self.open(ctx, files),
             Next::Record(dir) => self.go(ctx, Go::Record(dir)),
+        }
+    }
+    fn restart(&mut self, ctx: &egui::Context) {
+        if !self.may_leave(Next::Restart) {
+            return;
+        }
+        match self.update.install(true) {
+            Ok(()) => {
+                self.leaving = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            Err(e) => self.say(Tone::Bad, tf(K::RestartFailed, &[("why", &said(&e))])),
         }
     }
     /// Why it could not be saved.
@@ -509,12 +529,13 @@ impl App {
     fn act(&mut self, ctx: &egui::Context, frame: &eframe::Frame, act: Act) {
         match act {
             Act::Record => self.go(ctx, Go::Record(None)),
-            Act::Settings => self.go(ctx, Go::Settings(prefs::Tab::General)),
+            Act::Settings(tab) => self.go(ctx, Go::Settings(tab)),
             Act::Open(p) => self.open(ctx, vec![p]),
             Act::Pick => self.pick(Choosing::Open, frame, ctx),
             Act::Forget(p) => self.shell.settings.recent.retain(|r| *r != p),
             Act::Reveal(p) => self.reveal(&p),
             Act::Recover(p) => self.recover(ctx, p),
+            Act::Restart => self.restart(ctx),
         }
     }
     fn reveal(&mut self, p: &Path) {
@@ -743,7 +764,7 @@ impl App {
         }
         if let Some(q) = self.closing.take() {
             let (mut stay, mut leave) = (false, false);
-            let closes = matches!(q.then, Next::Close);
+            let closes = matches!(q.then, Next::Close | Next::Restart);
             let (title, loses, yes) = if q.unsaved {
                 (K::UnsavedTitle, K::UnsavedLoses, K::UnsavedLeave)
             } else if closes {
@@ -847,6 +868,11 @@ impl eframe::App for App {
         if let Some(e) = &mut self.editor {
             e.logic(ctx, &mut self.shell);
         }
+        if self.recorder.is_some() {
+            self.update.stop();
+        }
+        let busy = self.recorder.is_some() || self.editor.as_ref().is_some_and(|e| e.busy().is_some());
+        self.update.poll(ctx, self.shell.settings.auto_update, !busy);
         self.keep_settings(ctx);
         self.close(ctx);
         if let Some(r) = &self.recorder {
@@ -873,12 +899,14 @@ impl eframe::App for App {
                 let mut tools = prefs::Tools {
                     platform: &self.platform,
                     voice: &mut self.voice,
+                    update: &mut self.update,
                     taken: &self.taken,
                 };
                 match self.prefs.ui(ui, &mut self.shell, &mut tools) {
                     Some(prefs::Ask::Back) => self.screen = self.before,
                     Some(prefs::Ask::PickFolder) => self.pick(Choosing::Folder, frame, &ctx),
                     Some(prefs::Ask::PickLogo) => self.pick(Choosing::Logo, frame, &ctx),
+                    Some(prefs::Ask::Restart) => self.restart(&ctx),
                     None => {}
                 }
             }
@@ -896,6 +924,8 @@ impl eframe::App for App {
                     library: &self.library,
                     query: &mut self.query,
                     keys: self.shell.settings.shortcuts.keys(Action::Record),
+                    update: &mut self.update,
+                    automatic: self.shell.settings.auto_update,
                 }
                 .ui(ui);
                 if let Some(a) = act {
@@ -918,6 +948,11 @@ impl eframe::App for App {
         self.recorder = None;
         if self.shell.settings != self.kept {
             self.write_settings();
+        }
+        if self.shell.settings.auto_update {
+            if let Err(e) = self.update.install(false) {
+                tracing::error!("update: {e}");
+            }
         }
     }
 }

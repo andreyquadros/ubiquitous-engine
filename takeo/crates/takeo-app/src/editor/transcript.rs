@@ -677,6 +677,7 @@ mod tests {
 
     #[test]
     fn cut_words_and_pauses_stay_visible_in_place() {
+        let _turn = crate::fake::speak(crate::i18n::Lang::PtBr);
         let p = project();
         let q = paragraphs(&p, &p.takes[0]);
         assert_eq!(q.len(), 1);

@@ -5,6 +5,7 @@ use crate::platform::{Meter, Picture, Platform};
 use crate::recorder::sound::Sound;
 use crate::selftest::person;
 use crate::settings::Settings;
+use crate::update::Build;
 use parking_lot::Mutex;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -19,6 +20,7 @@ use takeo_core::geom::Rect;
 use takeo_core::model::{Clip, MediaRef, Project, Take};
 use takeo_engine::{Opened, ProjectDir};
 use takeo_speech::{ModelInfo, SpeechError};
+use takeo_update::{Failed, Offer, Version};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Said {
@@ -71,6 +73,22 @@ pub struct Fake {
     pub models: Vec<ModelInfo>,
     pub download_waits: Arc<AtomicBool>,
     pub remove_fails: AtomicBool,
+    pub versions: Versions,
+}
+/// The version of the program, the one on the internet and what was done with them. By default, it was built at home.
+#[derive(Default)]
+pub struct Versions {
+    pub build: Option<Build>,
+    pub offer: Mutex<Option<Offer>>,
+    pub looked: AtomicU32,
+    /// Make the next one fail.
+    pub look_fails: Mutex<Option<takeo_update::Error>>,
+    pub get_fails: Mutex<Option<takeo_update::Error>>,
+    pub failed: Mutex<Option<Failed>>,
+    /// With "open it again".
+    pub installed: Mutex<Vec<(Version, bool)>>,
+    pub settled: AtomicBool,
+    pub permissions_forgotten: AtomicBool,
 }
 impl Default for Fake {
     fn default() -> Self {
@@ -127,6 +145,7 @@ impl Default for Fake {
             ],
             download_waits: Default::default(),
             remove_fails: Default::default(),
+            versions: Default::default(),
         }
     }
 }
@@ -476,6 +495,52 @@ impl Platform for Fake {
     fn save_settings(&self, s: &Settings) -> anyhow::Result<()> {
         self.saved.lock().push(s.clone());
         Ok(())
+    }
+    fn build(&self) -> Option<Build> {
+        self.versions.build
+    }
+    fn look_for_update(&self) -> takeo_update::Result<Option<Offer>> {
+        self.versions.looked.fetch_add(1, Relaxed);
+        match self.versions.look_fails.lock().take() {
+            Some(e) => Err(e),
+            None => Ok(self.versions.offer.lock().clone()),
+        }
+    }
+    fn get_update(
+        &self,
+        offer: &Offer,
+        progress: &mut dyn FnMut(u64, u64),
+        cancel: &AtomicBool,
+    ) -> takeo_update::Result<()> {
+        if let Some(e) = self.versions.get_fails.lock().take() {
+            return Err(e);
+        }
+        progress(offer.file.bytes * 42 / 100, offer.file.bytes);
+        while self.download_waits.load(Relaxed) {
+            if cancel.load(Relaxed) {
+                return Err(takeo_fetch::Error::Cancelled.into());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+    fn install_update(&self, v: Version, relaunch: bool) -> takeo_update::Result<()> {
+        self.versions.installed.lock().push((v, relaunch));
+        Ok(())
+    }
+    fn failed_update(&self) -> Option<Failed> {
+        let mut kept = self.versions.failed.lock();
+        let now = kept.clone();
+        if let Some(f) = kept.as_mut() {
+            f.new = false;
+        }
+        now
+    }
+    fn update_settled(&self) {
+        self.versions.settled.store(true, Relaxed);
+    }
+    fn forget_permissions(&self) {
+        self.versions.permissions_forgotten.store(true, Relaxed);
     }
 }
 

@@ -5,6 +5,7 @@
 use crate::app::{App, Go, Screen};
 use crate::platform::{Native, Picture, Platform};
 use crate::settings::{RecordPrefs, Settings};
+use crate::update::Build;
 use anyhow::Context;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -17,7 +18,7 @@ use takeo_capture::{
 use takeo_core::model::{Project, Take};
 use takeo_engine::ProjectDir;
 
-/// The real one, without writing settings and without asking the system for passwords.
+/// The real one, without writing settings, asking the system for passwords or looking for new versions.
 #[derive(Default)]
 pub struct Harmless {
     /// None of the machines that build the installers has a camera: with this there is one, and somebody in front of it.
@@ -70,6 +71,9 @@ impl Platform for Harmless {
     }
     fn save_settings(&self, _: &Settings) -> anyhow::Result<()> {
         Ok(())
+    }
+    fn build(&self) -> Option<Build> {
+        None
     }
 }
 

@@ -1,10 +1,14 @@
-# Builds the programs and the installer into takeo/dist, then installs, runs and uninstalls it when asked.
+# Builds the programs and the installer into takeo/dist; in the CI, also installs it, runs it and updates it.
 #   packaging/windows/bundle.ps1 -Version 0.1.42
-param([string]$Version = "0.1.0")
+# Without a version it is a build for this computer, which never looks for another one.
+param([string]$Version)
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot/../.."
 
 $env:TAKEO_VERSION = $Version
+$env:TAKEO_COMMIT = git rev-parse --short=7 HEAD
+$env:TAKEO_DATE = git log -1 "--format=%cs"
+if (-not $Version) { $Version = "0.1.0" }
 cargo build --release --locked -p takeo-app -p takeo-cli
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "target" }
@@ -40,5 +44,10 @@ if ($env:CI) {
   if ($LASTEXITCODE -or -not ($said -match "^ok .*Paisagens")) { $said; throw "installed takeo doctor" }
   $shown = (Get-Item "$dir\Takeo.exe").VersionInfo.ProductVersion
   if ($shown -ne $Version) { throw "Takeo.exe says it is version '$shown'" }
+  # The signature is of a key of the test: the program under test runs the installer that the test has checked.
+  # With `--workspace` it is the test that the workflow has already compiled.
+  $env:TAKEO_PACKAGED = $out
+  cargo test --locked --workspace --test change
+  if ($LASTEXITCODE) { throw "update of the installed Takeo: $LASTEXITCODE" }
 }
 Write-Output $out
