@@ -204,8 +204,11 @@ fn waveform(
         };
         let from = g.to_source(t0) - offset;
         let to = from + ((t1 - t0) as f64 * g.speed) as Us;
-        let v = peaks.max(to_secs(from), to_secs(to)) * gain * h;
-        let v = v.clamp(0.6, h);
+        // Silence is a thin line; where nothing was recorded there is none.
+        let Some(v) = peaks.max(to_secs(from), to_secs(to)) else {
+            continue;
+        };
+        let v = (v * gain * h).clamp(0.6, h);
         let i = m.vertices.len() as u32;
         for pos in [
             pos2(x, cy - v),

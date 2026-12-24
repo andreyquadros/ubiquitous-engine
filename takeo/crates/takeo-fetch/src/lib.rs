@@ -220,6 +220,14 @@ fn attempt(
     Ok(())
 }
 
+/// In lower case hexadecimal.
+pub fn sha256(file: &Path) -> Result<String> {
+    match hash(&mut File::open(file)?, &AtomicBool::new(false)) {
+        Ok(h) => Ok(h),
+        Err(Fail::Final(e)) => Err(e),
+        Err(Fail::Again(text)) => Err(Error::Failed(text)),
+    }
+}
 fn hash(f: &mut File, cancel: &AtomicBool) -> Result<String, Fail> {
     f.rewind()?;
     let (mut h, mut buf) = (Sha256::new(), vec![0; 1 << 20]);

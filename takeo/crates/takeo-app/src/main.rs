@@ -12,7 +12,7 @@ fn main() {
         std::process::exit(code);
     }
     // And it changes its own version, from a copy that does not have to close.
-    if let Some(code) = takeo_update::worker_main(std::env::args_os()) {
+    if let Some(code) = takeo_update::worker_main(std::env::args_os(), &takeo_app::secrets::Own) {
         std::process::exit(code);
     }
     let version = Build::this().map(|b| b.version);

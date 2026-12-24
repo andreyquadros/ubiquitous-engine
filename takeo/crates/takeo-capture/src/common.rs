@@ -1279,7 +1279,6 @@ impl Session {
         let _ = std::fs::remove_file(starts_path(dir, prefix));
         Ok(Take {
             id: new_id("take"),
-            name: self.cfg.prefix.clone(),
             screen: MediaRef::new(file_name(&files.screen)),
             camera: files.camera.map(|(p, offset)| MediaRef {
                 offset,
@@ -2086,6 +2085,14 @@ mod tests {
         assert_eq!(take.telemetry.as_deref(), Some("take-1-telemetry.json"));
         assert_eq!(on_disk(t.path()).unwrap().boards[0].end, 20_000_000);
         assert_eq!(files(t.path()).len(), 2);
+    }
+
+    #[test]
+    fn a_recording_is_named_by_its_project() {
+        let t = tempfile::tempdir().unwrap();
+        let take = session(t.path(), false).finish().unwrap();
+        // The name of its files is not one for people.
+        assert_eq!((&*take.name, &*take.screen.path), ("", "take-1-screen.mp4"));
     }
 
     #[test]

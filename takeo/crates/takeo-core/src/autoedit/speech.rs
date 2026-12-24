@@ -3,9 +3,9 @@
 //! Everything is relative to the recording itself (percentiles of its own level, its own words): a fixed level
 //! in dB falls under the noise of a loud room, and then the whole take reads as speech.
 
-use super::{AutoEditOptions, LevelTrack, TakeAnalysis};
+use super::{talk, AutoEditOptions, LevelTrack, TakeAnalysis};
 use crate::geom::Vec2;
-use crate::model::{Clip, CutReason, Take, Word};
+use crate::model::{Clip, CutReason, MediaRef, Take, Word};
 use crate::telemetry::{Click, CursorSample, Telemetry};
 use crate::time::{merge_ranges, TimeRange, Us, MS, SEC};
 use std::cmp::Ordering;
@@ -36,7 +36,7 @@ const IDLE_MARGIN: Us = 500 * MS;
 pub(super) struct TakePlan {
     /// Sorted and disjoint.
     pub cuts: Vec<(TimeRange, CutReason)>,
-    /// Silent but busy: worth seeing, not worth waiting for.
+    /// Silent but busy: worth seeing, not worth waiting for. Also the waits of before the microphone.
     pub busy: Vec<TimeRange>,
     /// Pauses as a whole (clicks and the computer's sound excluded), fast-forwarded when they are not cut.
     pub quiet: Vec<TimeRange>,
@@ -44,9 +44,26 @@ pub(super) struct TakePlan {
     pub speech: Vec<TimeRange>,
     /// Ends of the sentences that stay.
     pub sentence_ends: Vec<Us>,
+    /// Words that stay, disjoint; empty without a transcript.
+    pub words: Vec<TimeRange>,
+    /// From the end of a sentence to the start of the next. Without a transcript, wherever the voice stops.
+    pub pauses: Vec<TimeRange>,
+    /// There is something to look at or to hear although nobody touches anything.
+    pub to_see: Vec<TimeRange>,
     pub activity: Activity,
     pub telemetry: Telemetry,
-    pub warning: Option<&'static str>,
+    pub warning: Option<Warning>,
+    /// Until when there was no microphone: what was said, and whether anything was, is not known.
+    pub unheard: Us,
+}
+/// What there is to tell about the sound of the microphone.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Warning {
+    /// It was muted, or it was another one.
+    Silent,
+    OnlyNoise,
+    /// There may be a voice in the noise.
+    Unclear,
 }
 
 pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePlan {
@@ -64,9 +81,13 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         quiet: vec![],
         speech: vec![],
         sentence_ends: vec![],
+        words: vec![],
+        pauses: vec![],
+        to_see: vec![],
         activity,
         telemetry,
         warning: None,
+        unheard: take.mic.as_ref().map_or(0, MediaRef::late).min(duration),
     };
     let words = spoken_words(take, duration);
     let lang = take.transcript.as_ref().map_or("", |t| t.lang.as_str());
@@ -77,32 +98,48 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         .mic
         .as_ref()
         .map_or(0, |m| m.offset.clamp(-duration, duration));
-    let voice = match a.levels.as_ref().filter(|_| !nobody) {
+    let mut voice = match a.levels.as_ref().filter(|_| !nobody) {
         None => vec![],
         Some(l) => match voiced(l, offset, whole) {
             Some(v) if words.is_empty() && l.voice.len() != l.db.len() => {
-                only_voice(v, &plan.telemetry, duration)
+                only_voice(v, &plan.telemetry, duration - plan.unheard)
             }
             Some(v) => v,
             None => {
                 if words.is_empty() && l.db.iter().any(|d| *d > FLOOR_DB + 1.0) {
-                    plan.warning = Some(
-                        "O som do microfone não permite distinguir voz de ruído: nenhuma pausa foi cortada.",
-                    );
+                    plan.warning = Some(Warning::Unclear);
                 }
                 vec![]
             }
         },
     };
+    // Turned on a moment before the end, it had no time to hear anything.
+    let listened = take.mic.is_some() && duration - plan.unheard >= 2 * SEC;
+    if let Some(l) = a.levels.as_ref().filter(|_| listened) {
+        if is_silent(l) {
+            plan.warning = Some(Warning::Silent);
+        } else if words.is_empty() && is_noise(l, &voice, offset) {
+            voice.clear();
+            plan.warning.get_or_insert(Warning::OnlyNoise);
+        }
+    }
     // Somebody on the other side of a call, or the video being shown: as much a part of the take as the voice.
     let playing = match (&a.system, &take.system) {
         (Some(l), Some(m)) => sounding(l, m.offset.clamp(-duration, duration), whole),
         _ => vec![],
     };
+    // The sound of a notification says nothing about the picture.
+    let heard = playing.iter().filter(|r| r.len() >= 1500 * MS);
+    let to_see = [talk::shown(take, &plan.telemetry), a.moving.clone()].concat();
+    let to_see = to_see.iter().chain(heard).filter_map(|r| r.intersect(&whole));
+    plan.to_see = merge_ranges(to_see.collect(), 0);
     if words.is_empty() && voice.is_empty() {
         plan.quiet = idle_stretches(&plan.activity, &playing, whole);
         return plan;
     }
+    // Nobody to be heard yet is not a pause: until then it is a recording without microphone.
+    let unheard = TimeRange::new(0, plan.unheard);
+    plan.busy = idle_stretches(&plan.activity, &playing, unheard);
 
     // ---- words to drop, unless a click happens on them
     let mut drop = words_to_drop(&words, &lang, o);
@@ -159,11 +196,27 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         .into_iter()
         .flat_map(|r| subtract(r, &holes))
         .collect();
-    plan.sentence_ends = words
+    let said: Vec<&Spoken> = words
         .iter()
         .zip(&drop)
-        .filter(|(w, d)| d.is_none() && w.ends)
-        .map(|(w, _)| w.at.end)
+        .filter_map(|(w, d)| d.is_none().then_some(w))
+        .collect();
+    plan.sentence_ends = said.iter().filter(|w| w.ends).map(|w| w.at.end).collect();
+    plan.to_see.extend(talk::pointing(&said));
+    plan.to_see = merge_ranges(plan.to_see, 0);
+    let next = said.iter().skip(1).map(|w| w.at.start).chain([duration]);
+    plan.words = (said.iter().zip(next))
+        .map(|(w, next)| TimeRange::new(w.at.start, w.at.end.min(next)))
+        .collect();
+    let sentences: Vec<TimeRange> = talk::sentences(&said)
+        .map(|s| TimeRange::new(s[0].at.start, s[s.len() - 1].at.end))
+        .collect();
+    let told = if said.is_empty() { &keep } else { &sentences };
+    plan.pauses = (0..=told.len())
+        .map(|i| {
+            let from = i.checked_sub(1).map_or(0, |i| told[i].end);
+            TimeRange::new(from, told.get(i).map_or(duration, |r| r.start))
+        })
         .collect();
 
     // ---- the gaps between kept speech
@@ -175,7 +228,10 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
     let mut raw: Vec<(TimeRange, CutReason)> = vec![];
     for i in 0..=keep.len() {
         let gap = TimeRange::new(
-            i.checked_sub(1).and_then(|i| keep.get(i)).map_or(0, |r| r.end),
+            i.checked_sub(1)
+                .and_then(|i| keep.get(i))
+                .map_or(0, |r| r.end)
+                .max(plan.unheard),
             keep.get(i).map_or(duration, |r| r.start),
         );
         if gap.is_empty() {
@@ -187,7 +243,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
             .take_while(|d| d.0.start < gap.end)
             .copied()
             .collect();
-        let (head, tail) = (i == 0, i == keep.len());
+        let (head, tail) = (i == 0 && plan.unheard == 0, i == keep.len());
         let long = gap.len()
             >= if head || tail {
                 HEAD_KEEP + TAIL_KEEP
@@ -328,32 +384,57 @@ pub fn levels_from_pcm(samples: &[f32], rate: u32) -> LevelTrack {
     }
 }
 
-/// Stretches with voice, in take time. `None` when voice and room cannot be told apart.
-fn voiced(l: &LevelTrack, offset: Us, whole: TimeRange) -> Option<Vec<TimeRange>> {
-    if !(MS..=SEC).contains(&l.hop) || l.db.is_empty() {
-        return None;
-    }
-    let level = |d: f32| {
+/// Not even the noise of a quiet room, which is some 10 dB above this; a muted microphone gives zeros, or the last
+/// bit of 16 at -90. The click of a device that opens is not a sound.
+fn is_silent(l: &LevelTrack) -> bool {
+    const NOTHING_DB: f32 = -80.0;
+    let sound = l.db.iter().filter(|d| **d > NOTHING_DB).count() as Us;
+    (MS..=SEC).contains(&l.hop) && sound * l.hop < 500 * MS
+}
+
+/// Whether noise is all there is. The detector hears a voice here and there in any noise, and all the time in that
+/// of a fan, but never 4 dB above the quiet moments; whoever says three sentences in an hour is far above them.
+fn is_noise(l: &LevelTrack, voice: &[TimeRange], offset: Us) -> bool {
+    let Some((quiet, _)) = low_and_high(l) else {
+        return true;
+    };
+    let at = |t: Us| ((t - offset) / l.hop) as usize;
+    let loud = voice
+        .iter()
+        .filter_map(|r| l.db.get(at(r.start)..at(r.end)))
+        .flatten()
+        .filter(|d| **d >= quiet + 6.0)
+        .count() as Us;
+    loud * l.hop < 300 * MS
+}
+
+/// Levels that the sound is seldom below, and seldom above.
+fn low_and_high(l: &LevelTrack) -> Option<(f32, f32)> {
+    let level = |d: &f32| {
         if d.is_finite() {
             d.max(FLOOR_DB)
         } else {
             FLOOR_DB
         }
     };
+    // Digital zeros (muted or gated microphone) say nothing about the room.
+    let mut live: Vec<f32> = l.db.iter().map(level).filter(|d| *d > FLOOR_DB + 1.0).collect();
+    let mut percentile = |p: f32| {
+        let i = (live.len().max(1) - 1) as f32 * p;
+        (!live.is_empty()).then(|| *live.select_nth_unstable_by(i as usize, f32::total_cmp).1)
+    };
+    Some((percentile(0.10)?, percentile(0.95)?))
+}
+
+/// Stretches with voice, in take time. `None` when voice and room cannot be told apart.
+fn voiced(l: &LevelTrack, offset: Us, whole: TimeRange) -> Option<Vec<TimeRange>> {
+    if !(MS..=SEC).contains(&l.hop) || l.db.is_empty() {
+        return None;
+    }
     let (values, open, close): (&[f32], f32, f32) = if l.voice.len() == l.db.len() {
         (&l.voice, 0.5, 0.35)
     } else {
-        // Digital zeros (muted or gated microphone) say nothing about the room.
-        let mut live: Vec<f32> =
-            l.db.iter()
-                .map(|d| level(*d))
-                .filter(|d| *d > FLOOR_DB + 1.0)
-                .collect();
-        let mut percentile = |p: f32| {
-            let i = (live.len().max(1) - 1) as f32 * p;
-            (!live.is_empty()).then(|| *live.select_nth_unstable_by(i as usize, f32::total_cmp).1)
-        };
-        let (noise, speech) = (percentile(0.10)?, percentile(0.95)?);
+        let (noise, speech) = low_and_high(l)?;
         let distance = speech - noise;
         if distance < 12.0 {
             return None;
@@ -435,12 +516,12 @@ fn only_voice(v: Vec<TimeRange>, t: &Telemetry, duration: Us) -> Vec<TimeRange> 
 
 // -------------------------------------------------------------------------------------------- the words
 
-struct Spoken {
-    at: TimeRange,
+pub(super) struct Spoken {
+    pub at: TimeRange,
     text: String,
     /// Lower case, letters and digits only.
-    key: String,
-    ends: bool,
+    pub key: String,
+    pub ends: bool,
 }
 
 fn spoken_words(take: &Take, duration: Us) -> Vec<Spoken> {
@@ -738,14 +819,20 @@ pub(super) struct Activity {
     pub known: bool,
     /// Typing, scrolling, shortcuts, dragging.
     work: Vec<TimeRange>,
+    clicks: Vec<TimeRange>,
     /// The pointer travelling with nothing else happening.
     moves: Vec<TimeRange>,
     /// Both, and the clicks.
     pub any: Vec<TimeRange>,
+    /// The same without `drifts`: the mouse that is nudged for a moment, and goes nowhere.
+    pub done: Vec<TimeRange>,
+    pub drifts: Vec<TimeRange>,
 }
 impl Activity {
     /// The hand that rests on the mouse trembles; a shorter path than this is not a movement.
     const TRAVEL: f32 = 0.03;
+    const DRIFT: f32 = 0.12;
+    const DRIFT_TIME: Us = 1200 * MS;
 
     fn of(t: &Telemetry, duration: Us) -> Self {
         let mut work: Vec<TimeRange> = vec![];
@@ -776,15 +863,24 @@ impl Activity {
                 .iter()
                 .map(|s| TimeRange::new(s.start() - 300 * MS, s.end() + 1200 * MS)),
         );
-        let moves = movements(&t.cursor);
-        let mut any = work.clone();
-        any.extend(&moves);
-        any.extend(click_windows(t, duration, CLICK_BEFORE, CLICK_AFTER));
+        let travels = movements(&t.cursor);
+        let moves: Vec<TimeRange> = travels.iter().map(|m| m.0).collect();
+        let (mut done, mut drifts) = (work.clone(), vec![]);
+        for (r, path) in travels {
+            let drift = r.len() < Self::DRIFT_TIME && path < Self::DRIFT;
+            if drift { &mut drifts } else { &mut done }.push(r);
+        }
+        let clicks = click_windows(t, duration, CLICK_BEFORE, CLICK_AFTER);
+        done.extend(&clicks);
+        let any = [&done[..], &drifts].concat();
         Self {
             known: t.cursor.len() > 1 || !any.is_empty(),
             work: merge_ranges(work, 700 * MS),
+            clicks,
             moves,
             any: merge_ranges(any, 0),
+            done: merge_ranges(done, 0),
+            drifts,
         }
     }
     /// Splits a silent stretch into what must be seen and what may go. The pointer wandering for a second while
@@ -807,9 +903,14 @@ impl Activity {
     pub fn is_busy(&self, r: TimeRange) -> bool {
         overlaps_any(&self.work, r)
     }
+    /// The pointer does something there, and does not only go somewhere.
+    pub fn is_used(&self, r: TimeRange) -> bool {
+        self.is_busy(r) || overlaps_any(&self.clicks, r)
+    }
 }
 
-fn movements(cursor: &[CursorSample]) -> Vec<TimeRange> {
+/// With the length of each path, in screens.
+fn movements(cursor: &[CursorSample]) -> Vec<(TimeRange, f32)> {
     let mut v: Vec<(TimeRange, f32)> = vec![];
     for w in cursor.windows(2) {
         let d = Vec2::new(w[0].x, w[0].y).dist(Vec2::new(w[1].x, w[1].y));
@@ -827,7 +928,7 @@ fn movements(cursor: &[CursorSample]) -> Vec<TimeRange> {
         }
     }
     v.retain(|(_, path)| *path >= Activity::TRAVEL);
-    v.into_iter().map(|m| m.0).collect()
+    v
 }
 
 /// A demo without voice: silence is its normal state, so nothing is cut and only the waiting goes faster.

@@ -52,7 +52,8 @@ pub fn room(app: &Path, dir: &Path) -> Result<PathBuf> {
     Ok(room)
 }
 
-pub fn prepare(_app: &Path, room: &Path, archive: &Path, version: Version) -> Result<()> {
+/// Returns the [`identity`] of the new version.
+pub fn prepare(_app: &Path, room: &Path, archive: &Path, version: Version) -> Result<String> {
     // The archive is good, its signature says so. What failed is the disk, and tomorrow it may have room.
     run(Command::new("tar").arg("-xzf").arg(archive).arg("-C").arg(room))
         .map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -63,7 +64,23 @@ pub fn prepare(_app: &Path, room: &Path, archive: &Path, version: Version) -> Re
             .args(["-dr", "com.apple.quarantine"])
             .arg(&new));
     }
-    check(&new, version)
+    check(&new, version)?;
+    identity(&new)
+}
+
+/// What tells a bundle from any other, also from one of the same version. The hash that a signature gives to the
+/// program covers the list of the other files, with the hash of each.
+fn identity(app: &Path) -> Result<String> {
+    if !cfg!(target_os = "macos") {
+        return Ok(takeo_fetch::sha256(&app.join(PROGRAM))?);
+    }
+    let out = Command::new("/usr/bin/codesign")
+        .args(["--display", "--verbose=4"])
+        .arg(app)
+        .output()?;
+    let text = String::from_utf8_lossy(&out.stderr);
+    let hash = text.lines().find_map(|l| l.strip_prefix("CDHash="));
+    hash.map(Into::into).ok_or(Error::Signature)
 }
 
 /// What the bundle says of itself.
@@ -107,6 +124,10 @@ fn run(c: &mut Command) -> Result<String> {
     }
 }
 
+/// What a person opens.
+pub fn installed(app: &Path) -> PathBuf {
+    app.join(PROGRAM)
+}
 /// The version that is running, before the change.
 pub fn current(app: &Path, _room: &Path) -> PathBuf {
     app.join(PROGRAM)
@@ -116,9 +137,13 @@ pub fn before(room: &Path) -> PathBuf {
     room.join(BUNDLE).join(PROGRAM)
 }
 
-pub fn put(plan: &Plan, _archive: &Path) -> Result<()> {
+pub fn put(plan: &Plan, _archive: &Path, build: &str) -> Result<()> {
     // Again: it may have been waiting there since yesterday.
-    check(&plan.room.join(BUNDLE), plan.version)?;
+    let new = plan.room.join(BUNDLE);
+    check(&new, plan.version)?;
+    if identity(&new)? != build {
+        return Err(Error::Signature);
+    }
     exchange(plan)
 }
 /// The version before has its place again, if it ever left it.

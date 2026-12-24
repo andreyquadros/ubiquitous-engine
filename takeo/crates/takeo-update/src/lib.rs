@@ -7,7 +7,8 @@
 //!
 //! 1. While the program is in use, [`Updates::look`] and [`Updates::get`] find, download, check and prepare it.
 //! 2. When it closes, [`Updates::install`] leaves a helper behind, which is the old program started once more. It
-//!    waits for the end of the other, puts the new version in its place and opens it. The old one is kept aside.
+//!    waits for the end of the other, puts the new version in its place, gives it what only the old one can read
+//!    ([`Keeper`]) and opens it. The old one is kept aside.
 //! 3. The new version calls [`begin`] when it starts and [`settled`] when its window is there. If it does not get that
 //!    far, the old one comes back.
 //!
@@ -25,11 +26,12 @@ mod system;
 mod system;
 
 pub use feed::{File, Notes, Offer};
-pub use plan::{begin, failed, settled, worker_main, Failed, Waiting};
+pub use plan::{begin, failed, settled, worker_main, Failed, Keeper, Waiting};
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, PoisonError};
 
 const LIST: &str = "takeo-latest.json";
 /// Name of this system in the list, and the end of its file. Linux only runs the tests, as if it were a Mac.
@@ -110,6 +112,10 @@ impl From<Version> for String {
     }
 }
 
+/// What this program has checked and prepared, with its [`system::identity`]: the only thing that it installs. It may
+/// wait for hours in a folder that belongs to the person, where other programs can change it.
+static PREPARED: Mutex<Option<(Version, String)>> = Mutex::new(None);
+
 fn file_name(v: Version) -> String {
     format!("Takeo-{v}-{SYSTEM}{ENDING}")
 }
@@ -145,7 +151,8 @@ impl Updates {
                 plan::note(&self.dir, offer.version, e, false);
             }
         }
-        r
+        *PREPARED.lock().unwrap_or_else(PoisonError::into_inner) = Some((offer.version, r?));
+        Ok(())
     }
     fn prepare(
         &self,
@@ -154,7 +161,7 @@ impl Updates {
         room: &Path,
         progress: &mut dyn FnMut(u64, u64),
         cancel: &AtomicBool,
-    ) -> Result<()> {
+    ) -> Result<String> {
         let name = file_name(offer.version);
         let file = self.dir.join(&name);
         self.discard_others(&name);
@@ -174,10 +181,20 @@ impl Updates {
     }
 
     /// Starts the helper, which waits until the returned value is gone: keep it until the program ends.
-    pub fn install(&self, version: Version, relaunch: bool) -> Result<Waiting> {
+    pub fn install(&self, version: Version, relaunch: bool, keeper: &dyn Keeper) -> Result<Waiting> {
         let app = system::place(&self.program)?;
         let room = system::room_of(&app, &self.dir);
-        plan::start(&self.dir, version, app, room, relaunch)
+        let prepared = PREPARED.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (_, build) = prepared.filter(|p| p.0 == version).ok_or(Error::Signature)?;
+        let own = keeper.read();
+        plan::start(
+            &self.dir,
+            version,
+            app,
+            room,
+            relaunch,
+            &plan::Told { build, own },
+        )
     }
 
     /// Removes the files of other versions, and what is known of the ones that failed.

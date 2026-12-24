@@ -51,6 +51,7 @@ struct Fake {
     /// The conversation each time something was asked.
     asked: Mutex<Vec<Vec<ChatMessage>>>,
 }
+const MUTED: &str = "O microfone não captou nenhum som em “Gravação 2”: ele podia estar mudo.";
 fn wait(held: &AtomicBool) {
     while held.load(Relaxed) {
         std::thread::sleep(Duration::from_millis(3));
@@ -303,10 +304,11 @@ impl Engine for Fake {
                 sped_up: 3,
                 zooms: 9,
                 camera: 4,
-                warnings: vec![],
+                warnings: vec![MUTED.into()],
             },
             summary: "Dei um título a cada parte e destaquei o botão de exportar.".into(),
             warnings: vec![
+                MUTED.into(),
                 "Não foi possível falar com a OpenAI, então títulos e capítulos ficaram de fora.".into(),
             ],
         })
@@ -917,6 +919,119 @@ fn dragging_the_camera_near_a_corner_leaves_it_in_that_corner() {
 }
 
 #[test]
+fn a_camera_that_had_not_begun_cannot_be_moved() {
+    let mut p = demo();
+    p.takes[0].camera.as_mut().unwrap().offset = 20 * SEC;
+    let scene = SceneContext::new(Arc::new(p.clone()), &takeo_core::demo::telemetry());
+    let mut r = rig_with(Lang::PtBr, (1440.0, 900.0), 1.0, p, Fake::default(), false);
+    r.d().tab = Tab::Camera;
+    let camera = |r: &mut Rig, t: Us| {
+        r.d().go(t);
+        // A slow machine may still have the picture of before.
+        let its_own = |r: &mut Rig| {
+            r.settle();
+            let f = r.h.state_mut().e.preview.poll().frame.unwrap();
+            (*f == scene.frame(t, f.width, f.height, true)).then_some(f)
+        };
+        let frame = (0..200)
+            .find_map(|_| its_own(r))
+            .expect("the picture of this moment");
+        let q = r.picture();
+        let k = q.width() / frame.width as f32;
+        let c = geometry::Places::of(&frame, r.p().takes.first()).camera?;
+        Some(q.min + vec2(c.x + c.w / 2.0, c.y + c.h / 2.0) * k)
+    };
+    let after = camera(&mut r, 30 * SEC).unwrap();
+    assert_eq!(camera(&mut r, 12 * SEC), None);
+    r.shot("camera-not-yet");
+    let (before, to) = (r.p().clone(), at(r.picture(), 0.08, 0.9));
+    r.drag(after, to);
+    assert_eq!(*r.p(), before);
+    // The same gesture where there is one.
+    assert_eq!(camera(&mut r, 30 * SEC), Some(after));
+    r.drag(after, to);
+    r.undone(&before);
+}
+
+impl Rig {
+    /// Where the sound of the recording is drawn on the timeline, in seconds of the video.
+    fn sound(&self) -> Option<(f32, f32)> {
+        let color = Tokens::VIDEO.lerp_to_gamma(egui::Color32::WHITE, 0.45);
+        let bars = self.h.output().shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Mesh(m) => Some(m),
+            _ => None,
+        });
+        let x = bars
+            .flat_map(|m| &m.vertices)
+            .filter(|v| v.color == color)
+            .map(|v| v.pos.x);
+        let (a, b) = x.fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)));
+        let first = self.item(t(K::LaneVideo));
+        let long = self.h.state().e.desk.doc.map().clip_range(0).unwrap().len();
+        let time = |x: f32| (x - first.left()) / first.width() * long as f32 / SEC as f32;
+        (a <= b).then(|| (time(a), time(b)))
+    }
+}
+#[test]
+fn a_microphone_turned_on_late_is_drawn_from_where_it_begins() {
+    // Ten minutes; the stand-in has one minute of sound for a microphone that was turned on after five.
+    let take = Take {
+        id: "t".into(),
+        name: "Aula".into(),
+        screen: MediaRef::new("tela.mp4"),
+        mic: Some(MediaRef {
+            offset: 300 * SEC,
+            ..MediaRef::new("voz.wav")
+        }),
+        duration: 600 * SEC,
+        width: 1920,
+        height: 1080,
+        ..Default::default()
+    };
+    let p = Project::from_take("Aula", take);
+    let mut r = rig_with(
+        Lang::PtBr,
+        (1440.0, 900.0),
+        1.0,
+        p.clone(),
+        Fake::default(),
+        false,
+    );
+    let near = |got: Option<(f32, f32)>, a: f32, b: f32| {
+        let ok = got.is_some_and(|g| (g.0 - a).abs() < 1.5 && (g.1 - b).abs() < 1.5);
+        assert!(ok, "{got:?} is not {a} to {b}");
+    };
+    r.shot("late-microphone");
+    near(r.sound(), 300.0, 360.0);
+
+    let mut show = |clips: &[(Us, Us)]| {
+        let clip = |(a, b): &(Us, Us)| Clip::take("t", a * SEC, b * SEC);
+        let clips = clips.iter().map(clip).collect();
+        r.d().doc.replace(Project { clips, ..p.clone() });
+        let end = r.d().doc.duration();
+        r.h.state_mut().e.timeline.fit(end);
+        r.settle();
+        r.sound()
+    };
+    // Split before it begins and in the middle of it.
+    near(show(&[(0, 200), (200, 600)]), 300.0, 360.0);
+    near(show(&[(0, 330), (330, 600)]), 300.0, 360.0);
+    // Trimmed before it, inside it, and to what comes before or after it.
+    near(show(&[(200, 400)]), 100.0, 160.0);
+    near(show(&[(320, 600)]), 0.0, 40.0);
+    assert_eq!(show(&[(0, 250)]), None);
+    assert_eq!(show(&[(400, 600)]), None);
+
+    // From close enough to see the tenths of a second.
+    show(&[(0, 600)]);
+    let middle = r.item(t(K::LaneVideo)).width() / 2.0;
+    r.h.state_mut().e.timeline.zoom(50.0, middle, 600 * SEC);
+    r.settle();
+    let from = r.sound().unwrap().0;
+    assert!((from - 300.0).abs() < 0.1, "{from}");
+}
+
+#[test]
 fn the_pen_leaves_one_drawing_that_appears_as_it_was_drawn() {
     let mut r = rig();
     r.at(12 * SEC);
@@ -994,6 +1109,24 @@ fn the_automatic_edit_changes_nothing_until_it_ends() {
     r.h.get_by_label(&tf(K::DidSilences, &[("n", &31)]));
     r.click(t(K::UndoAll));
     assert_eq!(*r.p(), before);
+}
+
+#[test]
+fn a_microphone_that_heard_nothing_is_told_after_the_edit() {
+    for (lang, says) in [
+        (Lang::PtBr, MUTED),
+        (
+            Lang::En,
+            "The microphone picked up no sound in “Gravação 2”: it may have been muted.",
+        ),
+    ] {
+        let mut r = rig_with(lang, (1440.0, 900.0), 1.0, demo(), Fake::default(), false);
+        r.d().ask = Some(Ask::AutoEdit);
+        r.settle();
+        r.click(t(K::AutoBegin));
+        // Once, although both the edit and its report bring it.
+        r.h.get_by_label(says);
+    }
 }
 
 #[test]

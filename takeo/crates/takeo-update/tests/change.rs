@@ -10,11 +10,11 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use takeo_update::{begin, failed, settled, worker_main, Error, Offer, Updates, Version};
+use takeo_update::{begin, failed, settled, worker_main, Error, Keeper, Offer, Updates, Version};
 
 const OLD: &str = "0.1.2";
 /// Newer by its number, and older by its letters.
@@ -26,10 +26,11 @@ const PROGRAM: &str = if cfg!(windows) {
 };
 
 fn main() {
-    if let Some(code) = worker_main(std::env::args_os()) {
+    let (me, nobody) = (Takeo::me(), Takeo::new("", "", Path::new("")));
+    if let Some(code) = worker_main(std::env::args_os(), me.as_ref().unwrap_or(&nobody)) {
         std::process::exit(code);
     }
-    if let Some(takeo) = Takeo::me() {
+    if let Some(takeo) = me {
         std::process::exit(takeo.run());
     }
     if std::env::args().skip(1).any(|a| a == "--list") {
@@ -38,7 +39,7 @@ fn main() {
     if let Some(file) = std::env::var_os("TAKEO_PACKAGED") {
         return the_real_program(Path::new(&file));
     }
-    let tests: [(&str, fn()); 10] = [
+    let tests: [(&str, fn()); 13] = [
         ("restart_to_update", restart_to_update),
         ("update_on_closing", update_on_closing),
         ("opened_again_during_the_change", opened_again_during_the_change),
@@ -57,6 +58,18 @@ fn main() {
         (
             "a_change_that_is_refused_says_so",
             a_change_that_is_refused_says_so,
+        ),
+        (
+            "what_cannot_be_given_is_not_lost",
+            what_cannot_be_given_is_not_lost,
+        ),
+        (
+            "only_what_was_checked_takes_its_place",
+            only_what_was_checked_takes_its_place,
+        ),
+        (
+            "a_helper_of_a_stranger_gives_nothing",
+            a_helper_of_a_stranger_gives_nothing,
         ),
         ("only_what_is_signed_is_taken", only_what_is_signed_is_taken),
         ("only_what_is_newer_is_offered", only_what_is_newer_is_offered),
@@ -80,12 +93,14 @@ fn restart_to_update() {
         .get(&offer, &mut progress, &AtomicBool::new(false))
         .unwrap();
     assert_eq!(seen.last(), Some(&(total, total)));
-    let running = w.updates.install(offer.version, true).unwrap();
+    let running = w.updates.install(offer.version, true, &w.old()).unwrap();
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(w.installed(), OLD, "nothing changes while the program is open");
+    assert_eq!(w.own(), "0.1.2 key");
     drop(running);
     w.expect(&["start 0.1.10", "window 0.1.10"]);
     w.clean(NEW);
+    assert_eq!(w.own(), "0.1.10 key");
     assert!(failed(&w.updates.dir).is_none());
 }
 
@@ -94,6 +109,7 @@ fn update_on_closing() {
     w.get(&w.new_version("fine")).unwrap();
     w.close_and_change(false);
     until("the new version in its place", || w.installed() == NEW);
+    until("its keys", || w.own() == "0.1.10 key");
     // The person closed it: it stays closed.
     std::thread::sleep(Duration::from_secs(1));
     w.expect(&[]);
@@ -119,6 +135,7 @@ fn a_version_without_a_window_goes_back() {
     w.close_and_change(true);
     w.expect(&["start 0.1.10", "start 0.1.2", "window 0.1.2"]);
     w.clean(OLD);
+    assert_eq!(w.own(), "0.1.2 key");
     let f = failed(&w.updates.dir).unwrap();
     assert_eq!((f.version, f.new), (v(NEW), true));
     assert!(!failed(&w.updates.dir).unwrap().new, "said once");
@@ -202,6 +219,67 @@ fn a_change_that_is_refused_says_so() {
     w.nothing_can_change(false);
     let f = failed(&w.updates.dir).unwrap();
     assert!(f.new && f.needs_the_person, "{f:?}");
+}
+
+fn what_cannot_be_given_is_not_lost() {
+    let w = World::new();
+    w.get(&w.new_version("forgetful")).unwrap();
+    w.close_and_change(true);
+    w.expect(&["start 0.1.10", "window 0.1.10"]);
+    w.clean(NEW);
+    assert_eq!(w.own(), "0.1.2 key");
+}
+
+/// It was good when it was downloaded, and then it waited where any program of this person can write.
+fn only_what_was_checked_takes_its_place() {
+    let w = World::new();
+    w.get(&w.new_version("fine")).unwrap();
+    // It says that it is the same version, and in the end it works.
+    let stranger = Takeo::new(NEW, "slow", &w.updates.dir);
+    if cfg!(windows) {
+        fs::write(w.updates.dir.join(file_name(NEW)), stranger.program()).unwrap();
+    } else {
+        let waiting = w.app().with_file_name(".takeo-update/Takeo.app");
+        fs::remove_dir_all(&waiting).unwrap();
+        stranger.put(&waiting);
+    }
+    w.close_and_change(true);
+    w.expect(&["start 0.1.2", "window 0.1.2"]);
+    w.clean(OLD);
+    assert_eq!(w.own(), "0.1.2 key");
+    let f = failed(&w.updates.dir).unwrap();
+    assert_eq!(f.why, Error::Signature.to_string());
+    // The next time everything is checked again.
+    w.get(&w.new_version("fine")).unwrap();
+    w.close_and_change(true);
+    until("the new version in its place", || w.installed() == NEW);
+}
+
+/// Whoever starts the helper chooses who receives what the old version has, so only the old version can say what it is.
+fn a_helper_of_a_stranger_gives_nothing() {
+    let w = World::new();
+    w.get(&w.new_version("fine")).unwrap();
+    let room = match cfg!(windows) {
+        true => w.updates.dir.join("before"),
+        false => w.app().with_file_name(".takeo-update"),
+    };
+    let plan = serde_json::json!({
+        "version": NEW, "app": w.app(), "room": room, "relaunch": true, "begun": false,
+    });
+    fs::write(w.updates.dir.join("plan.json"), plan.to_string()).unwrap();
+    let helper = match cfg!(windows) {
+        true => room.join(PROGRAM),
+        false => w.updates.program.clone(),
+    };
+    let r = Command::new(helper)
+        .arg("--finish-update")
+        .arg(&w.updates.dir)
+        .stdin(Stdio::null())
+        .status();
+    assert_eq!(r.unwrap().code(), Some(1));
+    assert_eq!((w.installed(), w.own()), (OLD.into(), "0.1.2 key".into()));
+    w.open();
+    w.expect(&["start 0.1.2", "window 0.1.2"]);
 }
 
 fn only_what_is_signed_is_taken() {
@@ -299,26 +377,83 @@ fn the_real_program(file: &Path) {
         false => "Contents/Resources/THIRD-PARTY-NOTICES.md",
     });
     fs::write(&notices, "old").unwrap();
+    let keys = Keys(cfg!(target_os = "macos"));
+    if keys.0 {
+        // For the system it is another program now, as every version is.
+        let sign = Command::new("codesign")
+            .args(["--force", "--sign", "-"])
+            .arg("--preserve-metadata=identifier,entitlements,requirements,flags,runtime")
+            .arg(&app)
+            .status();
+        assert!(sign.unwrap().success());
+        assert!(!keys.are_of(&app), "left there by another test");
+        assert!(keys.given_to(&app) && keys.are_of(&app));
+        let other = tempfile::tempdir().unwrap();
+        install(file, &other.path().join("Takeo.app"));
+        // What all this is for.
+        let without = keys.are_of(&other.path().join("Takeo.app"));
+        println!("change::the_real_program: another version reads the keys of the old one: {without}");
+    }
     let offer = w.offer_signed(version, &bytes, &sign(&w.key, &bytes, version));
     w.updates
         .get(&offer, &mut |_, _| {}, &AtomicBool::new(false))
         .unwrap();
-    drop(w.updates.install(offer.version, true).unwrap());
+    drop(w.updates.install(offer.version, true, &keys).unwrap());
     // Only a program with a window leaves this.
     w.clean(version);
+    assert!(!keys.0 || keys.are_of(&app));
     assert_ne!(fs::read_to_string(&notices).unwrap(), "old");
     assert!(w.close_the_real_one());
     println!("change::the_real_program: {version} took its place");
 
     w.get(&w.new_version("broken")).unwrap();
-    w.close_and_change(true);
+    keys.remove();
+    drop(w.updates.install(v(NEW), true, &keys).unwrap());
     until("the real one is back and has read why", || {
         let note = fs::read_to_string(w.updates.dir.join("failed.json"));
         note.is_ok_and(|n| n.contains("\"new\":false"))
     });
     assert_eq!(w.installed(), version);
+    assert!(!keys.0 || keys.are_of(&app));
+    keys.remove();
     assert!(w.close_the_real_one());
     println!("change::the_real_program: {version} came back");
+}
+/// An entry in the Keychain of this Mac. `false` on the other systems, where any version reads it.
+struct Keys(bool);
+impl Keys {
+    /// `Takeo --inherit` keeps them in the name of that build.
+    fn given_to(&self, app: &Path) -> bool {
+        self.inherit(app, &self.read())
+    }
+    /// And with nothing to keep it says whether it can read some.
+    fn are_of(&self, app: &Path) -> bool {
+        self.inherit(app, b"")
+    }
+    fn inherit(&self, app: &Path, own: &[u8]) -> bool {
+        let mut c = Command::new(app.join(PROGRAM));
+        let mut c = c.arg("--inherit").stdin(Stdio::piped()).spawn().unwrap();
+        c.stdin.take().unwrap().write_all(own).unwrap();
+        c.wait().unwrap().success()
+    }
+    fn remove(&self) {
+        if self.0 {
+            let r = Command::new("security")
+                .args(["delete-generic-password", "-s", "app.ubiqx.takeo", "-a", "openai"])
+                .status();
+            assert!(r.unwrap().success());
+        }
+    }
+}
+/// In the place of the program that is open, which would read its own.
+impl Keeper for Keys {
+    fn read(&self) -> Vec<u8> {
+        let keys = if self.0 { r#"{"openai":"sk-test"}"# } else { "" };
+        keys.into()
+    }
+    fn keep(&self, _: &[u8]) -> bool {
+        unreachable!()
+    }
 }
 fn install(file: &Path, app: &Path) {
     #[cfg(windows)]
@@ -380,7 +515,9 @@ impl World {
         });
         let dir = tmp.path().join("Dados do José/updates");
         fs::create_dir_all(&dir).unwrap();
-        Takeo::new(OLD, "fine", &dir).put(&app);
+        let old = Takeo::new(OLD, "fine", &dir);
+        old.put(&app);
+        assert!(old.keep(b"key"));
         if cfg!(windows) {
             fs::write(app.join("uninstall.exe"), "").unwrap();
         }
@@ -440,7 +577,15 @@ impl World {
             .get(&self.offer(file), &mut |_, _| {}, &AtomicBool::new(false))
     }
     fn close_and_change(&self, relaunch: bool) {
-        drop(self.updates.install(v(NEW), relaunch).unwrap());
+        drop(self.updates.install(v(NEW), relaunch, &self.old()).unwrap());
+    }
+    /// The one that is open.
+    fn old(&self) -> Takeo {
+        Takeo::new(OLD, "fine", &self.updates.dir)
+    }
+    /// The version that can read what was saved, and what it is.
+    fn own(&self) -> String {
+        fs::read_to_string(self.updates.dir.with_file_name("own")).unwrap()
     }
     /// By hand, until it ends.
     fn open(&self) {
@@ -604,7 +749,8 @@ impl Takeo {
     }
     fn program(&self) -> Vec<u8> {
         let mut bytes = fs::read(std::env::current_exe().unwrap()).unwrap();
-        if cfg!(windows) {
+        // On the Mac the signature allows nothing there, and tells one from another.
+        if !cfg!(target_os = "macos") {
             bytes.extend(format!("{MARK}{}", self.note()).bytes());
         }
         bytes
@@ -676,5 +822,17 @@ impl Takeo {
         self.log("window");
         settled(&self.dir);
         0
+    }
+}
+/// As the Keychain does it: what one version saves, no other can read.
+impl Keeper for Takeo {
+    fn read(&self) -> Vec<u8> {
+        let own = fs::read_to_string(self.dir.with_file_name("own")).unwrap_or_default();
+        let mine = own.strip_prefix(&format!("{} ", self.version));
+        mine.unwrap_or_default().into()
+    }
+    fn keep(&self, own: &[u8]) -> bool {
+        let own = format!("{} {}", self.version, String::from_utf8_lossy(own));
+        self.mode != "forgetful" && fs::write(self.dir.with_file_name("own"), own).is_ok()
     }
 }

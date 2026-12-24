@@ -1,10 +1,11 @@
 //! From a raw recording to a finished video with one click.
 
 use crate::project::label;
-use crate::{sound_cache, Error, ProjectDir, Result};
+use crate::{camera, sound_cache, Error, ProjectDir, Result};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
 use takeo_ai::{Ai, AiConfig, AiError, DirectorOptions};
 use takeo_core::autoedit::{self, AutoEditOptions, AutoEditReport, TakeAnalysis};
 use takeo_core::model::*;
@@ -82,84 +83,64 @@ pub fn auto_edit(
     progress(Stage::Analyzing, 0.0);
     let telemetry: HashMap<Id, Telemetry> =
         dir.telemetry(&p, &mut |w| warnings.push(w)).into_iter().collect();
+    let unwritten = |t: &Take| t.transcript.is_none() && voice_track(t).is_some();
+    let transcribing = req.transcriber != Transcriber::Off && used.iter().any(|i| unwritten(&p.takes[*i]));
+    let filmed = used.iter().any(|i| p.takes[*i].camera.is_some());
+    // Looking at the pictures takes minutes and the sounds a moment. With a transcription it is done meanwhile.
+    let sounds = if filmed && !transcribing { 0.1 } else { 1.0 };
     let mut analyses: HashMap<Id, TakeAnalysis> = HashMap::new();
-    let mut voices: Vec<Option<(Box<dyn AudioSource>, Us)>> = vec![];
+    let mut todo: Vec<(usize, Voice)> = vec![];
     for (n, i) in used.iter().enumerate() {
         stop()?;
         let t = &p.takes[*i];
-        let mut analysis = TakeAnalysis {
-            telemetry: telemetry.get(&t.id).cloned(),
-            ..Default::default()
-        };
-        let mut measure = |m: &MediaRef, voice: bool| -> Result<_, Error> {
-            let r = open_sound(dir, &m.path, cancel).and_then(|mut s| {
-                let levels = audio::levels_track(&mut *s, voice, cancel)?;
-                Ok((s, levels))
-            });
-            match r {
-                Ok(r) => Ok(Some(r)),
-                Err(MediaError::Cancelled) => Err(Error::Cancelled),
-                Err(e) => {
-                    warnings.push(format!("O som de “{}” não pôde ser analisado: {e}.", label(t)));
-                    Ok(None)
-                }
-            }
-        };
-        let mut voice = None;
-        if let Some(m) = voice_track(t) {
-            if let Some((s, levels)) = measure(m, true)? {
-                analysis.levels = Some(levels);
-                voice = Some((s, m.offset));
-            }
-        }
-        // What will not be heard in the video needs no room in it.
-        if let Some(m) = t.system.as_ref().filter(|_| p.audio.system_volume > 0.0) {
-            analysis.system = measure(m, false)?.map(|(_, levels)| levels);
-        }
-        voices.push(voice);
+        let (mut analysis, voice) = listen(dir, &p, t, true, &mut warnings, cancel)?;
+        analysis.telemetry = telemetry.get(&t.id).cloned();
         analyses.insert(t.id.clone(), analysis);
-        progress(Stage::Analyzing, (n + 1) as f32 / used.len() as f32);
+        if transcribing && t.transcript.is_none() {
+            todo.extend(voice.map(|v| (*i, v)));
+        }
+        progress(Stage::Analyzing, sounds * (n + 1) as f32 / used.len() as f32);
     }
 
-    let todo: Vec<(usize, Box<dyn AudioSource>, Us)> = used
-        .iter()
-        .zip(voices)
-        .filter(|(i, _)| p.takes[**i].transcript.is_none())
-        .filter_map(|(i, v)| v.map(|(s, offset)| (*i, s, offset)))
-        .collect();
-    if req.transcriber != Transcriber::Off && !todo.is_empty() {
-        progress(Stage::Transcribing, 0.0);
-        let count = todo.len() as f32;
-        for (n, (i, mut sound, offset)) in todo.into_iter().enumerate() {
-            stop()?;
-            let samples = match audio::speech_16k(&mut *sound, cancel) {
-                Ok(s) => s,
-                Err(MediaError::Cancelled) => return Err(Error::Cancelled.into()),
-                Err(e) => {
-                    warnings.push(format!(
-                        "O som de “{}” não pôde ser lido: {e}.",
-                        label(&p.takes[i])
-                    ));
-                    continue;
-                }
-            };
-            let words = transcribe(
-                req,
-                &samples,
-                &mut |k| progress(Stage::Transcribing, (n as f32 + k.clamp(0.0, 1.0)) / count),
-                cancel,
-            )?;
-            match words {
-                Ok(t) => p.takes[i].transcript = Some(on_take(t, offset, p.takes[i].duration)),
-                Err(why) => {
-                    warnings.push(why);
-                    // The same thing would happen to the others.
-                    break;
-                }
+    let seen = AtomicU32::new(0);
+    let look = &mut |k: f32| seen.store(k.to_bits(), Ordering::Relaxed);
+    let looked = || f32::from_bits(seen.load(Ordering::Relaxed));
+    let (words, seen) = std::thread::scope(|s| {
+        let eyes = s.spawn(|| camera::watch(dir, &p, &analyses, &req.options, look, cancel));
+        // Both have to end: what is shown is the one that is further behind.
+        let words = write_down(
+            req,
+            &p,
+            todo,
+            &mut |k| progress(Stage::Transcribing, k.min(looked())),
+            &mut warnings,
+            cancel,
+        )?;
+        while !eyes.is_finished() {
+            match transcribing {
+                true => progress(Stage::Transcribing, looked()),
+                false => progress(Stage::Analyzing, sounds + (1.0 - sounds) * looked()),
             }
+            std::thread::sleep(Duration::from_millis(50));
         }
-        progress(Stage::Transcribing, 1.0);
+        let seen = eyes.join().unwrap_or_else(|_| {
+            tracing::error!("looking at the pictures panicked");
+            Ok(Default::default())
+        });
+        Ok::<_, Error>((words, seen?))
+    })?;
+    for (i, t) in words {
+        p.takes[i].transcript = Some(t);
     }
+    for t in &mut p.takes {
+        if let Some(faces) = seen.faces.get(&t.id) {
+            t.faces = Some(faces.clone());
+        }
+    }
+    for (id, moving) in seen.moving {
+        analyses.entry(id).or_default().moving = moving;
+    }
+    warnings.extend(seen.warnings);
 
     stop()?;
     progress(Stage::Editing, 0.0);
@@ -198,6 +179,8 @@ pub fn auto_edit(
                 summary = d.summary;
                 report.edited = recorded_time(&p);
                 report.zooms = p.zooms.iter().filter(|z| z.origin != Origin::Manual).count();
+                let full = |s: &&CameraSpan| s.origin != Origin::Manual && s.layout == CameraLayout::Full;
+                report.camera = p.camera_spans.iter().filter(full).count();
             }
             Err(AiError::Cancelled) => return Err(Error::Cancelled.into()),
             Err(e) => warnings.push(format!("A IA não participou da edição: {e}.")),
@@ -221,6 +204,88 @@ fn recorded_time(p: &Project) -> Us {
         .filter(|s| s.take.is_some())
         .map(|s| s.out.len())
         .sum()
+}
+
+/// The voice of a take, with its `MediaRef::offset`.
+type Voice = (Box<dyn AudioSource>, Us);
+
+/// What the sounds of a take tell, and the voice itself to be transcribed; without `voice` only what the computer
+/// played.
+pub(crate) fn listen(
+    dir: &ProjectDir,
+    p: &Project,
+    t: &Take,
+    voice: bool,
+    warnings: &mut Vec<String>,
+    cancel: &AtomicBool,
+) -> Result<(TakeAnalysis, Option<Voice>), Error> {
+    let mut measure = |m: &MediaRef, voice: bool| -> Result<_, Error> {
+        let r = open_sound(dir, &m.path, cancel).and_then(|mut s| {
+            let levels = audio::levels_track(&mut *s, voice, cancel)?;
+            Ok((s, levels))
+        });
+        match r {
+            Ok(r) => Ok(Some(r)),
+            Err(MediaError::Cancelled) => Err(Error::Cancelled),
+            Err(e) => {
+                warnings.push(format!("O som de “{}” não pôde ser analisado: {e}.", label(t)));
+                Ok(None)
+            }
+        }
+    };
+    let mut analysis = TakeAnalysis::default();
+    let mut said = None;
+    if let Some(m) = voice_track(t).filter(|_| voice) {
+        if let Some((s, levels)) = measure(m, true)? {
+            analysis.levels = Some(levels);
+            said = Some((s, m.offset));
+        }
+    }
+    // What will not be heard in the video needs no room in it.
+    if let Some(m) = t.system.as_ref().filter(|_| p.audio.system_volume > 0.0) {
+        analysis.system = measure(m, false)?.map(|(_, levels)| levels);
+    }
+    Ok((analysis, said))
+}
+
+/// The words of these takes, given by their place in the project. What fails is a warning.
+fn write_down(
+    req: &AutoRequest,
+    p: &Project,
+    todo: Vec<(usize, Voice)>,
+    progress: &mut dyn FnMut(f32),
+    warnings: &mut Vec<String>,
+    cancel: &AtomicBool,
+) -> Result<Vec<(usize, Transcript)>, Error> {
+    let mut out = vec![];
+    let count = todo.len() as f32;
+    for (n, (i, (mut sound, offset))) in todo.into_iter().enumerate() {
+        progress(n as f32 / count);
+        let take = &p.takes[i];
+        let samples = match audio::speech_16k(&mut *sound, cancel) {
+            Ok(s) => s,
+            Err(MediaError::Cancelled) => return Err(Error::Cancelled),
+            Err(e) => {
+                warnings.push(format!("O som de “{}” não pôde ser lido: {e}.", label(take)));
+                continue;
+            }
+        };
+        let words = transcribe(
+            req,
+            &samples,
+            &mut |k| progress((n as f32 + k.clamp(0.0, 1.0)) / count),
+            cancel,
+        )?;
+        match words {
+            Ok(t) => out.push((i, on_take(t, offset, take.duration))),
+            Err(why) => {
+                warnings.push(why);
+                // The same thing would happen to the others.
+                break;
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Where the person's voice is: the microphone or, in an imported video, its own sound. What the computer was
@@ -284,7 +349,7 @@ mod tests {
 
     #[test]
     fn words_move_from_the_microphone_to_the_take() {
-        let t = Transcript {
+        let heard = Transcript {
             lang: "pt".into(),
             words: vec![
                 Word::new("antes", 0, 100 * MS),
@@ -292,13 +357,27 @@ mod tests {
                 Word::new("fim", 9 * SEC, 11 * SEC),
             ],
         };
-        let t = on_take(t, -200 * MS, 10 * SEC);
-        let got: Vec<_> = t
-            .words
-            .iter()
-            .map(|w| (w.text.as_str(), w.start, w.end))
-            .collect();
-        assert_eq!(got, [("oi", 100 * MS, 500 * MS), ("fim", 8800 * MS, 10 * SEC)]);
+        let on = |offset: Us, duration: Us| -> Vec<(String, Us, Us)> {
+            let t = on_take(heard.clone(), offset, duration);
+            t.words.into_iter().map(|w| (w.text, w.start, w.end)).collect()
+        };
+        assert_eq!(
+            on(-200 * MS, 10 * SEC),
+            [
+                ("oi".into(), 100 * MS, 500 * MS),
+                ("fim".into(), 8800 * MS, 10 * SEC)
+            ]
+        );
+        // Turned on after five minutes, and stopped with the recording in the middle of the last word.
+        let late = 300 * SEC;
+        assert_eq!(
+            on(late, late + 10 * SEC),
+            [
+                ("antes".into(), late, late + 100 * MS),
+                ("oi".into(), late + 300 * MS, late + 700 * MS),
+                ("fim".into(), late + 9 * SEC, late + 10 * SEC)
+            ]
+        );
     }
     #[test]
     fn the_voice_is_not_what_the_computer_plays() {

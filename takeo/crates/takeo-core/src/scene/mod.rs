@@ -35,7 +35,8 @@ pub use draw::*;
 use crate::captions::Cue;
 use crate::geom::{Rect, Vec2};
 use crate::model::{
-    Anchor, CameraLayout, Card, ClipSource, Id, Overlay, OverlayKind, Project, Span, Take, ZoomFocus,
+    Anchor, CameraLayout, Card, ClipSource, Id, MediaRef, Overlay, OverlayKind, Project, Span, Take,
+    ZoomFocus,
 };
 use crate::motion::progress;
 use crate::telemetry::Telemetry;
@@ -49,6 +50,9 @@ use std::sync::Arc;
 use view::View;
 use xform::Canvas;
 use zoom::{Follow, Watch, ZoomIn, ZoomPath};
+
+/// How long the camera and the screen take to change places.
+pub(crate) const LAYOUT_CHANGE: Us = Schedule::<Look>::MOVE;
 
 /// Everything that is worth computing once per edit instead of once per frame: the timeline map, the smoothed
 /// cursor, the camera path (a spring simulated over the whole timeline, so that seeking gives the same picture
@@ -100,11 +104,13 @@ impl SceneContext {
         let project = clean::sane(project);
         let map = TimelineMap::new(&project);
         let pointer = Pointer::new(&map, telemetry, &project.cursor);
-        let spans: Vec<(TimeRange, CameraLayout)> = project
+        let mut spans: Vec<(TimeRange, CameraLayout)> = project
             .camera_spans
             .iter()
             .flat_map(|s| map.resolve(&s.span).into_iter().map(|r| (r, s.layout)))
             .collect();
+        // After the others, because the last one wins: whatever was asked for, there is no picture to show.
+        spans.extend(before_camera(&project, &map).map(|r| (r, CameraLayout::Hidden)));
         let full: Vec<(TimeRange, Option<bool>)> = project
             .full_spans
             .iter()
@@ -290,9 +296,9 @@ impl SceneContext {
         }
         let (w, h) = p.output_size(1080);
         let cv = Canvas::new(w, h);
+        let mut faces: HashMap<usize, Option<FacePath>> = HashMap::new();
         for c in &mut clips {
             let ClipKind::Take(take) = c.kind else { continue };
-            c.faces = FacePath::new(&p.takes[take]);
             let crop = p.takes[take].crop;
             let shown = |q: Vec2| {
                 Vec2::new(
@@ -302,6 +308,9 @@ impl SceneContext {
             };
             let (first, last) = c.segs;
             let segs = &self.map.segments[first..=last];
+            let pieces = merge_ranges(segs.iter().map(|s| s.src).collect(), 0);
+            let found = faces.entry(take).or_insert_with(|| FacePath::new(&p.takes[take]));
+            c.faces = found.clone().map(|f| f.cut_to(&pieces));
             let pointer = |t: Us| {
                 let t = t.clamp(c.out.start, c.out.end - 1);
                 let j = segs.partition_point(|s| s.out.end <= t).min(segs.len() - 1);
@@ -436,14 +445,16 @@ impl SceneContext {
     pub(crate) fn camera_at(&self, t: Us) -> CameraLayout {
         self.schedule.settled(t).layout
     }
-    /// Whether the floating camera, were it in `layout`, would hide this part of the recording (0..1) at `t`.
+    /// Whether the floating camera, were it in `layout`, would hide this part of the recording (0..1) at `t`. Not
+    /// where it is not seen at all.
     pub(crate) fn camera_hides(&self, t: Us, area: Rect, layout: CameraLayout) -> bool {
+        let now = self.schedule.settled(t);
+        if now.layout == CameraLayout::Hidden {
+            return false;
+        }
         let (w, h) = self.project.output_size(1080);
         let cv = Canvas::new(w, h);
-        let look = Look {
-            layout,
-            ..self.schedule.settled(t)
-        };
+        let look = Look { layout, ..now };
         let view = self
             .segment_at(t)
             .and_then(|i| self.view_with(i, t, look, look, 1.0, &cv));
@@ -464,6 +475,17 @@ impl SceneContext {
             .next()
             .and_then(|s| s.seam)
     }
+}
+
+/// When there is no picture of the camera, because it was turned on with the recording already going.
+fn before_camera(p: &Project, map: &TimelineMap) -> impl Iterator<Item = TimeRange> {
+    let late = |t: &Take| t.camera.as_ref().map_or(0, MediaRef::late);
+    let absent = p.takes.iter().map(|t| Span::take(&t.id, 0, late(t)));
+    merge_ranges(absent.flat_map(|s| map.resolve(&s)).collect(), 0)
+        .into_iter()
+        .filter(|r| r.len() >= Schedule::<Look>::FLICKER)
+        // Nothing moves at the change of a clip: the camera leaves before it and comes after it.
+        .map(|r| TimeRange::new(r.start - Schedule::<Look>::MOVE, r.end + 100 * MS))
 }
 
 /// When something must be hidden. A frame early or late is a leak, so it starts before and ends after.

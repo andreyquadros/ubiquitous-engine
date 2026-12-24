@@ -10,7 +10,7 @@
 //! at rest) and the first values of its constants come from OpenScreen's `zoom-suggestions.ts`, MIT, Copyright
 //! (c) 2025 Siddharth Vaddem and OpenScreen contributors. The code is new.
 
-use super::speech::{TakePlan, STOP_CLICK};
+use super::speech::{subtract, TakePlan, STOP_CLICK};
 use super::AutoEditOptions;
 use crate::geom::{Rect, Vec2};
 use crate::model::{new_id, CameraSpan, Id, Origin, Project, Span, Zoom, ZoomFocus};
@@ -139,24 +139,19 @@ pub(super) fn plan(
         .collect()
 }
 
-/// Between which instants each run may be zoomed.
-fn limits(runs: &[Run], full: &[TimeRange]) -> Vec<TimeRange> {
+/// Where each run may be zoomed: not at its ends, and not while the camera has the picture.
+fn limits(runs: &[Run], full: &[TimeRange]) -> Vec<Vec<TimeRange>> {
     let last = runs.len().saturating_sub(1);
     runs.iter()
         .enumerate()
         .map(|(i, r)| {
-            let mut l = TimeRange::new(
+            let l = TimeRange::new(
                 r.out.start + if i == 0 { OPENING_WIDE } else { AFTER_FAR },
                 r.out.end - if i == last { CLOSING_WIDE } else { 0 },
             );
-            for f in full.iter().filter(|f| f.overlaps(&r.out)) {
-                if f.start <= r.out.start + SEC {
-                    l.start = l.start.max(f.end + WIDE_AFTER_CAMERA);
-                } else {
-                    l.end = l.end.min(f.start);
-                }
-            }
-            l
+            let camera = full.iter().filter(|f| f.overlaps(&r.out));
+            let camera = camera.map(|f| TimeRange::new(f.start, f.end + WIDE_AFTER_CAMERA));
+            subtract(l, &merge_ranges(camera.collect(), 0))
         })
         .collect()
 }
@@ -281,7 +276,7 @@ fn union(a: Rect, b: Rect) -> Rect {
 
 struct Planner<'a> {
     events: &'a [Event],
-    limits: Vec<TimeRange>,
+    limits: Vec<Vec<TimeRange>>,
     max_scale: f32,
     /// Zooms made by the person, with the wide shot that must surround them.
     theirs: Vec<TimeRange>,
@@ -354,7 +349,7 @@ impl Planner<'_> {
 
         let (into, out_of) = (ease_in(scale), ease_out(scale));
         let done = part.iter().map(|e| e.end).max()?;
-        let mut limit = self.limits[run];
+        let mut limit = *self.limits[run].iter().find(|l| l.end > begin)?;
         if let Some(b) = board.map(|b| &self.events[b]) {
             limit = TimeRange::new(limit.start.max(b.at), limit.end.min(b.end));
         }
