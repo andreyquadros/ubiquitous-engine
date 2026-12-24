@@ -10,8 +10,8 @@ use crate::icons::{fill, regular as ic};
 use crate::recorder::hotkeys::Action;
 use crate::theme::{display, semibold, Tokens};
 use crate::widgets::{
-    button, elided, focus_ring, icon_button, keycaps, message, meter, segmented, select, sized_button,
-    switch, Kind, Tone,
+    button, elided, focus_ring, icon_button, keycaps, keys_width, message, meter, segmented, select,
+    sized_button, switch, Kind, Tone,
 };
 use egui::{
     pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, Layout, Margin, Rect, Response, RichText,
@@ -84,7 +84,7 @@ crate::messages! {
     Countdown: "Contagem", "Countdown";
     None: "Sem", "None";
     Seconds: "{n} s", "{n} s";
-    Options: "Opções e atalhos", "Options and shortcuts";
+    Options: "Opções e atalhos", "Options";
     Record: "Gravar", "Record";
     RecordMore: "Gravar mais", "Record more";
 }
@@ -910,7 +910,10 @@ fn footer(ui: &mut Ui, sh: &Shared) {
             let (r, _) = ui.allocate_exact_size(vec2(90.0, 20.0), Sense::hover());
             signs::glance(ui, sh, r);
             ui.add_space(8.0);
-            keycaps(ui, &keys);
+            // A longer shortcut would cover the options, where it also is.
+            if keys_width(ui, &keys) < ui.available_width() {
+                keycaps(ui, &keys);
+            }
         });
     });
 }

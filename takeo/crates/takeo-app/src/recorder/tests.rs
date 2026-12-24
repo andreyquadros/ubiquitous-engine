@@ -274,6 +274,33 @@ fn what_is_broken_is_not_said_to_go_into_the_video() {
     }
 }
 
+/// The keys of a Mac have longer names, and whoever changed the shortcut may have chosen more of them.
+#[test]
+fn the_keys_beside_the_button_cover_nothing() {
+    for (_, lang) in LANGS {
+        let _turn = speak(lang);
+        let mut h = desk(Fake::default(), lang, setup::SIZE, 1.0, FRONT);
+        let sh = shared(&h);
+        for (keys, fits) in [
+            ("ctrl+alt+KeyR", true),
+            // Almost as wide as the Ctrl Option R of a Mac.
+            ("ctrl+alt+Home", true),
+            ("ctrl+alt+shift+super+PageDown", false),
+        ] {
+            sh.state().shortcuts.set(Action::Record, keys.into());
+            h.run_steps(2);
+            let options = h.get_by_label(setup::t(setup::K::Options)).rect();
+            let keys = sh.state().shortcuts.text(Action::Record);
+            let keys = h.query_by_label(&keys).map(|k| k.rect());
+            assert!(
+                keys.is_none_or(|k| !k.intersects(options)),
+                "{lang:?}: {keys:?} over {options:?}"
+            );
+            assert_eq!(keys.is_some(), fits, "{lang:?}");
+        }
+    }
+}
+
 #[test]
 fn the_controls_in_every_state() {
     for (l, lang) in LANGS {
