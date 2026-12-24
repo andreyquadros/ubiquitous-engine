@@ -614,9 +614,8 @@ fn both_are_said_in_one_sentence_and_turned_on_one_by_one() {
     tells(&mut h, Some(IMAGELESS));
     press(&mut h, "Ligar a câmera");
     tells(&mut h, None);
-    until(&mut h, "on", |_| sh.state().parts.camera);
+    wait(&mut h, "Minha imagem na câmera", true);
     assert_eq!(added(&h).len(), 2);
-    assert!(sees(&h, "Minha imagem na câmera"));
 }
 
 #[test]
@@ -666,7 +665,7 @@ fn sound_that_is_being_left_out_is_recorded_from_the_notice() {
     tells(&mut h, Some(PLAYING));
     click(&mut h, "Deixar assim");
     stays_quiet(&mut h);
-    // The sign stays, and says it again to who presses it.
+    // The sign stays, for who changes their mind.
     let sign = h.get_by_label("Gravar o som");
     assert_eq!(sign.accesskit_node().role(), Role::Button);
     // For this recording only.
