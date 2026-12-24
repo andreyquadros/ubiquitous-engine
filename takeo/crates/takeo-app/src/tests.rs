@@ -16,10 +16,11 @@ use egui_kittest::{kittest::Queryable, Harness};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use takeo_capture::Permission;
-use takeo_core::model::{Clip, Project};
+use takeo_core::model::{Clip, MusicTrack, Project, Span};
 use takeo_core::time::SEC;
+use takeo_core::timeline::TimelineMap;
 use takeo_engine::ProjectDir;
 
 const SIZES: [(&str, Vec2, f32); 3] = [
@@ -67,6 +68,14 @@ pub(crate) fn appears(h: &mut Harness<App>, text: &str) {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     panic!("never said: {text}");
+}
+/// Also from the Dock or the taskbar.
+pub(crate) fn comes_to_front(h: &Harness<App>) {
+    let said = &h.output().viewport_output[&egui::ViewportId::ROOT].commands;
+    use egui::ViewportCommand::{Focus, Minimized};
+    let restored = said.iter().position(|c| *c == Minimized(false));
+    let focused = said.iter().position(|c| *c == Focus);
+    assert!(restored.is_some() && restored < focused, "{said:?}");
 }
 /// For each language and size, with a name for the pictures.
 pub(crate) fn everywhere(mut f: impl FnMut(Lang, Vec2, f32, &str)) {
@@ -532,11 +541,46 @@ fn starting_it_again_brings_the_window_back_even_minimised() {
     h.run_steps(2);
     h.state().inbox().send(vec![]).unwrap();
     h.step();
-    let said = &h.output().viewport_output[&egui::ViewportId::ROOT].commands;
-    use egui::ViewportCommand::{Focus, Minimized};
-    let restored = said.iter().position(|c| *c == Minimized(false));
-    let focused = said.iter().position(|c| *c == Focus);
-    assert!(restored.is_some() && restored < focused, "{said:?}");
+    comes_to_front(&h);
+}
+
+#[test]
+fn a_window_in_full_screen_is_out_of_it_before_it_hides_to_record() {
+    use egui::{ViewportCommand, ViewportId};
+    let _turn = speak(Lang::PtBr);
+    let full = |h: &mut Harness<App>, on| {
+        let all = &mut h.input_mut().viewports;
+        all.entry(ViewportId::ROOT).or_default().fullscreen = Some(on);
+    };
+    let said = |h: &Harness<App>| h.output().viewport_output[&ViewportId::ROOT].commands.clone();
+    let asked_from = |another: bool| {
+        let mut h = app(Arc::default(), settings(Lang::PtBr), vec2(960.0, 600.0), 1.0);
+        full(&mut h, true);
+        let all = &mut h.input_mut().viewports;
+        all.entry(ViewportId::ROOT).or_default().occluded = Some(another);
+        h.run_steps(2);
+        let ctx = h.ctx.clone();
+        h.state_mut().go(&ctx, Go::Record(None));
+        h.step();
+        h
+    };
+    // The shortcut, in a program that is on another desktop: the system would leave it to come here.
+    let h = asked_from(true);
+    assert_eq!(said(&h), [ViewportCommand::Visible(false)]);
+    let mut h = asked_from(false);
+    let ctx = h.ctx.clone();
+    assert_eq!(said(&h), [ViewportCommand::Fullscreen(false)]);
+    // The window says so as soon as it is asked, and the Mac has only begun.
+    full(&mut h, false);
+    let asked = Instant::now();
+    h.state_mut().go(&ctx, Go::Record(None));
+    while said(&h) != [ViewportCommand::Visible(false)] {
+        assert!(asked.elapsed().as_secs() < 30, "{:?}", said(&h));
+        std::thread::sleep(Duration::from_millis(5));
+        h.step();
+    }
+    assert!(asked.elapsed().as_millis() > 1000, "{:?}", asked.elapsed());
+    assert!(h.state().recorder.is_some());
 }
 
 #[test]
@@ -616,6 +660,34 @@ fn what_went_wrong_in_a_recording_is_still_there_after_its_edit() {
     assert_eq!(said.left(true), Some(std::time::Duration::ZERO));
     said.tone = Tone::Bad;
     assert_eq!(said.left(false), None);
+}
+
+/// Three remarks about one recording, or the whole reason of the system.
+#[test]
+fn a_long_message_is_inside_the_window_with_its_buttons() {
+    let long = [
+        "O microfone ficou mudo na maior parte da gravação.",
+        "O computador tocou som na maior parte da gravação, e ele ficou de fora.",
+        "A câmera ficou sem imagem na maior parte da gravação.",
+    ]
+    .join(" ");
+    let _turn = speak(Lang::PtBr);
+    for (_, size, ppp) in SIZES {
+        let mut h = app(Arc::default(), settings(Lang::PtBr), size, ppp);
+        h.run_steps(2);
+        h.state_mut().notice = Some(Notice {
+            tone: Tone::Bad,
+            text: long.clone(),
+            folder: Some("/tmp".into()),
+            at: Instant::now(),
+        });
+        h.run_steps(8);
+        look(&mut h, &format!("say-long-{}x{ppp}", size.x));
+        for what in [long.as_str(), "Mostrar na pasta", "Dispensar"] {
+            let r = h.get_by_label(what).rect();
+            assert!(h.ctx.content_rect().contains_rect(r), "{what} is at {r:?}");
+        }
+    }
 }
 
 #[test]
@@ -763,6 +835,10 @@ fn what_the_editor_does_while_more_is_recorded_stays() {
     let rename = |a: &mut App, name: &str| {
         let mut p = a.editor.as_ref().unwrap().project().clone();
         p.name = name.into();
+        p.music = vec![MusicTrack {
+            span: Span::timeline(0, 3 * SEC),
+            ..Default::default()
+        }];
         a.editor.as_mut().unwrap().put(p);
     };
     rename(h.state_mut(), "Saved by the editor");
@@ -777,5 +853,8 @@ fn what_the_editor_does_while_more_is_recorded_stays() {
     for p in [h.state().editor.as_ref().unwrap().project(), &on_disk()] {
         let has = (p.name.as_str(), p.takes.len(), p.clips.len());
         assert_eq!(has, ("Only in memory", 1, 2));
+        // It was of the whole video, which has one more recording now.
+        let (music, video) = (p.music[0].span.end, TimelineMap::new(p).duration);
+        assert!(video > 60 * SEC && music >= video, "{music} of {video}");
     }
 }

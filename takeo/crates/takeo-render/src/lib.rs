@@ -96,14 +96,15 @@ impl Renderer {
         self.blurs.clear();
     }
 
-    /// Draws into the renderer's own texture (`Rgba8Unorm`, sRGB-encoded values, opaque) and returns it. It is
-    /// valid until the next call. The texture stays the same while the size does, so the interface only has to
-    /// register it again when the size changes. A landscape that is not open yet is drawn from its thumbnail.
+    /// The commands that draw into the renderer's own texture (`Rgba8Unorm`, sRGB-encoded values, opaque), and that
+    /// texture. `Gpu::submit` has to have them before the next call, which changes what they draw from. The texture
+    /// stays the same while the size does, so the interface only has to register it again when the size changes. A
+    /// landscape that is not open yet is drawn from its thumbnail.
     pub fn render(
         &mut self,
         frame: &Frame,
         src: &mut dyn FrameSource,
-    ) -> Result<&wgpu::Texture, RenderError> {
+    ) -> Result<(wgpu::CommandBuffer, &wgpu::Texture), RenderError> {
         self.images.wait = false;
         self.draw(frame, src)
     }
@@ -111,14 +112,14 @@ impl Renderer {
     pub fn needs_repaint(&self) -> bool {
         self.images.sharper()
     }
-    fn draw(&mut self, frame: &Frame, src: &mut dyn FrameSource) -> Result<&wgpu::Texture, RenderError> {
-        self.guarded(|r| {
-            let encoder = r.record(frame, src, None)?;
-            r.gpu.queue.submit([encoder.finish()]);
-            Ok(())
-        })?;
+    fn draw(
+        &mut self,
+        frame: &Frame,
+        src: &mut dyn FrameSource,
+    ) -> Result<(wgpu::CommandBuffer, &wgpu::Texture), RenderError> {
+        let commands = self.guarded(|r| Ok(r.record(frame, src, None)?.finish()))?;
         match &self.root {
-            Some(root) => Ok(&root.texture),
+            Some(root) => Ok((commands, &root.texture)),
             None => Err(RenderError::Gpu("nada foi desenhado".into())),
         }
     }
@@ -126,7 +127,8 @@ impl Renderer {
     /// `render` + readback, for thumbnails, GIF and tests: tightly packed RGBA.
     pub fn render_rgba(&mut self, frame: &Frame, src: &mut dyn FrameSource) -> Result<Vec<u8>, RenderError> {
         self.images.wait = true;
-        self.draw(frame, src)?;
+        let commands = self.draw(frame, src)?.0;
+        self.gpu.submit(commands)?;
         self.guarded(|r| match &r.root {
             Some(root) => readback::read_rgba(&r.gpu, &r.lost, &root.texture),
             None => Err(RenderError::Gpu("nada foi desenhado".into())),

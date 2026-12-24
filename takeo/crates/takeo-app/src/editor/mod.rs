@@ -43,6 +43,7 @@ use takeo_core::autoedit::AutoEditOptions;
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
 use takeo_core::time::{Us, SEC};
+use takeo_core::timeline::{keep_music, TimelineMap};
 use takeo_engine::{AutoRequest, ProjectDir};
 use text::*;
 
@@ -191,6 +192,8 @@ impl Editor {
             |c: &&Clip| matches!(&c.source, ClipSource::Take { take } if new.iter().any(|t| t.id == *take));
         p.clips.extend(saved.clips.iter().filter(of_new).cloned());
         p.takes.extend(new.into_iter().cloned());
+        let now = TimelineMap::new(&p).duration;
+        keep_music(&mut p.music, self.desk.doc.duration(), now);
         self.desk.doc.replace(p);
         self.edit_added(ctx, shell.auto_request());
         self.sync();

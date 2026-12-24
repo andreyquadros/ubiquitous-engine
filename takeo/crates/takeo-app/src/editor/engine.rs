@@ -33,8 +33,8 @@ pub trait Playback {
     fn warnings(&self) -> Vec<String> {
         vec![]
     }
-    /// The picture for now and the description it was drawn from. The texture is valid until the next call.
-    fn draw(&mut self) -> Result<(Frame, &wgpu::Texture)>;
+    /// The description of the picture for now, and what `Renderer::render` says of it.
+    fn draw(&mut self) -> Result<(Frame, wgpu::CommandBuffer, &wgpu::Texture)>;
 }
 pub trait Export: Send {
     fn progress(&self) -> ExportProgress;
@@ -137,10 +137,10 @@ impl Playback for NativePlayback {
     fn warnings(&self) -> Vec<String> {
         self.player.warnings()
     }
-    fn draw(&mut self) -> Result<(Frame, &wgpu::Texture)> {
+    fn draw(&mut self) -> Result<(Frame, wgpu::CommandBuffer, &wgpu::Texture)> {
         let (frame, src) = self.player.frame();
-        let texture = self.renderer.render(&frame, src)?;
-        Ok((frame, texture))
+        let (commands, texture) = self.renderer.render(&frame, src)?;
+        Ok((frame, commands, texture))
     }
 }
 impl Export for ExportJob {

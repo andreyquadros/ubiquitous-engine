@@ -47,6 +47,8 @@ struct Fake {
     only: Mutex<Vec<Option<String>>>,
     fail_save: AtomicBool,
     no_preview: bool,
+    /// The preview is playing, whoever looks at it.
+    sounds: Arc<AtomicBool>,
     reply: Mutex<AssistantReply>,
     /// The conversation each time something was asked.
     asked: Mutex<Vec<Vec<ChatMessage>>>,
@@ -64,6 +66,7 @@ struct FakePlayback {
     size: (u32, u32),
     at: Us,
     since: Option<Instant>,
+    sounds: Arc<AtomicBool>,
     texture: Option<wgpu::Texture>,
 }
 impl FakePlayback {
@@ -79,10 +82,12 @@ impl Playback for FakePlayback {
     }
     fn play(&mut self) {
         self.since = Some(Instant::now());
+        self.sounds.store(true, Relaxed);
     }
     fn pause(&mut self) {
         self.at = self.now();
         self.since = None;
+        self.sounds.store(false, Relaxed);
     }
     fn playing(&self) -> bool {
         self.since.is_some() && self.now() < self.ctx.duration()
@@ -100,7 +105,7 @@ impl Playback for FakePlayback {
     fn needs_repaint(&self) -> bool {
         false
     }
-    fn draw(&mut self) -> Result<(Shot, &wgpu::Texture)> {
+    fn draw(&mut self) -> Result<(Shot, wgpu::CommandBuffer, &wgpu::Texture)> {
         let t = self.now();
         let (w, h) = self.size;
         let frame = self.ctx.frame(t, w, h, true);
@@ -138,7 +143,8 @@ impl Playback for FakePlayback {
             },
             size,
         );
-        Ok((frame, self.texture.insert(texture)))
+        let commands = self.gpu.device.create_command_encoder(&Default::default());
+        Ok((frame, commands.finish(), self.texture.insert(texture)))
     }
 }
 /// A made-up program on a gradient, and a person in the camera.
@@ -232,6 +238,7 @@ impl Engine for Fake {
             size: (64, 36),
             at: 0,
             since: None,
+            sounds: self.sounds.clone(),
             texture: None,
         }))
     }
@@ -1639,8 +1646,12 @@ fn a_recording_only_begins_when_nothing_else_changes_the_project() {
     // What a translation or an import brought meanwhile was replaced with the project as it was at the start.
     let mut p = program(Fake::default());
     p.import_slowly();
-    let more = Go::Record(Some(p.dir()));
-    p.go(more);
+    let (ctx, more) = (p.h.ctx.clone(), Go::Record(Some(p.dir())));
+    p.h.state_mut().go(&ctx, more);
+    p.h.step();
+    // The shortcut comes from other programs too, and this window has a question.
+    crate::tests::comes_to_front(&p.h);
+    p.h.run_steps(4);
     assert!(
         p.h.state().recorder.is_none(),
         "the import would be lost at its end"
@@ -1712,7 +1723,8 @@ fn the_video_stops_when_another_screen_covers_the_editor() {
         until(&mut p.h, "playing", |a| a.editor.as_ref().unwrap().desk.playing);
         p.go(go);
         let end = Instant::now() + Duration::from_secs(5);
-        while p.h.state_mut().editor.as_mut().unwrap().preview.poll().playing {
+        // Nobody asks the preview for its pictures any more.
+        while p.fake.sounds.load(Relaxed) {
             assert!(Instant::now() < end, "it goes on playing where nobody sees it");
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1721,6 +1733,32 @@ fn the_video_stops_when_another_screen_covers_the_editor() {
         assert!(!p.h.state_mut().editor.as_mut().unwrap().preview.poll().playing);
         p.h.state_mut().screen = Screen::Editor;
     }
+}
+
+/// A window that opens or changes its size waits for the graphics card to have nothing left to do, and wgpu ends the
+/// program when there still is something: another thread went on submitting.
+#[test]
+fn the_windows_can_wait_for_their_device_while_the_video_plays() {
+    let mut r = rig();
+    r.d().play = Some(true);
+    until(&mut r.h, "playing", |b| b.e.desk.playing);
+    let gpu = r.h.state().shell.gpu.clone();
+    let large = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 64 << 20,
+        usage: wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    for n in 0..60 {
+        r.h.run_steps(1);
+        // It takes a while, as what a window paints.
+        let mut painted = gpu.device.create_command_encoder(&Default::default());
+        painted.clear_buffer(&large, 0, None);
+        gpu.queue.submit([painted.finish()]);
+        let wait = gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert!(wait.is_queue_empty(), "{n}: {wait:?}");
+    }
+    assert!(r.d().playing);
 }
 
 #[test]

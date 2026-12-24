@@ -1587,14 +1587,14 @@ fn the_texture_can_be_sampled_and_is_stable() {
         height: 10,
         layers: vec![],
     };
-    let a = r.render(&f(20), &mut src).expect("rendered").clone();
+    let a = r.render(&f(20), &mut src).expect("rendered").1.clone();
     use wgpu::TextureUsages as U;
     assert!(a
         .usage()
         .contains(U::TEXTURE_BINDING | U::COPY_SRC | U::RENDER_ATTACHMENT));
     assert_eq!(a.format(), wgpu::TextureFormat::Rgba8Unorm);
-    assert_eq!(&a, r.render(&f(20), &mut src).expect("rendered"));
-    assert_ne!(&a, r.render(&f(22), &mut src).expect("rendered"));
+    assert_eq!(&a, r.render(&f(20), &mut src).expect("rendered").1);
+    assert_ne!(&a, r.render(&f(22), &mut src).expect("rendered").1);
 }
 
 #[test]

@@ -211,11 +211,19 @@ pub struct App {
     pub(crate) closing: Option<Question>,
     leaving: bool,
     unfinished: Arc<AtomicBool>,
+    /// A recording that waits for this window to be out of the full screen, and since when.
+    waiting: Option<(Instant, Option<ProjectDir>)>,
 }
 
 /// Long enough to group a drag of a slider in one write.
 const SETTLE: Duration = Duration::from_millis(500);
 const NOTICE: Duration = Duration::from_secs(7);
+/// Twice what a Mac takes. A window that hides before the end comes back. The others leave it at once.
+const LEAVES_FULL_SCREEN: Duration = Duration::from_millis(if cfg!(any(target_os = "macos", test)) {
+    1500
+} else {
+    0
+});
 
 impl App {
     /// With global shortcuts and everything that only makes sense in the real program.
@@ -276,6 +284,7 @@ impl App {
             closing: None,
             leaving: false,
             unfinished: Default::default(),
+            waiting: None,
             shell: Shell {
                 settings,
                 gpu,
@@ -321,14 +330,22 @@ impl App {
                 self.screen = Screen::Settings;
             }
             Go::Record(dir) => {
-                if self.recorder.is_some() {
+                if self.recorder.is_some() || self.waiting.is_some() {
+                    return;
+                }
+                // On a Mac that is a desktop of its own, which would stay there, black, without its window. Who is on
+                // another one does not see it, and the system would bring them here to leave it.
+                let seen = |v: &egui::ViewportInfo| v.fullscreen == Some(true) && v.occluded != Some(true);
+                if ctx.input_for(ViewportId::ROOT, |i| seen(i.viewport())) {
+                    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Fullscreen(false));
+                    self.waiting = Some((Instant::now(), dir));
                     return;
                 }
                 // The recording reads the project from the disk to add the take to it, so nothing may change it
                 // until the end.
                 if !self.may_leave(Next::Record(dir.clone())) {
                     // The shortcut also comes from other programs.
-                    return ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+                    return to_front(ctx);
                 }
                 if let Some(e) = &mut self.editor {
                     e.stop();
@@ -693,6 +710,15 @@ impl App {
         h.escape(self.recorder.as_ref().is_some_and(Recorder::wants_escape));
     }
     fn recording(&mut self, ctx: &egui::Context) {
+        if let Some((since, dir)) = self.waiting.take() {
+            let left = LEAVES_FULL_SCREEN.saturating_sub(since.elapsed());
+            if left.is_zero() {
+                self.go(ctx, Go::Record(dir));
+            } else {
+                self.waiting = Some((since, dir));
+                ctx.request_repaint_after(left);
+            }
+        }
         let Some(r) = &mut self.recorder else { return };
         let Some(end) = r.logic(ctx, &mut self.shell.settings) else {
             return;
@@ -848,13 +874,11 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.set_min_height(34.0);
                             ui.label(RichText::new(n.tone.icon()).size(18.0).color(n.tone.color()));
-                            let job = egui::text::LayoutJob::simple(
-                                n.text.clone(),
-                                FontId::proportional(13.0),
-                                Tokens::TEXT,
-                                (ctx.content_rect().width() - 320.0).clamp(200.0, 520.0),
-                            );
-                            let r = ui.label(job);
+                            let wide = (ctx.content_rect().width() - 320.0).clamp(200.0, 520.0);
+                            let font = FontId::proportional(13.0);
+                            // Already in lines: in a row, a label is a single one.
+                            let words = ctx.fonts_mut(|f| f.layout(n.text.clone(), font, Tokens::TEXT, wide));
+                            let r = ui.label(words);
                             // Read aloud when it appears.
                             ctx.accesskit_node_builder(r.id, |b| b.set_live(egui::accesskit::Live::Polite));
                             if let Some(f) = &n.folder {
