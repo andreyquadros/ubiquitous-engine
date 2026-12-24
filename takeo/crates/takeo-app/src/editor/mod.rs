@@ -262,9 +262,10 @@ impl Editor {
             self.panels(ui, &now, ai.clone(), &mut shell.settings, &mut go);
             let d = &self.desk;
             let camera = &d.p().camera;
-            // Whoever comes to dress the camera sees it with the face in the middle, without asking.
-            let wanted = d.tab == Tab::Camera && d.sel == Sel::None && camera.enabled && camera.center_face;
-            if wanted && !self.auto.holds() {
+            if !camera.enabled || !camera.center_face {
+                self.work.face_unused();
+            } else if d.tab == Tab::Camera && d.sel == Sel::None && !self.auto.holds() {
+                // Whoever comes to dress the camera sees it with the face in the middle, without asking.
                 self.work.face(ui.ctx(), &self.desk, &self.engine, false);
             }
             self.desk.looking = self.work.looking();

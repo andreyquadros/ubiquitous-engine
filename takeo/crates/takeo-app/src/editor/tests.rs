@@ -354,7 +354,10 @@ impl Engine for Fake {
                 .map(|n| span(4 + 9 * n, 9 + 9 * n, CameraLayout::Full))
                 .chain([span(0, 3, CameraLayout::Corner { corner })])
                 .collect(),
-            faces: HashMap::from([(take.clone(), self.faces.lock().clone())]),
+            faces: match p.camera.center_face {
+                true => HashMap::from([(take.clone(), self.faces.lock().clone())]),
+                false => HashMap::new(),
+            },
         })
     }
     fn export(

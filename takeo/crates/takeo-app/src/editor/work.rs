@@ -211,12 +211,21 @@ impl Work {
     }
     /// For what finds the face on its way. If that is given up, the panel looks for it again.
     pub fn stop_looking(&mut self) {
+        self.stop(|j| j.face.is_some());
+    }
+    /// For a face that is not going to be used. Whoever wants it after all has it looked for again.
+    pub fn face_unused(&mut self) {
+        self.stop(|j| j.unasked);
+        self.looked.clear();
+    }
+    fn stop(&mut self, which: impl Fn(&Job) -> bool) {
         self.jobs.retain(|j| {
-            if j.face.is_some() {
+            let stop = which(j);
+            if stop {
                 j.cancel.store(true, Relaxed);
                 self.looked.clear();
             }
-            j.face.is_none()
+            !stop
         });
     }
     /// Looks for the face in the recordings in which nobody did. By itself only once for each: when it was stopped or

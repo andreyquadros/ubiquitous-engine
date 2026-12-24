@@ -546,6 +546,28 @@ fn turning_the_centre_on_looks_for_the_face() {
     assert_eq!(r.looked(), [RECORDED]);
 }
 
+/// Minutes of work for nothing, and then a message about a face that is not in the middle.
+#[test]
+fn turning_the_centre_off_stops_the_search_until_it_is_on_again() {
+    let mut r = rig_with(Lang::PtBr, TALL, 1.0, demo(), Fake::default(), false);
+    *r.fake.faces.lock() = face();
+    r.fake.search.store(true, Relaxed);
+    r.d().tab = Tab::Camera;
+    r.settle();
+    assert!(r.running());
+    r.click(t(K::CenterFace));
+    assert!(!r.running());
+    // What was asked for goes on, and it does not need the face either.
+    r.click(t(K::TalkCut));
+    assert!(r.running());
+    r.fake.search.store(false, Relaxed);
+    r.finished();
+    assert_eq!((full(r.p()), &r.p().take(RECORDED).unwrap().faces), (3, &None));
+    r.click(t(K::CenterFace));
+    r.finished();
+    assert_eq!(r.p().take(RECORDED).unwrap().faces, Some(face()));
+}
+
 // ------------------------------------------------------------------------- the camera takes the screen
 
 /// How many automatic moments there are with the camera in the whole screen.
