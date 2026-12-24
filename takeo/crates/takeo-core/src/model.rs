@@ -623,8 +623,11 @@ pub enum Background {
         speed: f32,
     },
     Image {
+        /// A file, or `builtin:scenery/<slug>` for the landscapes of `takeo-scenery`.
         path: String,
         blur: f32,
+        #[serde(default)]
+        dim: f32,
     },
     /// The recording itself, enlarged and blurred.
     BlurredScreen {

@@ -877,6 +877,24 @@ fn caption(ctx: &SceneContext, t: Us, w: u32, h: u32) -> Option<TextBlock> {
 }
 
 #[test]
+fn a_picture_behind_the_recording_can_be_darkened() {
+    let veil = |background: serde_json::Value| {
+        let ctx = plain(|p| p.canvas.background = serde_json::from_value(background).unwrap());
+        let f = ctx.frame(SEC, 1920, 1080, true);
+        let at = f.layers.iter().position(|d| matches!(d, Draw::Image(_))).unwrap();
+        match &f.layers[at + 1] {
+            Draw::Shape(s) if s.rect == Rect::new(0.0, 0.0, 1920.0, 1080.0) => Some(s.fill),
+            _ => None,
+        }
+    };
+    let dark = serde_json::json!({"type": "image", "path": "a.jpg", "blur": 0.2, "dim": 0.4});
+    assert_eq!(veil(dark), Some(Paint::Solid(Color::BLACK.alpha(0.4))));
+    // As the projects were written before there was a choice.
+    let before = serde_json::json!({"type": "image", "path": "a.jpg", "blur": 0.2});
+    assert_eq!(veil(before), None);
+}
+
+#[test]
 fn captions_are_readable_still_and_clear_of_camera_and_lower_thirds() {
     let templates = [
         CaptionTemplate::Classic,

@@ -327,7 +327,7 @@ pub fn background(ctx: &SceneContext, b: &Background, t: Us, cv: &Canvas, out: &
                 opacity: 1.0,
             }));
         }
-        Background::Image { path, blur } => {
+        Background::Image { path, blur, dim } => {
             // Under it in case the file is missing.
             out.push(solid(ctx.project.brand.secondary.lerp(Color::BLACK, 0.5)));
             if !path.is_empty() {
@@ -342,6 +342,9 @@ pub fn background(ctx: &SceneContext, b: &Background, t: Us, cv: &Canvas, out: &
                     rotation: 0.0,
                     opacity: 1.0,
                 }));
+            }
+            if *dim > 0.0 {
+                out.push(Draw::Shape(fill(cv.rect(), 0.0, Color::BLACK.alpha(*dim))));
             }
         }
         Background::BlurredScreen { blur, dim } => {

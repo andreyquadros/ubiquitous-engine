@@ -690,9 +690,10 @@ impl Cleaner {
                 }
                 self.num32(speed, 0.0, 10.0, 1.0, "velocidade do fundo")
             }
-            Background::Image { path, blur } => {
+            Background::Image { path, blur, dim } => {
                 check_path(path)?;
-                self.num32(blur, 0.0, 200.0, 0.0, "desfoque")
+                self.num32(blur, 0.0, 200.0, 0.0, "desfoque")?;
+                self.unit(dim, 0.0, "escurecimento")
             }
             Background::BlurredScreen { blur, dim } => {
                 self.num32(blur, 0.0, 200.0, 0.5, "desfoque")?;

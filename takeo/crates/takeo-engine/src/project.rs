@@ -833,6 +833,7 @@ mod tests {
         p.canvas.background = Background::Image {
             path: path.clone(),
             blur: 0.0,
+            dim: 0.0,
         };
         p.brand.logo = Some(path.clone());
         p.takes.push(Take {

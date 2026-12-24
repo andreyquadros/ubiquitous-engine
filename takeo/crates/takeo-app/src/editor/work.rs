@@ -262,7 +262,11 @@ fn finish(d: &mut Desk, done: Done) {
     match done {
         Done::Background(path) => {
             let mut canvas = d.p().canvas.clone();
-            canvas.background = Background::Image { path, blur: 0.0 };
+            canvas.background = Background::Image {
+                path,
+                blur: 0.0,
+                dim: 0.0,
+            };
             d.doc.op(EditOp::SetCanvas { canvas });
         }
         Done::Music(path) => {
