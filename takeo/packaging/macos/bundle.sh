@@ -54,7 +54,13 @@ fi
 COPYFILE_DISABLE=1 tar -czf "dist/Takeo-$VERSION-macos-arm64.app.tar.gz" -C dist Takeo.app
 STAGE="$(mktemp -d)"
 cp -R "$APP" "$STAGE/" && ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -volname Takeo -srcfolder "$STAGE" -format ULFO -ov "dist/Takeo-$VERSION-macos-arm64.dmg"
+# hdiutil fills the image by mounting it, and XProtect looks at what is mounted. When it is still looking at the end,
+# the image is not let go ("Resource busy"). That passes, so there is another try, and the log says why.
+for wait in 2 5 10 20 0; do
+  hdiutil create -volname Takeo -srcfolder "$STAGE" -format ULFO -ov "dist/Takeo-$VERSION-macos-arm64.dmg" && break
+  ((wait)) || exit 1
+  sleep "$wait"
+done
 rm -rf "$STAGE"
 # Artifacts lose modes and symlinks when a folder is uploaded; the DMG keeps them.
 mv "$APP" "${RUNNER_TEMP:-/tmp}/Takeo.app.new" && rm -rf "${RUNNER_TEMP:-/tmp}/Takeo.app" \
