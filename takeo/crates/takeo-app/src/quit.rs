@@ -60,6 +60,13 @@ pub fn ask_before(ctx: &egui::Context, unfinished: Arc<AtomicBool>) {
     }
 }
 
+/// What Cmd+Q does.
+pub fn quit() {
+    if let Some(m) = MainThreadMarker::new() {
+        NSApplication::sharedApplication(m).terminate(None);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

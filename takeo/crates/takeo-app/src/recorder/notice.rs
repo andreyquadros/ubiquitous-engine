@@ -7,7 +7,7 @@ use super::remind::Reminder;
 use super::signs::Part;
 use super::{camera, notice_id, place, Phase, Shared, State};
 use crate::icons::regular as ic;
-use crate::theme::Tokens;
+use crate::theme::{semibold, Tokens};
 use crate::widgets::{elided, focus_ring, sized_button, Kind, Tone};
 use egui::{
     pos2, vec2, Align2, CursorIcon, FontId, Galley, Id, Rect, Response, Role, ScrollArea, Sense, Stroke,
@@ -144,30 +144,37 @@ impl Notice {
             ctx.fonts_mut(|f| f.layout(text.clone(), FontId::proportional(size), ink, wide))
         })
     }
+    /// Where each button begins, after the sign, and how wide it is.
+    fn buttons(&self, ctx: &egui::Context) -> Vec<(f32, f32)> {
+        let mut x = 0.0;
+        let one = |(_, name): &(Act, &str)| {
+            let at = (x, long(ctx, name, semibold(13.0)) + 28.0);
+            x += at.1 + GAP;
+            at
+        };
+        self.acts.iter().map(one).collect()
+    }
     pub fn size(&self, ctx: &egui::Context) -> Vec2 {
         let [text, more] = self.words(ctx).map(|g| g.size());
-        let long = |text: &str, font| {
-            ctx.fonts_mut(|f| f.layout_no_wrap(text.into(), font, Tokens::TEXT))
-                .size()
-                .x
-        };
         let mut size = vec2(text.x, text.y);
         if !self.more.is_empty() {
             size = vec2(size.x.max(more.x), size.y + 3.0 + more.y);
         }
         if !self.mics.is_empty() {
-            let names = self.mics.iter().map(|d| long(&d.name, NAME) + NAME_EDGES);
+            let names = self.mics.iter().map(|d| long(ctx, &d.name, NAME) + NAME_EDGES);
             let widest = names.fold(300.0, f32::max).min(WIDEST - WORDS - EDGE.x);
             let rows = self.mics.len().min(ROWS) as f32;
             size = vec2(size.x.max(widest), size.y + 12.0 + rows * (BUTTON + GAP) - GAP);
         }
-        if !self.acts.is_empty() {
-            let one = |a: &(Act, &str)| long(a.1, crate::theme::semibold(13.0)) + 28.0 + GAP;
-            let row = self.acts.iter().map(one).sum::<f32>() - GAP;
-            size = vec2(size.x.max(row), size.y + 12.0 + BUTTON);
+        if let Some((x, w)) = self.buttons(ctx).last() {
+            size = vec2(size.x.max(x + w), size.y + 12.0 + BUTTON);
         }
         size + vec2(WORDS + EDGE.x, 2.0 * EDGE.y)
     }
+}
+fn long(ctx: &egui::Context, text: &str, font: FontId) -> f32 {
+    let g = ctx.fonts_mut(|f| f.layout_no_wrap(text.into(), font, Tokens::TEXT));
+    g.size().x
 }
 /// The menu bar of macOS, with a notch, stays in front of our windows.
 pub const MENU: f32 = if cfg!(target_os = "macos") { 38.0 } else { 0.0 };
@@ -218,14 +225,18 @@ fn placed(ctx: &egui::Context, s: &State) -> Option<(Notice, geom::Rect, f32)> {
     let at = position(s, n.size(ctx), k, None);
     Some((n, at, k))
 }
-/// Where its first button is, in one of this size: for a hand that comes from outside, in the rehearsal.
-pub fn first_button(size: Vec2) -> Vec2 {
-    vec2(WORDS + 24.0, size.y - EDGE.y - BUTTON / 2.0)
-}
 /// Where one with buttons is, on the desktop.
 pub fn asking_at(ctx: &egui::Context, s: &State) -> Option<geom::Rect> {
     let (n, at, _) = placed(ctx, s).filter(|_| wanted(s))?;
     (!n.acts.is_empty()).then_some(at)
+}
+/// And the button that only closes it: for a hand that comes from outside, in the rehearsal.
+pub fn fine_at(ctx: &egui::Context, s: &State) -> Option<geom::Vec2> {
+    let (n, at, k) = placed(ctx, s).filter(|_| wanted(s))?;
+    let which = n.acts.iter().position(|a| matches!(a.0, Act::Fine))?;
+    let (x, w) = n.buttons(ctx)[which];
+    let (x, up) = (WORDS + x + w / 2.0, EDGE.y + BUTTON / 2.0);
+    Some(geom::Vec2::new(at.x + x * k, at.bottom() - up * k))
 }
 pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) -> Option<egui::ViewportId> {
     let builder = {

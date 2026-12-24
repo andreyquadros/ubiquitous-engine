@@ -27,7 +27,7 @@ pub mod worker;
 pub use bar::clock;
 pub use camera::FaceSize;
 pub use place::Spot;
-pub use remind::remind_me;
+pub use remind::{remind_me, Reminder};
 
 use crate::platform::{Meter, Platform};
 use crate::said::{said, sentence};
@@ -1037,13 +1037,12 @@ impl Recorder {
     /// Where the dots that move the controls are on the desktop, and "Pausar".
     pub fn handles(&self) -> [Vec2; 2] {
         let at = self.shared.state().bar.at;
-        [bar::GRIP, bar::PAUSE].map(|p| on_desktop(at, bar::SIZE, p))
+        let k = at.w / bar::SIZE.x;
+        [bar::GRIP, bar::PAUSE].map(|p| Vec2::new(at.x + p.x * k, at.y + p.y * k))
     }
-    /// The first button of the notice.
-    pub fn answer_at(&self, ctx: &egui::Context) -> Option<Vec2> {
-        let at = self.asking_at(ctx)?;
-        let size = egui::vec2(at.w, at.h) / place::units_of(self.shared.state().scale);
-        Some(on_desktop(at, size, notice::first_button(size)))
+    /// And the button that only closes the notice.
+    pub fn fine_at(&self, ctx: &egui::Context) -> Option<Vec2> {
+        notice::fine_at(ctx, &self.shared.state())
     }
     /// Where the notice with buttons is on the desktop, while there is one.
     pub fn asking_at(&self, ctx: &egui::Context) -> Option<Rect> {
@@ -1226,10 +1225,6 @@ impl Recorder {
         // From here, because a window that is on another desktop is not drawn.
         crate::spaces::join(t(K::WindowTitle));
     }
-}
-/// A point of a window of ours that has this size.
-fn on_desktop(at: Rect, size: egui::Vec2, p: egui::Vec2) -> Vec2 {
-    Vec2::new(at.x + p.x / size.x * at.w, at.y + p.y / size.y * at.h)
 }
 fn exists(ctx: &egui::Context, id: egui::ViewportId) -> bool {
     ctx.input(|i| i.raw.viewports.contains_key(&id))

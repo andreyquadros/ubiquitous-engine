@@ -7,11 +7,12 @@
 //! the system, while another program is in front. The keyboard has to go back to that one each time.
 //!
 //! For the machines that build the installers. They have no camera, so it draws its own pictures.
+//! `TAKEO_TEST_KEEP=<folder>` leaves there the picture of the video in which something of ours was found.
 
 use crate::app::{App, Go};
 use crate::platform::{Picture, Platform};
 use crate::recorder::hotkeys::Action;
-use crate::recorder::{Phase, Recorder};
+use crate::recorder::{Phase, Recorder, Reminder};
 use crate::selftest::{self, Harmless};
 use crate::settings::RecordPrefs;
 use anyhow::{bail, ensure, Context};
@@ -36,9 +37,11 @@ struct Step {
 enum Errand {
     /// Moves the controls so far, by the dots.
     Drag(f32, f32),
+    /// Lets go of them at once, and goes far away: they must not follow.
+    Flick,
     /// "Pausar", or "Continuar".
     Pause,
-    /// The button of the notice.
+    /// The button that closes the notice.
     Answer,
     /// The same, after a line that passed in that window, through which every click goes.
     AnswerAgain,
@@ -47,10 +50,13 @@ enum Errand {
 struct Hand {
     errand: Errand,
     since: Instant,
-    /// The controls and the pause as they were.
+    /// The controls, the pause and what was being said, as they were.
     bar: Rect,
     paused: bool,
+    said: Option<Reminder>,
     moves: Option<Child>,
+    /// How many times each window had been drawn.
+    drawn: [(&'static str, u64); 5],
     /// The system gave us the keyboard.
     took: bool,
 }
@@ -83,6 +89,7 @@ const STEPS: [Step; 9] = [
         errands: &[
             Errand::Drag(70.0, -90.0),
             Errand::Drag(-70.0, 90.0),
+            Errand::Flick,
             Errand::Pause,
             Errand::Pause,
         ],
@@ -335,12 +342,30 @@ impl Run {
                     "rehearsal: {name} in the video at {} s, different by {d:.1}",
                     t / SEC
                 );
-                ensure!(d < 6.0, "{name}: in the recording");
+                if d >= 6.0 {
+                    keep("before", &self.before)?;
+                    keep("in-the-video", &video)?;
+                    bail!("{name}: in the recording at {} s", t / SEC);
+                }
             }
         }
         Ok(())
     }
 }
+/// As the red button does.
+#[cfg(not(target_os = "macos"))]
+fn leave(_: &App, ctx: &egui::Context) {
+    ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+}
+/// With Cmd+Q, and something that would be lost. If macOS did not ask, the program would end in there, without
+/// having said that all went well.
+#[cfg(target_os = "macos")]
+fn leave(app: &App, _: &egui::Context) {
+    app.unfinished().store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::quit::quit();
+    println!("rehearsal: Cmd+Q asked first");
+}
+
 impl eframe::App for Run {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.app.logic(ctx, frame);
@@ -365,11 +390,13 @@ impl eframe::App for Run {
             Ok(false) => {}
             Ok(true) => {
                 self.over = true;
-                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+                leave(&self.app, ctx);
             }
             // In the middle of a recording the window would not close.
             Err(e) => {
                 eprintln!("rehearsal: {e:#}");
+                self.app.recorder = None;
+                let _ = std::fs::remove_dir_all(&self.app.shell.settings.projects);
                 std::process::exit(2);
             }
         }
@@ -394,30 +421,33 @@ impl Hand {
             since: Instant::now(),
             bar: s.bar.at,
             paused: s.status.paused,
+            said: None,
             moves: None,
+            drawn: Default::default(),
             took: false,
         }
     }
     /// Begins as soon as there is something to press. True when it did what it had to, and the program in front has
     /// its keyboard again.
     fn done(&mut self, ctx: &egui::Context, r: &Recorder) -> anyhow::Result<bool> {
-        let (took, asking) = (crate::focus::current().is_none(), r.asking_at(ctx).is_some());
-        let (now, paused) = {
+        let took = crate::focus::current().is_none();
+        let (now, paused, said) = {
             let s = r.shared.state();
-            (s.bar.at, s.status.paused)
+            (s.bar.at, s.status.paused, s.reminder())
         };
         let Some(moves) = &mut self.moves else {
             let [grip, pause] = r.handles();
             let (from, by) = match self.errand {
                 Errand::Drag(x, y) => (grip, Vec2::new(x, y)),
+                Errand::Flick => (grip, Vec2::new(12.0, -12.0)),
                 Errand::Pause => (pause, Vec2::default()),
-                Errand::Answer | Errand::AnswerAgain => match r.answer_at(ctx) {
+                Errand::Answer | Errand::AnswerAgain => match r.fine_at(ctx) {
                     Some(at) => (at, Vec2::default()),
                     None if self.since.elapsed() < PATIENCE => return Ok(false),
                     None => bail!("{:?}: no notice", self.errand),
                 },
             };
-            let Some(mut c) = hand(from, by) else {
+            let Some(mut c) = hand(from, by, &self.errand.gesture()) else {
                 println!("rehearsal: {:?}: no hand on this system", self.errand);
                 return Ok(true);
             };
@@ -425,17 +455,19 @@ impl Hand {
                 "rehearsal: {:?} at {from:?}, nobody in front: {took}",
                 self.errand
             );
-            self.since = Instant::now();
+            (self.since, self.said, self.drawn) = (Instant::now(), said, r.drawn(ctx));
             self.moves = Some(c.stdin(Stdio::null()).spawn().with_context(|| format!("{c:?}"))?);
             return Ok(false);
         };
         self.took |= took;
         let ended = moves.try_wait()?;
-        let near = |a: f32, b: f32| (a - b).abs() < 16.0;
+        let far = |x: f32, y: f32| (now.x - self.bar.x - x).abs().max((now.y - self.bar.y - y).abs());
         let did = match self.errand {
-            Errand::Drag(x, y) => near(now.x, self.bar.x + x) && near(now.y, self.bar.y + y),
+            // Not all of the way: what the hand walked until the system had the window is lost.
+            Errand::Drag(x, y) => far(x, y) < 40.0,
+            Errand::Flick => far(0.0, 0.0) < 40.0,
             Errand::Pause => paused != self.paused,
-            Errand::Answer | Errand::AnswerAgain => !asking,
+            Errand::Answer | Errand::AnswerAgain => said != self.said,
         };
         let back = !took || cfg!(target_os = "linux");
         if ended.is_some() && did && back {
@@ -445,62 +477,102 @@ impl Hand {
         }
         ensure!(
             self.since.elapsed() < PATIENCE,
-            "{:?}: done {did}, from {:?} to {now:?}, the hand {ended:?}, the keyboard was taken {} and is back {back}",
+            "{:?}: done {did}, from {:?} to {now:?}, the hand {ended:?}, the keyboard was taken {} and is back {back}, \
+             drawn {:?} times and then {:?}",
             self.errand,
             self.bar,
-            self.took
+            self.took,
+            self.drawn,
+            r.drawn(ctx)
         );
         Ok(false)
     }
 }
-/// Presses a place of the desktop and lets go of it further on, with a tool of the system.
+impl Errand {
+    /// What the hand does: `m` goes so many hundredths of the way, `d` and `u` press the button and let it go, and `w`
+    /// waits so many seconds.
+    fn gesture(self) -> String {
+        let way = |to: std::ops::RangeInclusive<usize>, by| {
+            to.step_by(by).map(|k| format!("m{k} w0.03 ")).collect::<String>()
+        };
+        let what = match self {
+            // At once, and the window goes along from the moment the program answers: later on a slow machine.
+            Self::Drag(..) => format!("d m12 w1 {}w0.2 u", way(16..=100, 4)),
+            Self::Flick => format!("d m100 u {}w1", way(200..=2000, 100)),
+            // What is pressed as soon as it comes was meant for something else.
+            _ => "w0.5 d w0.2 u".into(),
+        };
+        format!("m0 w0.05 m0 w0.05 {what}")
+    }
+}
+/// The mouse of the system, moved by one of its tools.
 #[cfg(target_os = "macos")]
-fn hand(from: Vec2, by: Vec2) -> Option<Command> {
+fn hand(from: Vec2, by: Vec2, gesture: &str) -> Option<Command> {
     const MOVES: &str = "
         ObjC.import('CoreGraphics');
-        const [x, y, dx, dy] = $.NSProcessInfo.processInfo.environment.objectForKey('MOVE').js.split(' ').map(Number);
-        const post = (kind, k) => $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), kind,
+        const all = $.NSProcessInfo.processInfo.environment.objectForKey('MOVE').js.split(' ');
+        const [x, y, dx, dy] = all.splice(0, 4).map(Number);
+        let k = 0, down = false;
+        const post = kind => $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), kind,
             $.CGPointMake(x + dx * k, y + dy * k), $.kCGMouseButtonLeft));
-        for (let i = 0; i < 5; i++) { post($.kCGEventMouseMoved, 0); delay(0.05); }
-        post($.kCGEventLeftMouseDown, 0); delay(0.2);
-        for (let i = 1; (dx || dy) && i <= 20; i++) { post($.kCGEventLeftMouseDragged, i / 20); delay(0.03); }
-        delay(0.2);
-        post($.kCGEventLeftMouseUp, 1);";
+        for (const s of all) {
+            const v = Number(s.slice(1));
+            if (s[0] == 'w') { delay(v); continue; }
+            if (s[0] == 'm') { k = v / 100; post(down ? $.kCGEventLeftMouseDragged : $.kCGEventMouseMoved); continue; }
+            down = s[0] == 'd';
+            post(down ? $.kCGEventLeftMouseDown : $.kCGEventLeftMouseUp);
+        }";
     let mut c = Command::new("osascript");
     c.args(["-l", "JavaScript", "-e", MOVES]);
-    c.env("MOVE", format!("{} {} {} {}", from.x, from.y, by.x, by.y));
+    c.env(
+        "MOVE",
+        format!("{} {} {} {} {gesture}", from.x, from.y, by.x, by.y),
+    );
     Some(c)
 }
 #[cfg(windows)]
-fn hand(from: Vec2, by: Vec2) -> Option<Command> {
+fn hand(from: Vec2, by: Vec2, gesture: &str) -> Option<Command> {
     const MOVES: &str = "
         Add-Type -Namespace T -Name U -MemberDefinition '
             [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int x, int y);
             [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);'
-        $x, $y, $dx, $dy = $env:MOVE.Split(' ') | % { [double]::Parse($_, [cultureinfo]::InvariantCulture) }
-        function go($k) { [void][T.U]::SetCursorPos($x + $dx * $k, $y + $dy * $k); Start-Sleep -Milliseconds 30 }
-        go 0; go 0
-        [T.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
-        if ($dx -or $dy) { 1..20 | % { go ($_ / 20) } }
-        Start-Sleep -Milliseconds 200
-        [T.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)";
+        function number($t) { [double]::Parse($t, [cultureinfo]::InvariantCulture) }
+        $x, $y, $dx, $dy, $all = $env:MOVE.Split(' ')
+        $x, $y, $dx, $dy = $x, $y, $dx, $dy | % { number $_ }
+        foreach ($s in $all) {
+            if ($s -eq 'd') { [T.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); continue }
+            if ($s -eq 'u') { [T.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); continue }
+            $v = number $s.Substring(1)
+            if ($s[0] -eq 'w') { Start-Sleep -Milliseconds (1000 * $v); continue }
+            [void][T.U]::SetCursorPos($x + $dx * $v / 100, $y + $dy * $v / 100)
+        }";
     let mut c = Command::new("powershell");
     c.args(["-NoProfile", "-Command", MOVES]);
-    c.env("MOVE", format!("{} {} {} {}", from.x, from.y, by.x, by.y));
+    c.env(
+        "MOVE",
+        format!("{} {} {} {} {gesture}", from.x, from.y, by.x, by.y),
+    );
     Some(c)
 }
 #[cfg(not(any(windows, target_os = "macos")))]
-fn hand(from: Vec2, by: Vec2) -> Option<Command> {
+fn hand(from: Vec2, by: Vec2, gesture: &str) -> Option<Command> {
     const MOVES: &str = "
-        go() { xdotool mousemove $(($1 + $3 * $5 / 20)) $(($2 + $4 * $5 / 20)); sleep 0.03; }
         command -v xdotool >/dev/null || exit 1
-        go $@ 0; go $@ 0; xdotool mousedown 1; sleep 0.2
-        for i in $(seq 20); do go $@ $i; done
-        sleep 0.2; xdotool mouseup 1";
+        x=$1 y=$2 dx=$3 dy=$4
+        for s in $5; do
+            v=${s#?}
+            case $s in
+                d) xdotool mousedown 1 ;;
+                u) xdotool mouseup 1 ;;
+                w*) sleep $v ;;
+                m*) xdotool mousemove $((x + dx * v / 100)) $((y + dy * v / 100)) ;;
+            esac
+        done";
     let there = Command::new("xdotool").arg("version").output().is_ok();
     let mut c = Command::new("sh");
     c.args(["-c", MOVES, "hand"]);
     c.args([from.x, from.y, by.x, by.y].map(|v| (v.round() as i32).to_string()));
+    c.arg(gesture);
     there.then_some(c)
 }
 
@@ -537,6 +609,16 @@ fn photograph(to: &Path) -> anyhow::Result<Picture> {
     std::fs::remove_file(&png)?;
     let all = all.to_rgba8();
     Ok((all.width(), all.height(), all.into_raw()))
+}
+/// `TAKEO_TEST_KEEP=<folder>` leaves there what is wrong, to look at it.
+fn keep(name: &str, (w, h, px): &Picture) -> anyhow::Result<()> {
+    if let Some(to) = std::env::var_os("TAKEO_TEST_KEEP").map(PathBuf::from) {
+        std::fs::create_dir_all(&to)?;
+        let all = image::RgbaImage::from_raw(*w, *h, px.clone()).context("no picture")?;
+        let all = image::DynamicImage::ImageRgba8(all).to_rgb8();
+        all.save(to.join(name).with_extension("jpg"))?;
+    }
+    Ok(())
 }
 /// How bright a picture is, 0..255 on average.
 fn light(p: &Picture) -> f32 {

@@ -168,7 +168,7 @@ pub fn person(n: u32) -> Picture {
 /// Frames of each screen: the first lays out, the next ones have pictures and animations.
 const FRAMES: u32 = 6;
 /// Virtual machines without a graphics card take their time, but not this much.
-const LIMIT: Duration = Duration::from_secs(120);
+const LIMIT: Duration = Duration::from_secs(240);
 /// The recorder waits for the list of the displays, which comes from a thread.
 const RECORDER: Duration = Duration::from_secs(20);
 
@@ -361,6 +361,8 @@ pub fn open<A: eframe::App + 'static>(
             let app = App::new(cc, Arc::new(platform), settings)?;
             let info = app.shell.gpu.adapter.get_info();
             println!("{name}: {} ({:?})", info.name, info.backend);
+            #[cfg(target_os = "macos")]
+            crate::quit::ask_before(&cc.egui_ctx, app.unfinished());
             Ok(Box::new(make(app, end)?))
         }),
     );

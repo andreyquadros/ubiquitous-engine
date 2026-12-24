@@ -914,15 +914,25 @@ fn whatever_is_pressed_the_keyboard_goes_back() {
 }
 
 #[test]
-fn a_hand_from_outside_finds_the_button_of_a_notice() {
+fn a_hand_from_outside_finds_the_button_that_closes_a_notice() {
     let _turn = speak(Lang::PtBr);
     let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
     begin(&mut h, true, true, true);
-    missing(&h, &[Missing::Dark]);
-    tells(&mut h, Some("A câmera está sem imagem"));
-    let all = h.get_by_role(Role::Alert).rect();
-    let at = all.min + notice::first_button(all.size());
-    assert!(h.get_by_label("Entendi").rect().contains(at));
+    for (what, words, button) in [
+        (Missing::Dark, "A câmera está sem imagem", "Entendi"),
+        (Missing::Muted, MUTED, FINE),
+    ] {
+        missing(&h, &[what]);
+        tells(&mut h, Some(words));
+        let rec = h.state().rec.as_ref().unwrap();
+        // Both in the units of a desktop that shows everything once and a half as large.
+        rec.shared.state().displays.iter_mut().for_each(|d| d.scale = 1.5);
+        let k = place::units_of(1.5);
+        let (all, at) = (rec.asking_at(&h.ctx).unwrap(), rec.fine_at(&h.ctx).unwrap());
+        let inside = vec2(at.x - all.x, at.y - all.y) / k;
+        let shown = h.get_by_role(Role::Alert).rect().min + inside;
+        assert!(h.get_by_label(button).rect().contains(shown), "{words}");
+    }
 }
 
 #[test]
