@@ -98,7 +98,7 @@ pub struct RecordConfig {
 }
 
 /// One picture of the camera, to be shown and not kept.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CameraPicture {
     pub width: u32,
     pub height: u32,
