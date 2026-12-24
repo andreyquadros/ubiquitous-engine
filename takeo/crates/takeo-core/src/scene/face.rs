@@ -15,6 +15,10 @@ use crate::time::{TimeRange, Us, MS, SEC};
 const DEAD_ZONE: f32 = 0.4;
 /// The same for how many times larger or smaller it gets.
 const DEAD_SIZE: f32 = 1.3;
+/// Who is a little to the side, but for long, is not only moving the head: this far on the average of a minute, and
+/// that is the middle now.
+const BESIDE: f32 = 0.15;
+const LONG: Us = 60 * SEC;
 /// Who is back before this did not change place.
 const VISIT: Us = 2500 * MS;
 /// A move takes as long as the person does, within these.
@@ -39,19 +43,25 @@ impl FacePath {
         let mut path = Self { first, moves: vec![] };
         let mut rest = first;
         while let Some(f) = seen.get(i) {
-            if near(f.at, rest) {
-                i += 1;
-                continue;
-            }
-            let soon = seen[i..].iter().take_while(|n| n.t < f.t + VISIT);
-            if let Some(back) = soon.enumerate().find(|(_, n)| near(n.at, rest)) {
-                i += back.0;
-                continue;
-            }
-            let (there, place) = settled(&seen, i);
+            let (there, place, least) = if near(f.at, rest) {
+                let (until, place) = stay(&seen[i..]);
+                if until.min(take.duration) - f.t < LONG || apart(place, rest) <= BESIDE {
+                    i += 1;
+                    continue;
+                }
+                (i, place, SLOWEST)
+            } else {
+                let soon = seen[i..].iter().take_while(|n| n.t < f.t + VISIT);
+                if let Some(back) = soon.enumerate().find(|(_, n)| near(n.at, rest)) {
+                    i += back.0;
+                    continue;
+                }
+                let (there, place) = settled(&seen, i);
+                (there, place, FASTEST)
+            };
             let free = path.moves.last().map_or(Us::MIN, |m| m.0.end);
             let start = (f.t - UNSEEN / 2).max(free);
-            let end = seen[there].t.max(start + FASTEST);
+            let end = seen[there].t.max(start + least);
             path.moves.push((TimeRange::new(start, end), place));
             rest = place;
             i = there + 1;
@@ -86,9 +96,12 @@ impl FacePath {
 }
 
 fn near(a: Rect, b: Rect) -> bool {
-    let (d, w, h) = (a.center() - b.center(), a.w.min(b.w), a.h.min(b.h));
-    let size = (a.h / b.h).max(b.h / a.h);
-    d.x.abs() <= DEAD_ZONE * w && d.y.abs() <= DEAD_ZONE * h && size <= DEAD_SIZE
+    apart(a, b) <= DEAD_ZONE && (a.h / b.h).max(b.h / a.h) <= DEAD_SIZE
+}
+/// How far from each other two places are, in widths and heights of the smaller face.
+fn apart(a: Rect, b: Rect) -> f32 {
+    let d = a.center() - b.center();
+    (d.x / a.w.min(b.w)).abs().max((d.y / a.h.min(b.h)).abs())
 }
 
 /// Who gets to a place at `i` may only be passing: the first of the next places where they stay, and the middle of
@@ -106,8 +119,7 @@ fn settled(seen: &[FaceAt], i: usize) -> (usize, Rect) {
 }
 /// Until when the first place holds, and the average of the places around it, weighed by how long each lasts.
 fn stay(seen: &[FaceAt]) -> (Us, Rect) {
-    const ENOUGH: Us = 60 * SEC;
-    let (first, end) = (&seen[0], seen[0].t + ENOUGH);
+    let (first, end) = (&seen[0], seen[0].t + LONG);
     let (mut c, mut w, mut h, mut time) = (Vec2::ZERO, 0.0, 0.0, 0.0);
     for (n, f) in seen.iter().enumerate() {
         if f.t >= end || !near(f.at, first.at) {
@@ -143,6 +155,7 @@ mod tests {
             at: face(*x, 0.45, 0.32),
         });
         FacePath::new(&Take {
+            duration: secs(7200.0),
             faces: Some(faces.collect()),
             ..Take::default()
         })
@@ -208,6 +221,21 @@ mod tests {
             ..Take::default()
         });
         assert!((p.unwrap().at(secs(20.0)).unwrap().h - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn who_stays_a_little_to_the_side_is_centred_again() {
+        // A third of a face, when they lean on the other arm. For a while it is only that.
+        let p = path(&[(0.0, 0.5), (100.0, 0.56), (120.0, 0.5)]);
+        assert!((0..2000).all(|i| x(&p, i as f64 / 10.0) == 0.5));
+        let p = path(&[(0.0, 0.5), (100.0, 0.56), (900.0, 0.51)]);
+        assert_eq!(x(&p, 99.0), 0.5);
+        let steps: Vec<f32> = (0..600).map(|i| x(&p, 99.0 + i as f64 / 60.0)).collect();
+        assert!((steps[599] - 0.56).abs() < 1e-4);
+        assert!(steps
+            .windows(2)
+            .all(|w| (0.0..0.03 / 60.0).contains(&(w[1] - w[0]))));
+        assert!((x(&p, 910.0) - 0.51).abs() < 1e-4);
     }
 
     #[test]
