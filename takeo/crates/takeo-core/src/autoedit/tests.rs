@@ -726,6 +726,22 @@ mod turned_on_late {
     }
 
     #[test]
+    fn whoever_is_not_heard_yet_is_not_known_to_be_talking() {
+        // Two minutes with one click, and a microphone that was turned on after half a minute.
+        let sentence = "e assim seguimos falando mais deste mesmo assunto.";
+        let words = (0..30).flat_map(|i| say(sentence, 30.0 + i as f64 * 3.0));
+        let mut p = project("pt", words.collect(), 120.0);
+        p.takes[0].mic = from(30.0, "mic.wav");
+        let o = AutoEditOptions {
+            remove_retakes: false,
+            ..Default::default()
+        };
+        auto_edit(&mut p, &with(Some(hand(vec![click(110.0, 0.5, 0.5)])), None), &o);
+        let v = moments(&p, true);
+        assert!(!v.is_empty() && v.iter().all(|m| m.0 >= 30.0), "{v:?}");
+    }
+
+    #[test]
     fn a_camera_that_is_not_there_does_not_step_aside() {
         let clicks = [10.0, 38.0].map(|t| click(t, 0.93, 0.9));
         let of = |at: f64| moments(&lecture(Some(at), clicks.to_vec()), false);
