@@ -542,7 +542,7 @@ impl State {
         let face = face.and_then(|s| s.on(&self.displays, &on, egui::Vec2::splat(side)));
         let face = face.unwrap_or_else(|| camera::home(on.bounds, side * k, k));
         self.bar = Floating::new(bar, k);
-        self.face = Floating::new(camera::clear(face, bar, k), k);
+        self.face = Floating::new(self.beside_bar(face), k);
         Ok(req)
     }
     /// Of the take that was, nothing is left: time, warnings, drawing or a question.

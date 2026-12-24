@@ -1471,6 +1471,50 @@ fn the_image_of_the_person_is_hidden_resized_and_remembered() {
 }
 
 #[test]
+fn the_image_never_covers_the_controls_nor_leaves_the_display() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    // Both were left in the same corner, where there is nothing above the controls.
+    let corner = Some(Spot {
+        display: None,
+        x: 0.0,
+        y: 0.0,
+    });
+    {
+        let mut s = sh.state();
+        (s.prefs.bar_at, s.prefs.face_at) = (corner, corner);
+    }
+    start(&mut h);
+    let on = sh.state().on_display;
+    let apart = |what: &str| {
+        let (bar, r) = {
+            let s = sh.state();
+            (s.bar.at, s.face.at)
+        };
+        let whole = r.x >= on.x && r.y >= on.y && r.right() <= on.right() && r.bottom() <= on.bottom();
+        assert!(whole && !place::overlaps(r, bar), "{what}: {r:?} {bar:?}");
+        (bar, r)
+    };
+    let (bar, _) = apart("born");
+    assert_eq!((bar.x, bar.y), (on.x, on.y));
+    h.run_steps(2);
+    for _ in 0..3 {
+        click(&mut h, "Mudar o tamanho");
+        apart("another size");
+    }
+    // While it was hidden, the controls were moved to its place.
+    click(&mut h, "Esconder minha imagem");
+    {
+        let mut s = sh.state();
+        let to = Rect::new(s.face.at.x, s.face.at.y, bar.w, bar.h);
+        s.bar.go(to);
+    }
+    click(&mut h, "Câmera: mostrar minha imagem");
+    apart("back");
+}
+
+#[test]
 fn the_controls_are_born_on_the_recorded_display_and_go_back_to_where_they_were_left() {
     let _turn = speak(Lang::PtBr);
     let fake = Fake::default();
