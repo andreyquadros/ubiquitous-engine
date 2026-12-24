@@ -4929,6 +4929,7 @@ dependencies = [
  "anyhow",
  "ctrlc",
  "dirs",
+ "image",
  "lexopt",
  "serde_json",
  "takeo-ai",

@@ -12,7 +12,7 @@ mod screen;
 mod sources;
 
 use crate::common::{
-    AudioTrack, Backend, BackendFiles, Health, Session, SessionClock, Shared, TelemetryBuilder,
+    join_for, AudioTrack, Backend, BackendFiles, Health, Session, SessionClock, Shared, TelemetryBuilder,
 };
 use crate::*;
 use rules::{covered_area, region_px, FrameGate};
@@ -40,13 +40,11 @@ use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
 
 pub use sources::{displays, permission, request_permission, thumbnail, windows};
 
-pub fn preview_camera(_: &str, _: CameraView) -> Result<Box<dyn Send>> {
-    Err(CaptureError::Device("a câmera não pode ser mostrada".into()))
+pub fn preview_camera(id: &str, view: CameraView) -> Result<Box<dyn Send>> {
+    Ok(Box::new(camera::preview(camera::by_id(id), view)?))
 }
 pub fn listen_system() -> Result<Box<dyn Level>> {
-    Err(CaptureError::Backend(
-        "o som do computador não pode ser ouvido".into(),
-    ))
+    Ok(Box::new(audio::listen()?))
 }
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
     camera::cameras().map_err(backend)
@@ -68,21 +66,6 @@ fn now_and_asleep() -> (i64, i64) {
     let ok = unsafe { QueryUnbiasedInterruptTime(&mut awake) }.as_bool();
     let now = now_ns();
     (now, if ok { now - awake as i64 * 100 } else { 0 })
-}
-
-/// Joins a thread that a bad driver may keep for ever. After `limit` it is left behind.
-fn join_for<T>(t: JoinHandle<T>, limit: Duration, what: &str) -> Option<T> {
-    let until = Instant::now() + limit;
-    while !t.is_finished() {
-        if Instant::now() > until {
-            tracing::error!("thread still busy, left behind: {what}");
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    t.join()
-        .inspect_err(|_| tracing::error!("thread panicked: {what}"))
-        .ok()
 }
 
 /// Finishes a live file and turns the crash-safe container into an ordinary one.
@@ -334,10 +317,11 @@ impl Recorder {
 
         if let Some(id) = &cfg.camera {
             self.camera = Some(camera::Capture::start(
-                id,
+                camera::by_id(id),
                 camera_path(cfg),
                 shared.clock.clone(),
                 shared.health.clone(),
+                cfg.view.clone(),
             )?);
         }
         let mut listen = |input, track: &Option<Arc<AudioTrack>>| -> Result<()> {

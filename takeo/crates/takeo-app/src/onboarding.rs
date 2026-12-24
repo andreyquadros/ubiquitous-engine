@@ -34,7 +34,7 @@ crate::messages! {
     NoCaptions: "Não quero legendas", "I don't want captions";
     Later: "Você pode baixar depois, em Configurações.", "You can download it later, in Settings.";
     Done: "Pronto para gravar", "Ready to record";
-    DoneHelp: "Durante a gravação, uma barra fica na tela com tudo à mão. Ela não aparece no vídeo.", "While you record, a bar stays on the screen with everything at hand. It does not show in the video.";
+    DoneHelp: "Antes de gravar, você escolhe e testa a câmera e o microfone. Durante a gravação, o tempo e os botões ficam na tela, e não aparecem no vídeo.", "Before recording, you choose and test the camera and the microphone. While you record, the time and the buttons stay on the screen, and do not show in the video.";
     Draw: "Desenhe na tela ou abra o quadro branco", "Draw on the screen or open the whiteboard";
     Zoom: "Marque um zoom no momento certo", "Mark a zoom at the right moment";
     RecordStop: "Comece e termine de qualquer programa", "Start and finish from any app";

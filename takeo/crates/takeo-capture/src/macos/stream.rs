@@ -1,9 +1,10 @@
 //! ScreenCaptureKit: the picture of a display, a region or a window, and the sound of the system.
 
-use super::sink::{Sink, Track, Voice};
+use super::sink::{stereo, Sink, Track, Voice};
 use super::sources::*;
 use super::{be, rect, wait};
-use crate::rules;
+use crate::common::Peak;
+use crate::rules::{self, ToStereo};
 use crate::*;
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
@@ -21,21 +22,20 @@ use takeo_media::apple::{cm, cm_ns, err_str, Dict, NV12};
 /// The largest picture worth keeping: a Pro Display XDR.
 const MAX: (f64, f64) = (6016.0, 3384.0);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Whom a stream works for.
 enum Role {
-    Main,
+    /// A recording, with the picture.
+    Main(Arc<Sink>),
     /// Only the sound of the system, next to the recording of a window.
-    Sound,
-}
-struct Ivars {
-    sink: Arc<Sink>,
-    role: Role,
+    Sound(Arc<Sink>),
+    /// Nothing is recorded: only how loud the system is.
+    Level(Peak, Mutex<ToStereo>),
 }
 define_class!(
     // SAFETY: NSObject has no subclassing requirements and the class does not implement Drop.
     #[unsafe(super(NSObject))]
     #[name = "TakeoStreamOutput"]
-    #[ivars = Ivars]
+    #[ivars = Role]
     struct Output;
 
     unsafe impl NSObjectProtocol for Output {}
@@ -52,9 +52,8 @@ define_class!(
                 let (true, Some(ts)) = (ready, ts) else {
                     return;
                 };
-                let sink = &self.ivars().sink;
-                match ty {
-                    SCStreamOutputType::Screen => {
+                match (self.ivars(), ty) {
+                    (Role::Main(sink), SCStreamOutputType::Screen) => {
                         // Idle, blank and suspended callbacks bring no picture.
                         let (status, content) = frame_info(sample);
                         if status != Some(SCFrameStatus::Complete) {
@@ -68,7 +67,10 @@ define_class!(
                             sink.video(Track::Screen, &img, ts);
                         }
                     }
-                    SCStreamOutputType::Audio => sink.sound(Voice::System, sample, ts),
+                    (Role::Main(sink) | Role::Sound(sink), SCStreamOutputType::Audio) => {
+                        sink.sound(Voice::System, sample, ts)
+                    }
+                    (Role::Level(peak, convert), SCStreamOutputType::Audio) => measure(sample, convert, peak),
                     _ => {}
                 }
             })
@@ -78,10 +80,13 @@ define_class!(
         #[unsafe(method(stream:didStopWithError:))]
         unsafe fn did_stop(&self, _s: &SCStream, e: &NSError) {
             autoreleasepool(|_| {
-                let sink = &self.ivars().sink;
-                if self.ivars().role == Role::Sound {
-                    return sink.health.warn("o som do sistema parou de ser gravado");
-                }
+                let sink = match self.ivars() {
+                    Role::Main(sink) => sink,
+                    Role::Sound(sink) => {
+                        return sink.health.warn("o som do sistema parou de ser gravado");
+                    }
+                    Role::Level(..) => return tracing::warn!("level of the system: {}", err_str(e)),
+                };
                 sink.die(match SCStreamErrorCode(e.code()) {
                     SCStreamErrorCode::UserStopped => {
                         "a gravação foi encerrada pela barra de menus".to_string()
@@ -94,10 +99,17 @@ define_class!(
     }
 );
 impl Output {
-    fn new(sink: Arc<Sink>, role: Role) -> Retained<Self> {
-        let this = Self::alloc().set_ivars(Ivars { sink, role });
+    fn new(role: Role) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(role);
         // SAFETY: `init` of NSObject.
         unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// Of the sound of a sample only the peak stays.
+pub fn measure(sample: &CMSampleBuffer, convert: &Mutex<ToStereo>, peak: &Peak) {
+    if let Some(pcm) = stereo(sample, &mut convert.lock()) {
+        peak.push(pcm.iter().fold(0f32, |m, v| m.max(v.abs())));
     }
 }
 
@@ -147,28 +159,7 @@ pub struct Plan {
 impl Plan {
     pub fn new(cfg: &RecordConfig, fps: u32) -> Result<Self> {
         let content = shareable_content()?;
-        // By application and not by window, so that ours stay out even when they open later. The notification
-        // banners stay out too: they show other people's messages.
-        let me = std::process::id() as i32;
-        // SAFETY: getters of an immutable snapshot.
-        let hidden: Vec<_> = unsafe { content.applications() }
-            .iter()
-            .filter(|a| unsafe {
-                a.processID() == me || a.bundleIdentifier().to_string() == "com.apple.notificationcenterui"
-            })
-            .collect();
-        let hidden = NSArray::from_retained_slice(&hidden);
-        let display_filter = |d: &SCDisplay| {
-            // SAFETY: objects of the live snapshot.
-            unsafe {
-                SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
-                    SCContentFilter::alloc(),
-                    d,
-                    &hidden,
-                    &NSArray::new(),
-                )
-            }
-        };
+        let display_filter = |d: &SCDisplay| without_us(&content, d);
 
         let (display_id, part, window) = match &cfg.source {
             Source::Display(id) => (id32(*id)?, None, None),
@@ -244,26 +235,14 @@ impl Plan {
                 sc.setIgnoreShadowsSingleWindow(true);
                 sc.setCaptureResolution(SCCaptureResolutionType::Best);
             }
-            let hear = |c: &SCStreamConfiguration| {
-                c.setCapturesAudio(true);
-                c.setExcludesCurrentProcessAudio(true);
-                c.setSampleRate(48_000);
-                c.setChannelCount(2);
-            };
             let with_sound = cfg.system_audio && window.is_none();
             if with_sound {
-                hear(&sc);
+                hear(&sc, false);
             }
             // The filter of a window only lets the sound of its own app through. The whole mix comes from a
-            // second stream of the display, reduced to 2x2 pixels a second (openscreen's solution, MIT).
-            let sound = (cfg.system_audio && window.is_some()).then(|| {
-                let c = SCStreamConfiguration::new();
-                c.setWidth(2);
-                c.setHeight(2);
-                c.setMinimumFrameInterval(cm(1, 1));
-                hear(&c);
-                (display_filter(&display), c)
-            });
+            // second stream, of the display.
+            let sound =
+                (cfg.system_audio && window.is_some()).then(|| (display_filter(&display), only_sound(false)));
             Ok(Self {
                 filter,
                 config: sc,
@@ -277,6 +256,43 @@ impl Plan {
             })
         }
     }
+}
+
+fn hear(c: &SCStreamConfiguration, ourselves: bool) {
+    // SAFETY: plain setters with values in their documented ranges.
+    unsafe {
+        c.setCapturesAudio(true);
+        c.setExcludesCurrentProcessAudio(!ourselves);
+        c.setSampleRate(48_000);
+        c.setChannelCount(2);
+    }
+}
+/// A stream cannot go without a picture, but 2x2 pixels a second are enough (openscreen's solution, MIT).
+fn only_sound(ourselves: bool) -> Retained<SCStreamConfiguration> {
+    // SAFETY: as above, on a configuration nobody else holds.
+    unsafe {
+        let c = SCStreamConfiguration::new();
+        c.setWidth(2);
+        c.setHeight(2);
+        c.setMinimumFrameInterval(cm(1, 1));
+        hear(&c, ourselves);
+        c
+    }
+}
+
+/// How loud the computer is, with everything that plays: the sound with which people test it is our own.
+pub fn listen() -> Result<(Peak, Streams)> {
+    let content = shareable_content()?;
+    let display = find_display(&content, CGMainDisplayID())?;
+    // SAFETY: objects of the live snapshot.
+    let filter = unsafe {
+        SCContentFilter::initWithDisplay_excludingWindows(SCContentFilter::alloc(), &display, &NSArray::new())
+    };
+    let peak = Peak::default();
+    let out = Output::new(Role::Level(peak.clone(), Mutex::default()));
+    let mut s = Streams(vec![]);
+    s.add(&filter, &only_sound(true), out, &[SCStreamOutputType::Audio])?;
+    Ok((peak, s))
 }
 
 struct Running {
@@ -303,11 +319,11 @@ impl Streams {
         s.add(
             &plan.filter,
             &plan.config,
-            Output::new(sink.clone(), Role::Main),
+            Output::new(Role::Main(sink.clone())),
             kinds,
         )?;
         if let Some((filter, config)) = &plan.sound {
-            let out = Output::new(sink.clone(), Role::Sound);
+            let out = Output::new(Role::Sound(sink.clone()));
             if let Err(e) = s.add(filter, config, out, &[audio]) {
                 sink.health.warn(format!("som do sistema: {e}"));
             }

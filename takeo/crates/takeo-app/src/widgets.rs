@@ -301,11 +301,14 @@ pub fn keycaps(ui: &mut Ui, keys: &[String]) {
     }
 }
 
+/// How much of a meter a level fills. Speech sits around -20 dB: on a linear scale the bar would hardly move.
+pub fn loudness(level: f32) -> f32 {
+    let db = 20.0 * level.max(1e-4).log10();
+    ((db + 50.0) / 50.0).clamp(0.0, 1.0)
+}
 /// Sound level, 0..1. Loud is a colour of its own because a clipped voice cannot be repaired.
 pub fn meter(p: &egui::Painter, r: Rect, level: f32) {
-    // Speech sits around -20 dB: on a linear scale the bar would hardly move.
-    let db = 20.0 * level.max(1e-4).log10();
-    let k = ((db + 50.0) / 50.0).clamp(0.0, 1.0);
+    let k = loudness(level);
     let n = 5;
     let gap = 2.0;
     let w = (r.width() - gap * (n - 1) as f32) / n as f32;

@@ -1,11 +1,13 @@
-//! A computer that does not exist, for the tests: two displays, some windows, a microphone, a recording that writes
-//! small files and remembers what it was told.
+//! A computer that does not exist, for the tests: two displays, some windows, a camera, somebody speaking to a
+//! microphone, a recording that writes small files and remembers what it was told.
 
 use crate::platform::{Meter, Picture, Platform};
+use crate::recorder::sound::Sound;
+use crate::selftest::person;
 use crate::settings::Settings;
 use parking_lot::Mutex;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 use takeo_ai::{AiConfig, AiError, Provider};
@@ -36,9 +38,22 @@ pub struct Fake {
     pub denied: Mutex<Vec<Permission>>,
     pub status: Arc<Mutex<RecordStatus>>,
     pub displays: Mutex<Vec<DisplayInfo>>,
+    pub cameras: Mutex<Vec<DeviceInfo>>,
+    pub mics: Mutex<Vec<DeviceInfo>>,
+    /// How loud people and the computer are.
+    pub voice: f32,
+    pub system: f32,
+    pub deaf: AtomicBool,
+    /// Everything that was played, when there are speakers.
+    pub played: Mutex<Vec<Sound>>,
+    pub speakers: bool,
+    /// What somebody says, and what is played, last while these are true.
+    pub mic_waits: Arc<AtomicBool>,
+    pub play_waits: AtomicBool,
     /// Makes `start` or `stop` fail.
     pub start_fails: AtomicBool,
     pub camera_fails: AtomicBool,
+    pub camera_tries: AtomicU32,
     pub blind: bool,
     pub stop_fails: Arc<AtomicBool>,
     pub keys: Mutex<Vec<(Provider, String)>>,
@@ -78,8 +93,21 @@ impl Default for Fake {
                 display(1, "Tela integrada", Rect::new(0.0, 0.0, 1440.0, 900.0), 1.0),
                 display(2, "DELL U2723QE", Rect::new(1440.0, 0.0, 1920.0, 1080.0), 1.0),
             ]),
+            cameras: Mutex::new(vec![device("cam", "Câmera FaceTime HD", true)]),
+            mics: Mutex::new(vec![
+                device("yeti", "Yeti Stereo Microphone", true),
+                device("mac", "Microfone do MacBook", false),
+            ]),
+            voice: 0.35,
+            system: 0.5,
+            deaf: Default::default(),
+            played: Default::default(),
+            speakers: true,
+            mic_waits: Default::default(),
+            play_waits: Default::default(),
             start_fails: AtomicBool::new(false),
             camera_fails: AtomicBool::new(false),
+            camera_tries: Default::default(),
             stop_fails: Default::default(),
             keys: Default::default(),
             keychain_fails: false,
@@ -109,6 +137,13 @@ pub fn display(id: u64, name: &str, bounds: Rect, scale: f32) -> DisplayInfo {
         primary: id == 1,
     }
 }
+pub fn device(id: &str, name: &str, default: bool) -> DeviceInfo {
+    DeviceInfo {
+        id: id.into(),
+        name: name.into(),
+        default,
+    }
+}
 /// Something that looks like a screen from afar.
 fn drawing(w: u32, h: u32, seed: u32) -> Picture {
     let mut px = Vec::with_capacity((w * h * 4) as usize);
@@ -130,44 +165,32 @@ fn drawing(w: u32, h: u32, seed: u32) -> Picture {
     (w, h, px)
 }
 
-/// Somebody in front of a window, as a camera sees them.
-fn face(n: u32) -> Picture {
-    let (w, h) = (320u32, 180u32);
-    let mut px = Vec::with_capacity((w * h * 4) as usize);
-    let in_oval = |x: f32, y: f32, cx: f32, cy: f32, rx: f32, ry: f32| {
-        ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2) < 1.0
-    };
-    let sway = (n % 20) as f32 * 0.4;
-    for y in 0..h {
-        for x in 0..w {
-            let (fx, fy) = (x as f32, y as f32);
-            let c = if in_oval(fx, fy, 160.0 + sway, 78.0, 27.0, 36.0) {
-                [214u8, 164, 134]
-            } else if in_oval(fx, fy, 160.0 + sway, 68.0, 34.0, 42.0) {
-                [58, 40, 34]
-            } else if in_oval(fx, fy, 160.0, 190.0, 78.0, 70.0) {
-                [64, 104, 168]
-            } else if x > 220 && y < 110 {
-                [226, 236, 244]
-            } else {
-                [150, 142, 132 + (y / 6) as u8]
-            };
-            px.extend([c[0], c[1], c[2], 255]);
-        }
-    }
-    (w, h, px)
-}
-
-struct SystemLevel;
+struct SystemLevel(f32);
 impl Level for SystemLevel {
     fn level(&self) -> f32 {
-        0.5
+        self.0
     }
 }
-struct MicLevel;
-impl Meter for MicLevel {
+struct Mic {
+    voice: f32,
+    waits: Arc<AtomicBool>,
+    keeps: AtomicBool,
+}
+impl Meter for Mic {
     fn level(&self) -> f32 {
-        0.35
+        self.voice
+    }
+    fn keep(&self) {
+        self.keeps.store(true, Relaxed);
+    }
+    fn take(&self, lasts: Duration) -> Option<Sound> {
+        if self.waits.load(Relaxed) && !lasts.is_zero() {
+            return None;
+        }
+        self.keeps.swap(false, Relaxed).then(|| Sound {
+            rate: 8_000,
+            samples: [self.voice, -self.voice].repeat(16_000),
+        })
     }
 }
 struct Rec {
@@ -215,6 +238,16 @@ impl Recording for Rec {
     }
 }
 
+impl Fake {
+    /// Without this permission the system only says which displays there are.
+    fn sees(&self) -> Result<(), CaptureError> {
+        let p = Permission::Screen;
+        match self.permission(p) {
+            PermissionState::Granted => Ok(()),
+            _ => Err(CaptureError::Permission(p)),
+        }
+    }
+}
 impl Platform for Fake {
     fn displays(&self) -> Result<Vec<DisplayInfo>, CaptureError> {
         if self.blind {
@@ -223,6 +256,7 @@ impl Platform for Fake {
         Ok(self.displays.lock().clone())
     }
     fn windows(&self) -> Result<Vec<WindowInfo>, CaptureError> {
+        self.sees()?;
         let all = [
             ("Aula 3: funções", "Keynote"),
             ("Planilha de custos do segundo semestre com projeções", "Numbers"),
@@ -242,34 +276,24 @@ impl Platform for Fake {
             .collect())
     }
     fn cameras(&self) -> Result<Vec<DeviceInfo>, CaptureError> {
-        Ok(vec![DeviceInfo {
-            id: "cam".into(),
-            name: "Câmera FaceTime HD".into(),
-            default: true,
-        }])
+        Ok(self.cameras.lock().clone())
     }
     fn microphones(&self) -> Result<Vec<DeviceInfo>, CaptureError> {
-        let mic = |id: &str, name: &str, default| DeviceInfo {
-            id: id.into(),
-            name: name.into(),
-            default,
-        };
-        Ok(vec![
-            mic("yeti", "Yeti Stereo Microphone", true),
-            mic("mac", "Microfone do MacBook", false),
-        ])
+        Ok(self.mics.lock().clone())
     }
     fn thumbnail(&self, s: &Source, _: u32) -> Result<Picture, CaptureError> {
+        self.sees()?;
         Ok(match s {
             Source::Window(id) => drawing(360, 240, *id as u32),
             Source::Display(id) | Source::Region { display: id, .. } => drawing(384, 240, *id as u32),
         })
     }
     fn preview_camera(&self, id: &str, view: CameraView) -> Result<Box<dyn Send>, CaptureError> {
+        self.camera_tries.fetch_add(1, Relaxed);
         if self.camera_fails.load(Relaxed) {
             return Err(CaptureError::Device("câmera: em uso por outro programa".into()));
         }
-        let (w, h, px) = face(0);
+        let (w, h, px) = person(0);
         view.show(w, h, px);
         self.said.lock().push(Said::CameraOn(id.into()));
         struct Open(Arc<Mutex<Vec<Said>>>);
@@ -281,16 +305,22 @@ impl Platform for Fake {
         Ok(Box::new(Open(self.said.clone())))
     }
     fn listen_system(&self) -> Result<Box<dyn Level>, CaptureError> {
-        Ok(Box::new(SystemLevel))
+        self.sees()?;
+        if self.deaf.load(Relaxed) {
+            return Err(CaptureError::Backend("O som do computador não respondeu.".into()));
+        }
+        Ok(Box::new(SystemLevel(self.system)))
     }
     fn start(&self, c: RecordConfig) -> Result<Box<dyn Recording>, CaptureError> {
+        self.sees()?;
         if self.start_fails.load(Relaxed) {
             return Err(CaptureError::Device("Yeti".into()));
         }
         if let (Some(v), Some(_)) = (&c.view, &c.camera) {
-            let (w, h, px) = face(7);
+            let (w, h, px) = person(7);
             v.show(w, h, px);
         }
+        self.status.lock().paused = false;
         let source = format!("{:?}", c.source);
         self.said
             .lock()
@@ -317,7 +347,19 @@ impl Platform for Fake {
         self.denied.lock().retain(|d| *d != p);
     }
     fn listen(&self, _: &DeviceInfo) -> Option<Box<dyn Meter>> {
-        Some(Box::new(MicLevel))
+        Some(Box::new(Mic {
+            voice: self.voice,
+            waits: self.mic_waits.clone(),
+            keeps: AtomicBool::new(false),
+        }))
+    }
+    fn play(&self, s: &Sound, stop: &dyn Fn() -> bool) -> anyhow::Result<()> {
+        anyhow::ensure!(self.speakers, "sem saída de som");
+        self.played.lock().push(s.clone());
+        while !stop() && self.play_waits.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
     }
     fn create_project(&self, parent: &Path, name: &str) -> anyhow::Result<ProjectDir> {
         let dir = parent.join(format!("{name}.takeo"));

@@ -1,9 +1,11 @@
 //! What the person prefers, in a JSON file of the user's configuration folder. API keys are not here: `secrets`.
 
 use crate::i18n::Lang;
+use crate::recorder::{FaceSize, Mode, Spot};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use takeo_core::autoedit::AutoEditOptions;
+use takeo_core::geom::Rect;
 use takeo_core::model::{BrandKit, CameraStyle, ExportSettings};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +67,16 @@ pub struct RecordPrefs {
     pub system_audio: bool,
     /// Seconds.
     pub countdown: u32,
+    pub mode: Mode,
+    pub display: Option<u64>,
+    /// Program and title: the number of a window is another each time it opens.
+    pub window: Option<(String, String)>,
+    /// Display and the part of it, 0..1.
+    pub region: Option<(u64, Rect)>,
+    /// Where the controls and the image of the person were left. `None` until they are moved.
+    pub bar_at: Option<Spot>,
+    pub face_at: Option<Spot>,
+    pub face_size: FaceSize,
 }
 impl Default for RecordPrefs {
     fn default() -> Self {
@@ -76,6 +88,13 @@ impl Default for RecordPrefs {
             camera_on: false,
             system_audio: true,
             countdown: 3,
+            mode: Mode::Display,
+            display: None,
+            window: None,
+            region: None,
+            bar_at: None,
+            face_at: None,
+            face_size: FaceSize::Medium,
         }
     }
 }
@@ -88,6 +107,8 @@ pub struct Shortcuts {
     /// Starts and stops.
     pub record: String,
     pub pause: String,
+    /// Asks, and starts the recording over.
+    pub restart: String,
     /// "Zoom here".
     pub mark: String,
     pub pen: String,
@@ -102,6 +123,7 @@ impl Default for Shortcuts {
         Self {
             record: k('R'),
             pause: k('P'),
+            restart: k('N'),
             mark: k('Z'),
             pen: k('D'),
             board: k('B'),
@@ -207,6 +229,24 @@ mod tests {
         assert_eq!(s.shortcuts.record, "ctrl+alt+KeyR");
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
+    }
+    #[test]
+    fn the_choices_of_the_recorder_survive_the_file() {
+        let record = RecordPrefs {
+            mode: Mode::Area,
+            display: Some(u64::MAX),
+            window: Some(("Keynote".into(), "Aula 3: funções".into())),
+            region: Some((2, Rect::new(0.25, 0.1, 0.5, 0.7))),
+            bar_at: Some(Spot {
+                display: None,
+                x: 0.1,
+                y: 1.0,
+            }),
+            face_size: FaceSize::Large,
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&record).unwrap();
+        assert_eq!(serde_json::from_str::<RecordPrefs>(&text).unwrap(), record);
     }
     #[test]
     fn recent_projects_do_not_repeat() {

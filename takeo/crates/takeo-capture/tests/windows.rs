@@ -278,6 +278,63 @@ fn what_does_not_exist_is_refused() {
 }
 
 #[test]
+fn a_camera_that_does_not_exist_is_an_error_and_shows_nothing() {
+    let _one = alone();
+    let view = CameraView::default();
+    view.show(1, 1, vec![9; 4]);
+    let e = preview_camera("nada", view.clone()).err().unwrap();
+    let expected = matches!(
+        e,
+        CaptureError::Device(_) | CaptureError::Permission(Permission::Camera)
+    );
+    assert!(expected, "{e}");
+    assert!(view.latest().is_none(), "nobody films that face any more");
+}
+
+/// Twice, because a recording opens the camera right after its preview, and Windows gives it to one at a time.
+#[test]
+fn a_camera_is_seen_while_it_is_open() {
+    let _one = alone();
+    let Some(camera) = cameras().ok().and_then(|c| c.into_iter().next()) else {
+        eprintln!("SKIPPED: no camera");
+        return;
+    };
+    for _ in 0..2 {
+        let view = CameraView::default();
+        let from = Instant::now();
+        let preview = preview_camera(&camera.id, view.clone()).unwrap();
+        let first = view.latest().unwrap();
+        println!(
+            "{camera:?}: {}x{} after {:?}",
+            first.width,
+            first.height,
+            from.elapsed()
+        );
+        assert!(first.width.max(first.height) <= 640);
+        sleep(1000);
+        assert!(view.latest().unwrap().number > first.number);
+        let from = Instant::now();
+        drop(preview);
+        println!("closed in {:?}", from.elapsed());
+        let last = view.latest().unwrap().number;
+        sleep(300);
+        assert_eq!(view.latest().unwrap().number, last);
+    }
+}
+
+#[test]
+fn the_sound_of_the_computer_has_a_level() {
+    let _one = alone();
+    match listen_system() {
+        Ok(l) => {
+            sleep(300);
+            assert!((0.0..=1.0).contains(&l.level()));
+        }
+        Err(e) => eprintln!("SKIPPED: {e}"),
+    }
+}
+
+#[test]
 fn a_window_has_a_thumbnail() {
     let _one = alone();
     let h = Helper::new();

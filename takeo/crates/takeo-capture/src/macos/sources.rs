@@ -307,6 +307,28 @@ pub fn find_window(c: &SCShareableContent, id: u32) -> Result<Retained<SCWindow>
     unsafe { c.windows().iter().find(|w| w.windowID() == id) }.ok_or(CaptureError::SourceGone)
 }
 
+/// A display as it is recorded, without our own windows. By application and not by window, so that they stay out even
+/// when they open later. The notification banners stay out too: they show other people's messages.
+pub fn without_us(content: &SCShareableContent, display: &SCDisplay) -> Retained<SCContentFilter> {
+    let me = std::process::id() as i32;
+    // SAFETY: getters of an immutable snapshot, and a filter built from its objects.
+    unsafe {
+        let hidden: Vec<_> = content
+            .applications()
+            .iter()
+            .filter(|a| {
+                a.processID() == me || a.bundleIdentifier().to_string() == "com.apple.notificationcenterui"
+            })
+            .collect();
+        SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+            SCContentFilter::alloc(),
+            display,
+            &NSArray::from_retained_slice(&hidden),
+            &NSArray::new(),
+        )
+    }
+}
+
 // ------------------------------------------------------------------------------------------- thumbnails
 
 type Rgba = (u32, u32, Vec<u8>);
@@ -390,12 +412,7 @@ fn screenshot(window: Option<u32>, display: u32, part: Option<CGRect>, max_side:
             }
             None => {
                 let d = find_display(&content, display)?;
-                let f = SCContentFilter::initWithDisplay_excludingWindows(
-                    SCContentFilter::alloc(),
-                    &d,
-                    &NSArray::new(),
-                );
-                (f, d.frame().size)
+                (without_us(&content, &d), d.frame().size)
             }
         }
     };

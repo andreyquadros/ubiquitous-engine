@@ -3,9 +3,11 @@
 //! in any state without a camera, a network or a keychain; [`Native`] is the real thing and the only one that
 //! ships.
 
+use crate::recorder::sound::{self, Sound};
 use crate::settings::Settings;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 use takeo_ai::{Ai, AiConfig, AiError, Provider};
 use takeo_capture::{
     CameraView, CaptureError, DeviceInfo, DisplayInfo, Level, Permission, PermissionState, RecordConfig,
@@ -23,6 +25,10 @@ type Captured<T> = Result<T, CaptureError>;
 pub trait Meter: Send {
     /// Peak of the last moments, 0..1.
     fn level(&self) -> f32;
+    /// From now on what it hears is also kept, in memory only, until somebody takes it.
+    fn keep(&self);
+    /// What was kept, once it lasts this long.
+    fn take(&self, lasts: Duration) -> Option<Sound>;
 }
 
 pub trait Platform: Send + Sync + 'static {
@@ -63,6 +69,10 @@ pub trait Platform: Send + Sync + 'static {
     }
     fn listen(&self, mic: &DeviceInfo) -> Option<Box<dyn Meter>> {
         crate::recorder::level::listen(mic)
+    }
+    /// Until the end or until `stop`, which is asked many times a second.
+    fn play(&self, s: &Sound, stop: &dyn Fn() -> bool) -> anyhow::Result<()> {
+        Ok(sound::play(s, stop)?)
     }
 
     // --- projects

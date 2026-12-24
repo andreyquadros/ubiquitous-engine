@@ -1,7 +1,7 @@
-//! The lists that open from the bar, each in a small window of its own above it.
+//! The pages that take the place of the choices on the card, and the notices that float over the controls.
 
-use super::bar::{blocked, card, protect, shortcut_names, window};
-use super::{panel_id, place, shown_display, Popover, Shared, State, Thumb};
+use super::bar::{protect, shortcut_names, window};
+use super::{notice_id, place, shown_display, Mode, Page, Shared, State, Thumb};
 use crate::icons::regular as ic;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::{elided, focus_ring, keycaps, message, segmented, Tone};
@@ -10,111 +10,34 @@ use egui::{
     ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use std::sync::Arc;
-use takeo_capture::Permission;
 use takeo_core::geom;
 
 crate::messages! {
     Displays: "Qual tela?", "Which display?";
     Windows: "Qual janela?", "Which window?";
+    Options: "Opções e atalhos", "Options and shortcuts";
     NoWindows: "Nenhuma janela aberta. Abra o programa que você quer gravar.", "No open windows. Open the program you want to record.";
     Looking: "Procurando…", "Looking…";
-    Camera: "Câmera", "Camera";
-    Mic: "Microfone", "Microphone";
-    NoCamera: "Sem câmera", "No camera";
-    NoMic: "Sem microfone", "No microphone";
-    NoneFound: "Nada conectado. Ligue o aparelho e abra esta lista de novo.", "Nothing connected. Plug it in and open this list again.";
-    CameraWhy: "O Takeo está sem permissão para usar a câmera.", "Takeo is not allowed to use the camera.";
-    MicWhy: "O Takeo está sem permissão para usar o microfone.", "Takeo is not allowed to use the microphone.";
-    Countdown: "Contagem", "Countdown";
-    None: "Sem", "None";
-    Seconds: "{n} s", "{n} s";
-    Smooth: "Fluidez", "Smoothness";
+    Smooth: "Fluidez do vídeo", "Smoothness of the video";
+    SmoothWhy: "60 deixa o mouse e as animações mais suaves. 30 gera arquivos menores.", "60 makes the mouse and the animations smoother. 30 makes smaller files.";
     Fps: "{n} quadros/s", "{n} fps";
-    Shortcuts: "Atalhos durante a gravação", "Shortcuts while recording";
+    Shortcuts: "Atalhos em qualquer programa", "Shortcuts in any program";
+    Change: "Para trocar um atalho, abra as Configurações do Takeo.", "To change a shortcut, open the Settings of Takeo.";
 }
 
-pub fn size(p: Popover, s: &State) -> Vec2 {
-    let rows = |n: usize| 84.0 + 38.0 * (n.max(1) as f32 + 1.0);
-    let extra = |p| if s.missing.contains(&p) { 84.0 } else { 0.0 };
+pub fn title(p: Page) -> &'static str {
+    t(match p {
+        Page::Displays => K::Displays,
+        Page::Windows => K::Windows,
+        Page::Options => K::Options,
+    })
+}
+pub fn contents(ui: &mut Ui, sh: &Shared, p: Page) {
     match p {
-        Popover::Displays => vec2(520.0, 50.0 + 186.0 * s.displays.len().div_ceil(2) as f32),
-        // One row, or two and the rest by scrolling.
-        Popover::Windows if (1..=3).contains(&s.windows.len()) => vec2(690.0, 240.0),
-        Popover::Windows => vec2(690.0, 460.0),
-        Popover::Camera => vec2(320.0, rows(s.cameras.len()) - 26.0 + extra(Permission::Camera)),
-        Popover::Mic => vec2(320.0, rows(s.mics.len()) - 26.0 + extra(Permission::Microphone)),
-        Popover::Options => vec2(380.0, 356.0),
+        Page::Displays => displays(ui, sh),
+        Page::Windows => windows(ui, sh),
+        Page::Options => options(ui, sh),
     }
-}
-/// Above the bar, under the button that opened it; below when there is no room.
-fn position(s: &State, size: Vec2, anchor: f32, k: f32) -> geom::Rect {
-    let (w, h, gap) = (size.x * k, size.y * k, 10.0 * k);
-    let above = geom::Rect::new(anchor - w / 2.0, s.bar.y - h - gap, w, h);
-    let screen = s
-        .displays
-        .iter()
-        .find(|d| d.bounds.contains(s.bar.center()))
-        .map_or(s.on_display, |d| d.bounds);
-    if above.y < screen.y {
-        return place::inside(
-            screen,
-            geom::Rect {
-                y: s.bar.bottom() + gap,
-                ..above
-            },
-        );
-    }
-    place::inside(screen, above)
-}
-
-pub fn show(ctx: &egui::Context, sh: &Arc<Shared>, p: Popover) {
-    let (builder, sh) = {
-        let s = sh.state();
-        let size = size(p, &s);
-        let k = place::units_of(shown_display(&s).map_or(1.0, |d| d.scale));
-        let at = position(&s, size, s.popover.map_or(s.bar.center().x, |p| p.1), k);
-        (
-            window("panel", size).with_position(pos2(at.x / k, at.y / k)),
-            sh.clone(),
-        )
-    };
-    ctx.show_viewport_deferred(panel_id(), builder, move |ui, class| {
-        if !protect(ui.ctx()) {
-            return;
-        }
-        if class != egui::ViewportClass::EmbeddedWindow {
-            let s = sh.state();
-            let full = ui.ctx().content_rect();
-            let k = place::Map::of(ui.ctx(), s.bar).k;
-            let want = position(&s, full.size(), s.popover.map_or(s.bar.center().x, |p| p.1), k);
-            drop(s);
-            place::hold(ui.ctx(), want);
-        }
-        if ui.input(|i| i.key_pressed(egui::Key::Escape) || i.viewport().close_requested()) {
-            sh.close_popover();
-        }
-        contents(ui, &sh, p);
-    });
-}
-
-pub fn contents(ui: &mut Ui, sh: &Shared, p: Popover) {
-    let full = ui.max_rect();
-    card().show(ui, |ui| {
-        ui.set_min_size(full.size() - vec2(30.0, 30.0));
-        ui.set_max_size(full.size() - vec2(30.0, 30.0));
-        match p {
-            Popover::Displays => displays(ui, sh),
-            Popover::Windows => windows(ui, sh),
-            Popover::Camera => cameras(ui, sh),
-            Popover::Mic => mics(ui, sh),
-            Popover::Options => options(ui, sh),
-        }
-    });
-}
-
-fn title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(semibold(14.0)).color(Tokens::TEXT));
-    ui.add_space(4.0);
 }
 
 /// Picture of a display or window with its name below.
@@ -180,8 +103,33 @@ fn picture(ui: &mut Ui, sh: &Shared, id: Thumb, name: &str, detail: &str, size: 
     focus_ring(ui, &resp, pic, 8);
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
+/// Everything that can be chosen, as many side by side as fit. Returns the one that was.
+fn pictures(ui: &mut Ui, sh: &Shared, all: &[(Thumb, String, String)], now: Option<Thumb>) -> Option<Thumb> {
+    const GAP: f32 = 14.0;
+    let mut picked = None;
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+        // Room for the scroll bar and for the ring of the keyboard.
+        ui.set_max_width(ui.available_width() - 12.0);
+        let room = ui.available_width();
+        let n = ((room + GAP) / (230.0 + GAP)).floor().max(1.0);
+        let w = (room - GAP * (n - 1.0)) / n;
+        // Two rows fit on the card.
+        let size = vec2(w, w * 0.58 + 40.0);
+        for some in all.chunks(n as usize) {
+            ui.horizontal(|ui| {
+                for (id, name, detail) in some {
+                    if picture(ui, sh, *id, name, detail, size, now == Some(*id)).clicked() {
+                        picked = Some(*id);
+                    }
+                }
+            });
+        }
+    });
+    picked
+}
 /// What to say in place of an empty list. True when there was something to say.
-fn nothing(ui: &mut Ui, sh: &Shared, empty: bool, why: &str) -> bool {
+fn nothing(ui: &mut Ui, sh: &Shared, empty: bool) -> bool {
     let loaded = sh.state().loaded.clone();
     match loaded {
         Some(Err(e)) => message(ui, Tone::Bad, &e),
@@ -191,283 +139,148 @@ fn nothing(ui: &mut Ui, sh: &Shared, empty: bool, why: &str) -> bool {
                 ui.label(t(K::Looking));
             });
         }
-        Some(Ok(())) if empty => message(ui, Tone::Info, why),
+        Some(Ok(())) if empty => message(ui, Tone::Info, t(K::NoWindows)),
         _ => return false,
     }
     true
 }
 
 fn displays(ui: &mut Ui, sh: &Shared) {
-    title(ui, t(K::Displays));
     let (all, now) = {
         let s = sh.state();
-        (s.displays.clone(), shown_display(&s).map(|d| d.id))
+        let all: Vec<_> = s
+            .displays
+            .iter()
+            .map(|d| {
+                let size = format!("{} × {}", d.width, d.height);
+                (Thumb::Display(d.id), d.name.clone(), size)
+            })
+            .collect();
+        (all, shown_display(&s).map(|d| Thumb::Display(d.id)))
     };
-    if nothing(ui, sh, all.is_empty(), "") {
+    if nothing(ui, sh, false) {
         return;
     }
-    let mut picked = None;
-    egui::Grid::new("displays")
-        .spacing(vec2(14.0, 10.0))
-        .show(ui, |ui| {
-            for (i, d) in all.iter().enumerate() {
-                let detail = format!("{} × {}", d.width, d.height);
-                let on = now == Some(d.id);
-                if picture(
-                    ui,
-                    sh,
-                    Thumb::Display(d.id),
-                    &d.name,
-                    &detail,
-                    vec2(238.0, 176.0),
-                    on,
-                )
-                .clicked()
-                {
-                    picked = Some(d.id);
-                }
-                if i % 2 == 1 {
-                    ui.end_row();
-                }
-            }
-        });
-    if let Some(id) = picked {
-        sh.state().display = Some(id);
-        sh.close_popover();
+    if let Some(Thumb::Display(id)) = pictures(ui, sh, &all, now) {
+        {
+            let mut s = sh.state();
+            s.prefs.display = Some(id);
+            s.prefs.mode = Mode::Display;
+        }
+        sh.open(None);
     }
 }
 
 fn windows(ui: &mut Ui, sh: &Shared) {
-    title(ui, t(K::Windows));
     let (all, now) = {
         let s = sh.state();
-        (s.windows.clone(), s.window.as_ref().map(|w| w.id))
+        let all: Vec<_> = s
+            .windows
+            .iter()
+            .map(|w| {
+                let app = if w.app == w.title { "" } else { &w.app };
+                (Thumb::Window(w.id), w.title.clone(), app.to_owned())
+            })
+            .collect();
+        (all, s.window.as_ref().map(|w| Thumb::Window(w.id)))
     };
-    if nothing(ui, sh, all.is_empty(), t(K::NoWindows)) {
+    if nothing(ui, sh, all.is_empty()) {
         return;
     }
-    let mut picked = None;
-    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        egui::Grid::new("windows")
-            .spacing(vec2(12.0, 12.0))
-            .show(ui, |ui| {
-                for (i, w) in all.iter().enumerate() {
-                    let detail = if w.app == w.title { "" } else { &w.app };
-                    let on = now == Some(w.id);
-                    if picture(
-                        ui,
-                        sh,
-                        Thumb::Window(w.id),
-                        &w.title,
-                        detail,
-                        vec2(206.0, 158.0),
-                        on,
-                    )
-                    .clicked()
-                    {
-                        picked = Some(w.clone());
-                    }
-                    if i % 3 == 2 {
-                        ui.end_row();
-                    }
-                }
-            });
-    });
-    if picked.is_some() {
-        sh.state().window = picked;
-        sh.close_popover();
-    }
-}
-
-/// One line of a list with a mark on the chosen one.
-fn choice(ui: &mut Ui, text: &str, on: bool) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
-    resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, text));
-    if resp.hovered() || on {
-        ui.painter()
-            .rect_filled(r, 8, if on { Tokens::BG3 } else { Tokens::BG2 });
-    }
-    let line = Rect::from_min_max(r.min + vec2(10.0, 0.0), r.max - vec2(34.0, 0.0));
-    elided(
-        ui.painter(),
-        line,
-        Align2::LEFT_CENTER,
-        text,
-        FontId::proportional(13.5),
-        if on { Tokens::TEXT } else { Tokens::TEXT2 },
-    );
-    if on {
-        ui.painter().text(
-            pos2(r.right() - 18.0, r.center().y),
-            Align2::CENTER_CENTER,
-            ic::CHECK,
-            FontId::proportional(15.0),
-            Tokens::FOCUS,
-        );
-    }
-    focus_ring(ui, &resp, r, 8);
-    resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
-}
-
-fn cameras(ui: &mut Ui, sh: &Shared) {
-    title(ui, t(K::Camera));
-    ui.spacing_mut().item_spacing.y = 4.0;
-    let (all, prefs, missing) = {
-        let s = sh.state();
-        (
-            s.cameras.clone(),
-            s.prefs.clone(),
-            s.missing.contains(&Permission::Camera),
-        )
-    };
-    let now = super::chosen(&prefs.camera, &all)
-        .map(|d| d.id.clone())
-        .filter(|_| prefs.camera_on);
-    let mut picked = None;
-    if choice(ui, t(K::NoCamera), now.is_none()) {
-        picked = Some(None);
-    }
-    for d in &all {
-        if choice(ui, &d.name, now.as_ref() == Some(&d.id)) {
-            picked = Some(Some(d.id.clone()));
+    if let Some(Thumb::Window(id)) = pictures(ui, sh, &all, now) {
+        {
+            let mut s = sh.state();
+            let w = s.windows.iter().find(|w| w.id == id).cloned();
+            s.prefs.window = w.as_ref().map(|w| (w.app.clone(), w.title.clone()));
+            s.prefs.mode = Mode::Window;
+            s.window = w;
         }
-    }
-    if all.is_empty() {
-        message(ui, Tone::Info, t(K::NoneFound));
-    } else if missing {
-        ui.add_space(6.0);
-        blocked(ui, sh, Permission::Camera, t(K::CameraWhy));
-    }
-    if let Some(p) = picked {
-        if p.is_some() && missing {
-            sh.platform.request_permission(Permission::Camera);
-        }
-        let mut s = sh.state();
-        s.prefs.camera_on = p.is_some();
-        s.prefs.camera = p.or(s.prefs.camera.take());
-        drop(s);
-        sh.close_popover();
-    }
-}
-fn mics(ui: &mut Ui, sh: &Shared) {
-    title(ui, t(K::Mic));
-    ui.spacing_mut().item_spacing.y = 4.0;
-    let (all, prefs, missing) = {
-        let s = sh.state();
-        (
-            s.mics.clone(),
-            s.prefs.clone(),
-            s.missing.contains(&Permission::Microphone),
-        )
-    };
-    let now = super::chosen(&prefs.mic, &all)
-        .map(|d| d.id.clone())
-        .filter(|_| prefs.mic_on);
-    let mut picked = None;
-    if choice(ui, t(K::NoMic), now.is_none()) {
-        picked = Some(None);
-    }
-    for d in &all {
-        if choice(ui, &d.name, now.as_ref() == Some(&d.id)) {
-            picked = Some(Some(d.id.clone()));
-        }
-    }
-    if all.is_empty() {
-        message(ui, Tone::Info, t(K::NoneFound));
-    } else if missing {
-        ui.add_space(6.0);
-        blocked(ui, sh, Permission::Microphone, t(K::MicWhy));
-    }
-    if let Some(p) = picked {
-        if p.is_some() && missing {
-            sh.platform.request_permission(Permission::Microphone);
-        }
-        let mut s = sh.state();
-        s.prefs.mic_on = p.is_some();
-        s.prefs.mic = p.or(s.prefs.mic.take());
-        drop(s);
-        sh.close_popover();
-        sh.devices_changed();
+        sh.open(None);
     }
 }
 
 fn options(ui: &mut Ui, sh: &Shared) {
-    let (mut prefs, keys) = {
+    let (mut fps, keys) = {
         let s = sh.state();
-        (s.prefs.clone(), s.shortcuts.clone())
+        (s.prefs.fps, s.shortcuts.clone())
     };
-    let line = |ui: &mut Ui, name: &str, add: &mut dyn FnMut(&mut Ui)| {
-        ui.horizontal(|ui| {
-            ui.set_height(36.0);
-            ui.label(RichText::new(name).size(13.5).color(Tokens::TEXT));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| add(ui));
-        });
+    let r = ui.max_rect();
+    let head = |ui: &mut Ui, text: &str| {
+        ui.label(RichText::new(text).font(semibold(14.0)).color(Tokens::TEXT));
     };
-    line(ui, t(K::Countdown), &mut |ui| {
-        let (three, five) = (tf(K::Seconds, &[("n", &3)]), tf(K::Seconds, &[("n", &5)]));
-        segmented(
-            ui,
-            t(K::Countdown),
-            &mut prefs.countdown,
-            &[(0, t(K::None)), (3, &three), (5, &five)],
-        );
-    });
-    line(ui, t(K::Smooth), &mut |ui| {
+    let small = |ui: &mut Ui, text: &str| {
+        ui.add(egui::Label::new(RichText::new(text).size(12.5).color(Tokens::TEXT3)).wrap());
+    };
+    let half = (r.width() - 40.0) / 2.0;
+    let part = |ui: &mut Ui, x: f32, name: &str| {
+        let at = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(half, r.height() - 4.0));
+        ui.new_child(egui::UiBuilder::new().max_rect(at).id_salt(name))
+    };
+    {
+        let ui = &mut part(ui, r.left(), "options");
+        head(ui, t(K::Smooth));
         let (a, b) = (tf(K::Fps, &[("n", &30)]), tf(K::Fps, &[("n", &60)]));
-        segmented(ui, t(K::Smooth), &mut prefs.fps, &[(30, &a), (60, &b)]);
-    });
-    ui.add_space(10.0);
-    ui.label(
-        RichText::new(t(K::Shortcuts))
-            .font(semibold(13.0))
-            .color(Tokens::TEXT2),
-    );
-    ui.add_space(2.0);
+        if segmented(ui, t(K::Smooth), &mut fps, &[(30, &a), (60, &b)]) {
+            sh.state().prefs.fps = fps;
+        }
+        small(ui, t(K::SmoothWhy));
+    }
+    let ui = &mut part(ui, r.right() - half, "shortcuts");
+    head(ui, t(K::Shortcuts));
+    ui.spacing_mut().item_spacing.y = 4.0;
     for (a, name) in shortcut_names() {
         let keys = keys.keys(a);
         if keys.is_empty() {
             continue;
         }
         ui.horizontal(|ui| {
-            ui.set_height(24.0);
+            ui.set_height(27.0);
             ui.label(RichText::new(name).size(13.0).color(Tokens::TEXT2));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| keycaps(ui, &keys));
         });
     }
-    let mut s = sh.state();
-    if s.prefs != prefs {
-        s.prefs = prefs;
-        drop(s);
-        sh.wake();
-    }
+    ui.add_space(6.0);
+    small(ui, t(K::Change));
 }
 
 // ------------------------------------------------------------------------------------------- notice
 
+/// Above the controls; below when there is no room.
+fn position(s: &State, size: Vec2, k: f32) -> geom::Rect {
+    let (w, h, gap) = (size.x * k, size.y * k, 10.0 * k);
+    let bar = s.bar.at;
+    let screen = place::display_at(&s.displays, bar).map_or(s.on_display, |d| d.bounds);
+    let above = bar.y - h - gap;
+    let y = if above < screen.y {
+        bar.bottom() + gap
+    } else {
+        above
+    };
+    place::inside(screen, geom::Rect::new(bar.center().x - w / 2.0, y, w, h))
+}
 pub fn show_notice(ctx: &egui::Context, sh: &Arc<Shared>) {
     let (builder, sh) = {
         let s = sh.state();
-        let Some((tone, text)) = s.current_notice() else {
+        let Some((_, text)) = s.current_notice() else {
             return;
         };
-        let size = notice_size(ctx, text, tone);
-        let k = place::units_of(shown_display(&s).map_or(1.0, |d| d.scale));
-        let at = position(&s, size, s.bar.center().x, k);
+        let size = notice_size(ctx, text);
+        let k = place::units_of(place::display_at(&s.displays, s.bar.at).map_or(s.scale, |d| d.scale));
+        let at = position(&s, size, k);
         let b = window("notice", size)
             .with_position(pos2(at.x / k, at.y / k))
             .with_mouse_passthrough(true)
             .with_active(false);
         (b, sh.clone())
     };
-    let id = egui::ViewportId::from_hash_of("takeo-notice");
-    ctx.show_viewport_deferred(id, builder, move |ui, class| {
+    ctx.show_viewport_deferred(notice_id(), builder, move |ui, class| {
         if !protect(ui.ctx()) {
             return;
         }
         if class != egui::ViewportClass::EmbeddedWindow {
             let s = sh.state();
-            let k = place::Map::of(ui.ctx(), s.bar).k;
-            let want = position(&s, ui.ctx().content_rect().size(), s.bar.center().x, k);
+            let k = place::Map::of(ui.ctx(), s.bar.at).k;
+            let want = position(&s, ui.ctx().content_rect().size(), k);
             drop(s);
             place::hold(ui.ctx(), want);
         }
@@ -475,7 +288,7 @@ pub fn show_notice(ctx: &egui::Context, sh: &Arc<Shared>) {
     });
 }
 const NOTICE: f32 = 440.0;
-fn notice_size(ctx: &egui::Context, text: &str, _tone: Tone) -> Vec2 {
+fn notice_size(ctx: &egui::Context, text: &str) -> Vec2 {
     let g = ctx.fonts_mut(|f| {
         f.layout(
             text.into(),

@@ -1,11 +1,11 @@
 //! What covers a display: the countdown, the drawing and the whiteboard, and the choice of an area.
 //!
 //! Without a tool the clicks go through to the programs below. With one, the whole display belongs to the drawing,
-//! including the place where the bar is, so the bar is drawn here too.
+//! including the places where the controls and the image of the person are, so they are drawn here too.
 
 use super::bar::{self, protect, tile, window};
 use super::ink::{self, color32, COLORS, WIDTHS};
-use super::{chooser_id, overlay_id, place, Phase, Shared};
+use super::{camera, chooser_id, overlay_id, place, Phase, Shared, State};
 use crate::icons::regular as ic;
 use crate::theme::{display, mono, Tokens};
 use crate::widgets::{focus_ring, sized_button, Kind};
@@ -62,7 +62,7 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
     let builder = {
         let s = sh.state();
         let counting = matches!(s.phase, Phase::Countdown { .. });
-        let part = s.area != s.on_display && s.mode != super::Mode::Window;
+        let part = s.area != s.on_display && s.prefs.mode != super::Mode::Window;
         cover("overlay", s.on_display, s.scale)
             // Showing it must not take the keyboard from the program that is being presented.
             .with_active(false)
@@ -248,40 +248,64 @@ fn keyboard(ui: &Ui, sh: &Shared) {
 pub const PALETTE: egui::Vec2 = vec2(872.0, 68.0);
 
 fn tools(ui: &mut Ui, sh: &Shared, full: Rect, map: place::Map) {
-    let (bar, here) = {
+    let (bar, face) = {
         let s = sh.state();
         (
-            // The real one may still be growing to this size.
-            Rect::from_center_size(map.local_rect(s.bar).center(), bar::LIVE),
-            bar::embedded(&s),
+            bar::embedded(&s).then(|| map.local_rect(s.bar.at)),
+            camera::embedded(&s),
         )
     };
-    // Above the bar when it is here; otherwise where the bar would be.
-    let at = if here {
-        let y = bar.top() - PALETTE.y - 10.0;
-        let y = if y < full.top() { bar.bottom() + 10.0 } else { y };
-        pos2(bar.center().x - PALETTE.x / 2.0, y)
-    } else {
-        pos2(
+    if face {
+        guest(
+            ui,
+            sh,
+            map,
+            "face",
+            camera::contents,
+            |s| &mut s.face,
+            State::keep_face,
+        );
+    }
+    // Above the controls when they are here; otherwise at the bottom.
+    let at = match bar {
+        Some(bar) => {
+            let y = bar.top() - PALETTE.y - 10.0;
+            let y = if y < full.top() { bar.bottom() + 10.0 } else { y };
+            pos2(bar.center().x - PALETTE.x / 2.0, y)
+        }
+        None => pos2(
             full.center().x - PALETTE.x / 2.0,
             full.bottom() - PALETTE.y - 72.0,
-        )
+        ),
     };
-    let x = at.x.min(full.right() - PALETTE.x).max(full.left());
+    let edge = ((full.width() - PALETTE.x) / 2.0).clamp(0.0, 16.0);
+    let x = at.x.min(full.right() - PALETTE.x - edge).max(full.left() + edge);
     palette(ui, sh, Rect::from_min_size(pos2(x, at.y), PALETTE));
-    if !here {
-        return;
+    if bar.is_some() {
+        guest(ui, sh, map, "bar", bar::contents, |s| &mut s.bar, State::keep_bar);
     }
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar).id_salt("bar"));
-    // The bar is a drawing here: moving it moves where the real one comes back.
-    let grip = child.interact(bar, child.unique_id().with("drag"), Sense::click_and_drag());
-    bar::contents(&mut child, sh);
-    if grip.dragged() {
-        let d = grip.drag_delta() * map.k;
+}
+/// One of the small windows, which is a drawing here: moving it moves where the real one comes back.
+fn guest(
+    ui: &mut Ui,
+    sh: &Shared,
+    map: place::Map,
+    name: &str,
+    contents: fn(&mut Ui, &Shared) -> Response,
+    which: fn(&mut State) -> &mut place::Floating,
+    keep: fn(&mut State),
+) {
+    let r = map.local_rect(which(&mut sh.state()).at);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt(name));
+    let bg = contents(&mut child, sh);
+    if bg.dragged() {
+        let d = bg.drag_delta() * map.k;
         let mut s = sh.state();
-        let moved = geom::Rect::new(s.bar.x + d.x, s.bar.y + d.y, s.bar.w, s.bar.h);
-        s.bar = place::inside(s.on_display, moved);
-        s.bar_to = Some(s.bar);
+        let on = s.on_display;
+        let f = which(&mut s);
+        let to = geom::Rect::new(f.at.x + d.x, f.at.y + d.y, f.at.w, f.at.h);
+        f.go(place::inside(on, to));
+        keep(&mut s);
     }
 }
 
@@ -432,7 +456,7 @@ pub fn chooser(ui: &mut Ui, sh: &Shared, d: &DisplayInfo) {
     if ui.input(|i| i.key_pressed(Key::Escape)) {
         sh.set_phase(Phase::Setup);
     }
-    let mut now = sh.state().region.filter(|r| r.0 == d.id).map(|r| real(r.1));
+    let mut now = sh.state().prefs.region.filter(|r| r.0 == d.id).map(|r| real(r.1));
     let bg = ui.interact(full, ui.unique_id().with("area"), Sense::click_and_drag());
     let bg = bg.on_hover_cursor(CursorIcon::Crosshair);
     bg.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, t(K::AreaName)));
@@ -483,10 +507,10 @@ pub fn chooser(ui: &mut Ui, sh: &Shared, d: &DisplayInfo) {
 
     let small = r.width() < SMALLEST || r.height() < SMALLEST;
     if bg.drag_stopped() && small {
-        sh.state().region = None;
+        sh.state().prefs.region = None;
         return;
     }
-    sh.state().region = Some((d.id, unit(r)));
+    sh.state().prefs.region = Some((d.id, unit(r)));
     if dragging || small {
         return;
     }
@@ -504,8 +528,8 @@ pub fn chooser(ui: &mut Ui, sh: &Shared, d: &DisplayInfo) {
         }
         if sized_button(ui, Kind::Secondary, "", t(K::Cancel), vec2(100.0, 42.0)).clicked() {
             let mut s = sh.state();
-            s.region = None;
-            s.mode = super::Mode::Display;
+            s.prefs.region = None;
+            s.prefs.mode = super::Mode::Display;
             drop(s);
             sh.set_phase(Phase::Setup);
         }

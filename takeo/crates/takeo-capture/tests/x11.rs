@@ -1,7 +1,7 @@
 //! Records a real X11 screen. Needs `Xvfb` and `ffmpeg`; run by CI, skipped where they are missing.
 #![cfg(target_os = "linux")]
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use takeo_capture::*;
 
 #[test]
@@ -22,20 +22,50 @@ fn records_pauses_and_returns_a_take() {
             thumbnail(&Source::Display(0), 320).unwrap().2.len(),
             320 * 180 * 4
         );
+        let view = CameraView::default();
+        let camera = cameras().unwrap()[0].id.clone();
+        let number = || view.latest().unwrap().number;
+        let preview = preview_camera(&camera, view.clone()).unwrap();
+        let first = view.latest().unwrap();
+        assert_eq!((first.width, first.height), (640, 360));
+        // The corner of the test card is red.
+        let (at, red) = (640 * 300 * 4, [255, 0, 0, 255]);
+        assert!(first.rgba[at..at + 4]
+            .iter()
+            .zip(red)
+            .all(|(a, b)| a.abs_diff(b) < 9));
+        drop(preview);
+        let last = number();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(
+            number(),
+            last,
+            "the last picture stays while the camera changes hands"
+        );
         let mut rec = start(RecordConfig {
             source: Source::Display(0),
             fps: 30,
-            camera: None,
+            camera: Some(camera),
             mic: None,
             system_audio: false,
             dir: dir.path().into(),
             prefix: "take-1".into(),
-            view: None,
+            view: Some(view.clone()),
         })
         .unwrap();
         std::thread::sleep(Duration::from_millis(1000));
         rec.pause().unwrap();
+        let paused = number();
         std::thread::sleep(Duration::from_millis(800));
+        // Longer on a computer that is busy with other things.
+        let from = Instant::now();
+        while number() <= paused + 5 {
+            assert!(
+                from.elapsed().as_secs() < 5,
+                "people see themselves also in a pause"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
         rec.resume().unwrap();
         rec.mark();
         std::thread::sleep(Duration::from_millis(500));

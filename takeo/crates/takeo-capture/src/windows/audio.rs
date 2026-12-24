@@ -1,16 +1,17 @@
 //! Microphone and system sound through WASAPI.
 
 use super::rules::Drift;
-use crate::common::{AudioTrack, Health, RATE};
+use crate::common::{AudioTrack, Health, Peak, RATE};
 use crate::*;
 use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use takeo_media::os::sys::{self, qpc_hns, Ctx, ThreadCtx, HNS};
+use takeo_media::os::sys::{self, err, qpc_hns, Ctx, ThreadCtx, HNS};
 use windows::core::{w, HSTRING};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::E_ACCESSDENIED;
+use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::Multimedia::WAVE_FORMAT_IEEE_FLOAT;
 use windows::Win32::System::Com::*;
@@ -174,36 +175,49 @@ pub struct Capture {
 impl Capture {
     /// Fails when the device cannot be opened now. If it goes away later it is a warning, and it is opened again.
     pub fn start(input: Input, track: Arc<AudioTrack>, health: Arc<Health>) -> Result<Self> {
+        let mic = input != Input::System;
+        let first = input.clone();
+        Self::spawn(
+            if mic { "takeo-mic" } else { "takeo-system" },
+            move || Client::open(&first),
+            move |c, stop| run(input, c, &track, &health, stop),
+        )
+        .map_err(|e| match e.hr {
+            E_ACCESSDENIED if mic => CaptureError::Permission(Permission::Microphone),
+            _ => CaptureError::Device(e.to_string()),
+        })
+    }
+    /// `open` and then `run` on a thread of its own, until it is dropped.
+    fn spawn<T>(
+        name: &str,
+        open: impl FnOnce() -> sys::Result<T> + Send + 'static,
+        run: impl FnOnce(T, &AtomicBool) + Send + 'static,
+    ) -> sys::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let stopping = stop.clone();
-        let mic = input != Input::System;
         let thread = std::thread::Builder::new()
-            .name(if mic { "takeo-mic" } else { "takeo-system" }.into())
+            .name(name.into())
             .spawn(move || {
                 let _com = ThreadCtx::enter(w!("Pro Audio"));
-                match Client::open(&input) {
-                    Ok(c) => {
+                match open() {
+                    Ok(device) => {
                         let _ = tx.send(Ok(()));
-                        run(input, c, &track, &health, &stopping);
+                        run(device, &stopping);
                     }
                     Err(e) => {
                         let _ = tx.send(Err(e));
                     }
                 }
-            })?;
+            })
+            .map_err(|e| err(e.to_string()))?;
         let me = Self {
             stop,
             thread: Some(thread),
         };
-        match rx.recv_timeout(Duration::from_secs(10)) {
-            Ok(Ok(())) => Ok(me),
-            Ok(Err(e)) if mic && e.hr == E_ACCESSDENIED => {
-                Err(CaptureError::Permission(Permission::Microphone))
-            }
-            Ok(Err(e)) => Err(CaptureError::Device(e.to_string())),
-            Err(_) => Err(CaptureError::Device("o áudio não responde".into())),
-        }
+        rx.recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|_| Err(err("o áudio não responde")))?;
+        Ok(me)
     }
 }
 impl Drop for Capture {
@@ -213,6 +227,40 @@ impl Drop for Capture {
             super::join_for(t, Duration::from_secs(3), "audio");
         }
     }
+}
+
+/// How loud the computer is, from the meter of its output: nothing is captured.
+pub fn listen() -> Result<(Peak, Capture)> {
+    let open = || -> sys::Result<IAudioMeterInformation> {
+        // SAFETY: getters that return owned objects.
+        unsafe {
+            enumerator()?
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .ctx("nenhuma saída de som")?
+                .Activate(CLSCTX_ALL, None)
+                .ctx("IMMDevice::Activate")
+        }
+    };
+    let peak = Peak::default();
+    let shown = peak.clone();
+    let meter = Capture::spawn("takeo-level", open, move |mut meter, stop| {
+        let mut checked = Instant::now();
+        while !stop.load(Acquire) {
+            // An output that is gone is silent.
+            // SAFETY: a getter.
+            shown.push(unsafe { meter.GetPeakValue() }.unwrap_or(0.0));
+            // Headphones plugged in: the sound is there from now on.
+            if checked.elapsed() > Duration::from_secs(1) {
+                checked = Instant::now();
+                if let Ok(m) = open() {
+                    meter = m;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    });
+    let meter = meter.map_err(|e| CaptureError::Device(e.to_string()))?;
+    Ok((peak, meter))
 }
 
 fn run(input: Input, first: Client, track: &AudioTrack, health: &Health, stop: &AtomicBool) {

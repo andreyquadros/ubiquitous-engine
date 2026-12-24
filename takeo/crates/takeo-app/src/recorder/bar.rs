@@ -1,90 +1,61 @@
-//! The floating bar: what to record before, and the controls during. It never appears in the recording.
+//! What floats on the screen while recording: the time, and in words how to stop, pause and start over, with the tools
+//! below. It never appears in the recording.
 
-use super::{bar_id, chosen, panel_id, place, shown_display, Mode, Phase, Popover, Shared, State};
+use super::{bar_id, place, Ask, Parts, Phase, Shared, Spot, State};
 use crate::icons::{fill, regular as ic};
 use crate::recorder::hotkeys::Action;
 use crate::theme::{mono, semibold, Tokens};
-use crate::widgets::{button, elided, focus_ring, meter, sized_button, Kind, Tone};
+use crate::widgets::{elided, focus_ring, meter, sized_button, Kind, Tone};
 use egui::{
-    pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Margin, Rect, Response, RichText, Role, Sense,
-    Stroke, Ui, Vec2, ViewportBuilder, ViewportCommand, WidgetInfo, WindowLevel,
+    pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, WidgetInfo, WindowLevel,
 };
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use takeo_capture::{DeviceInfo, Permission};
+use takeo_capture::RecordStatus;
 use takeo_core::geom;
 
 crate::messages! {
-    Display: "Tela", "Display";
-    Window: "Janela", "Window";
-    Area: "Área", "Area";
-    Camera: "Câmera", "Camera";
-    Mic: "Microfone", "Microphone";
-    System: "Som do PC", "PC audio";
-    SystemMac: "Som do Mac", "Mac audio";
-    Off: "Desligada", "Off";
-    OffM: "Desligado", "Off";
-    On: "Ligado", "On";
-    NoCamera: "Nenhuma", "None found";
-    NoMic: "Nenhum", "None found";
-    Blocked: "Sem permissão", "Not allowed";
-    Options: "Opções", "Options";
     Record: "Gravar", "Record";
-    RecordMore: "Gravar mais", "Record more";
     Stop: "Parar", "Stop";
     Pause: "Pausar", "Pause";
     Resume: "Continuar", "Resume";
+    Restart: "Reiniciar", "Restart";
     Zoom: "Zoom aqui", "Zoom here";
     Pen: "Caneta", "Pen";
     Mouse: "Mouse", "Mouse";
     Board: "Quadro", "Board";
+    Camera: "Câmera", "Camera";
+    ShowMe: "Câmera: mostrar minha imagem", "Camera: show my image";
+    HideMe: "Câmera: esconder minha imagem", "Camera: hide my image";
+    NoCamera: "Câmera: não está nesta gravação", "Camera: not in this recording";
     Discard: "Descartar", "Discard";
     DiscardAsk: "Descartar esta gravação?", "Discard this recording?";
+    RestartAsk: "Recomeçar do zero?", "Start over from zero?";
+    Loses: "O que foi gravado até agora será apagado.", "What was recorded so far will be deleted.";
+    StartOver: "Recomeçar", "Start over";
     Keep: "Continuar gravando", "Keep recording";
-    Close: "Fechar o gravador", "Close the recorder";
     Starting: "Preparando a gravação", "Getting ready";
     StartsIn: "Começa em {n}", "Starts in {n}";
     Cancel: "Cancelar", "Cancel";
     Saving: "Salvando a gravação", "Saving the recording";
+    Clearing: "Apagando esta gravação", "Deleting this recording";
     Paused: "Em pausa", "Paused";
-    Allow: "Liberar", "Allow";
-    NeedScreen: "O Takeo precisa da sua permissão para gravar a tela.", "Takeo needs your permission to record the screen.";
-    NeedScreenHelp: "Ligue o Takeo na lista que vai abrir. O macOS pode pedir para reabrir o programa.", "Turn Takeo on in the list that opens. macOS may ask you to reopen the app.";
     Elapsed: "Tempo gravado", "Recorded time";
+    Title: "{time} · {name}", "{time} · {name}";
 }
 
-pub const SETUP: Vec2 = vec2(904.0, 68.0);
-pub const LIVE: Vec2 = vec2(604.0, 68.0);
+pub const SIZE: Vec2 = vec2(526.0, 118.0);
+/// Under what is born at the bottom of a display: the dock and the taskbar stay in front of our windows.
+pub const BELOW: f32 = if cfg!(target_os = "macos") { 88.0 } else { 64.0 };
 
-pub fn size(phase: Phase) -> Vec2 {
-    match phase {
-        Phase::Setup | Phase::Choosing => SETUP,
-        _ => LIVE,
-    }
-}
-/// Near the bottom, centred, above the dock and the taskbar.
+/// The left corner at the bottom: in sight, and out of the middle, where the lesson is. The other corner is for the
+/// camera.
 pub fn home(b: geom::Rect, k: f32) -> geom::Rect {
-    let s = SETUP * k;
-    let r = geom::Rect::new(b.center().x - s.x / 2.0, b.bottom() - s.y - 96.0 * k, s.x, s.y);
+    let s = SIZE * k;
+    let r = geom::Rect::new(b.x + 16.0 * k, b.bottom() - s.y - BELOW * k, s.x, s.y);
     place::inside(b, r)
-}
-
-fn native_scale(ctx: &egui::Context) -> f32 {
-    ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0)
-}
-/// The system gave no display, for lack of permission or by a failure: the bar still has to appear, to say so.
-pub fn place_without_displays(ctx: &egui::Context, s: &mut State) {
-    if s.bar != geom::Rect::default() {
-        return;
-    }
-    let size = ctx
-        .input(|i| i.viewport().monitor_size)
-        .filter(|v| v.x > 0.0 && v.y > 0.0)
-        .unwrap_or(vec2(1280.0, 720.0));
-    let k = place::units_of(native_scale(ctx));
-    let bounds = geom::Rect::new(0.0, 0.0, size.x * k, size.y * k);
-    let r = home(bounds, k);
-    (s.bar, s.bar_to) = (r, Some(r));
 }
 
 /// Common to every small window of the recorder.
@@ -100,6 +71,11 @@ pub fn window(id: &str, size: Vec2) -> ViewportBuilder {
         .with_taskbar(false)
         .with_window_level(WindowLevel::AlwaysOnTop)
 }
+/// For the rehearsal, which has the system take pictures of the display.
+static SEEN: AtomicBool = AtomicBool::new(false);
+pub fn let_others_see() {
+    SEEN.store(true, Relaxed);
+}
 /// Once per window: it must not be in the recording. (The capture also leaves our program out, because newer
 /// versions of macOS do not obey this alone.) The same viewport is another window each time it is declared again.
 /// False in its first pass, where nothing may be drawn: the order only arrives after it is painted.
@@ -107,7 +83,7 @@ pub fn window(id: &str, size: Vec2) -> ViewportBuilder {
 pub fn protect(ctx: &egui::Context) -> bool {
     let first = ctx.cumulative_frame_nr() == 0;
     if first {
-        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(true));
+        ctx.send_viewport_cmd(ViewportCommand::ContentProtected(!SEEN.load(Relaxed)));
         crate::spaces::join(super::t(super::K::WindowTitle));
         ctx.request_repaint();
     }
@@ -117,19 +93,14 @@ pub fn protect(ctx: &egui::Context) -> bool {
 pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
     let (builder, hidden) = {
         let s = sh.state();
-        let k = place::units_of(shown_display(&s).map_or_else(|| native_scale(ctx), |d| d.scale));
-        let at = pos2(s.bar.x / k, s.bar.y / k);
-        // While drawing, the overlay owns every click over its display: the bar is drawn there instead.
-        let hidden = s.phase == Phase::Choosing || embedded(&s);
-        (
-            window("bar", size(s.phase))
-                .with_position(ctx.data_mut(|d| {
-                    // Only the first position counts: afterwards the person moves the bar.
-                    *d.get_temp_mut_or_insert_with(egui::Id::unique("bar-born"), || at)
-                }))
-                .with_visible(!hidden),
-            hidden,
-        )
+        // While drawing, the overlay owns every click over its display: the controls are drawn there instead.
+        let hidden = embedded(&s);
+        let b = window("bar", SIZE)
+            .with_position(s.bar.born.min)
+            // It must not take the keyboard from the program that is being presented.
+            .with_active(false)
+            .with_visible(!hidden);
+        (b, hidden)
     };
     let sh = sh.clone();
     ctx.show_viewport_deferred(bar_id(), builder, move |ui, class| {
@@ -142,112 +113,115 @@ pub fn show(ctx: &egui::Context, sh: &Arc<Shared>) {
             sh.close();
         }
         if class != egui::ViewportClass::EmbeddedWindow && !hidden {
-            follow(&ctx, &sh);
-        }
-        contents(ui, &sh);
-        let mut s = sh.state();
-        match s.phase {
-            Phase::Setup if s.prefs.mic_on => ctx.request_repaint_after(Duration::from_millis(66)),
-            Phase::Recording | Phase::Countdown { .. } => {
-                ctx.request_repaint_after(Duration::from_millis(100))
+            let mut s = sh.state();
+            if s.bar.follow(&ctx) {
+                s.keep_bar();
             }
-            _ => {}
         }
+        if contents(ui, &sh).drag_started() {
+            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        }
+        title(&ctx, &sh.state());
+        let mut s = sh.state();
         if s.notice.is_some() && s.current_notice().is_none() {
             s.notice = None;
             ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
     });
 }
-pub fn embedded(s: &State) -> bool {
-    s.phase == Phase::Recording && s.pen.drawing && place::overlaps(s.bar, s.on_display)
-}
-/// Keeps `State::bar` and the real window in agreement.
-fn follow(ctx: &egui::Context, sh: &Shared) {
-    let mut s = sh.state();
-    let now = place::Map::of(ctx, s.bar).global_rect(ctx.content_rect());
-    // The window changes size with the phase; its centre stays.
-    let want = size(s.phase);
-    let k = now.w / ctx.content_rect().width().max(1.0);
-    // The centre is the one from before: the system may already have applied the new size from the left edge.
-    let wrong = |w: f32| (w - want.x * k).abs() > 1.5;
-    if (wrong(now.w) || wrong(s.bar.w)) && s.bar_to.is_none() {
-        let c = s.bar.center();
-        s.bar_to = Some(geom::Rect::from_center(c, want.x * k, want.y * k));
+/// The time where the system shows the names of the windows. It changes once a second.
+fn title(ctx: &egui::Context, s: &State) {
+    if s.phase != Phase::Recording {
+        return;
     }
-    match s.bar_to {
-        Some(to) => {
-            s.bar = to;
-            if place::hold(ctx, to) {
-                s.bar_to = None;
-            }
-        }
-        None if now != s.bar => {
-            s.bar = now;
-            ctx.request_repaint_of(panel_id());
-        }
-        None => {}
+    let time = clock(s.status.elapsed);
+    let id = egui::Id::unique("bar-title");
+    if ctx.data(|d| d.get_temp::<String>(id)).as_ref() != Some(&time) {
+        let name = super::t(super::K::WindowTitle);
+        let text = tf(K::Title, &[("time", &time), ("name", &name)]);
+        ctx.send_viewport_cmd(ViewportCommand::Title(text));
+        ctx.data_mut(|d| d.insert_temp(id, time));
+    }
+}
+pub fn embedded(s: &State) -> bool {
+    s.phase == Phase::Recording && s.pen.drawing && place::overlaps(s.bar.at, s.on_display)
+}
+impl State {
+    /// Where the controls are, for the next recordings.
+    pub fn keep_bar(&mut self) {
+        self.prefs.bar_at = Spot::of(&self.displays, self.on_display, self.bar.at).or(self.prefs.bar_at);
     }
 }
 
-/// Also drawn inside the overlay.
-pub fn contents(ui: &mut Ui, sh: &Shared) {
+/// Also drawn inside the overlay. Returns the empty parts, which move it.
+pub fn contents(ui: &mut Ui, sh: &Shared) -> Response {
     let full = ui.max_rect();
     // Registered first, so that everything else is on top of it.
     let bg = ui.interact(full, ui.unique_id().with("move"), Sense::click_and_drag());
-    if bg.drag_started() && ui.ctx().viewport_id() == bar_id() {
-        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
-    }
     if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(full) {
         sh.job(super::Job::Press);
     }
-    shell(ui, full, |ui| {
-        let phase = sh.state().phase;
-        match phase {
-            Phase::Setup | Phase::Choosing => setup(ui, sh),
-            Phase::Countdown { until } => {
-                let left = until.saturating_duration_since(Instant::now()).as_secs_f32();
-                waiting(ui, sh, &tf(K::StartsIn, &[("n", &left.ceil().max(1.0))]), true)
-            }
-            Phase::Starting => waiting(ui, sh, t(K::Starting), false),
-            Phase::Saving => waiting(ui, sh, t(K::Saving), false),
-            Phase::Recording => live(ui, sh),
+    let (phase, paused) = {
+        let s = sh.state();
+        (s.phase, s.phase == Phase::Recording && s.status.paused)
+    };
+    // A pause that is forgotten costs a lesson: it changes the whole thing.
+    let line = if paused {
+        Stroke::new(2.0, Tokens::WARN)
+    } else {
+        Stroke::new(1.0, Tokens::BG4)
+    };
+    ui.painter()
+        .rect(full.shrink(0.5), 18, Tokens::BG1, line, StrokeKind::Inside);
+    let r = full.shrink2(vec2(12.0, 11.0));
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(r).id_salt("controls"));
+    grip(&ui, pos2(r.left() + 3.0, r.center().y));
+    let r = r.with_min_x(r.left() + 18.0);
+    match phase {
+        Phase::Recording => live(&mut ui, sh, r),
+        Phase::Saving => waiting(&mut ui, sh, r, t(K::Saving), false),
+        Phase::Countdown { until } => {
+            let left = until.saturating_duration_since(Instant::now()).as_secs_f32();
+            let text = tf(K::StartsIn, &[("n", &left.ceil().max(1.0))]);
+            waiting(&mut ui, sh, r, &text, true)
         }
-    });
+        Phase::Clearing => waiting(&mut ui, sh, r, t(K::Clearing), false),
+        _ => waiting(&mut ui, sh, r, t(K::Starting), false),
+    }
+    // The time, the levels and the dot.
+    ui.ctx().request_repaint_after(Duration::from_millis(80));
+    bg
 }
-/// The dark pill that holds the controls.
+/// The dark pill that holds the tools of the drawing.
 pub fn shell(ui: &mut Ui, full: Rect, add: impl FnOnce(&mut Ui)) {
     ui.painter().rect(
         full.shrink(0.5),
         18,
         Tokens::BG1,
         Stroke::new(1.0, Tokens::BG4),
-        egui::StrokeKind::Inside,
+        StrokeKind::Inside,
     );
-    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(full.shrink2(vec2(10.0, 8.0))));
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(full.shrink2(vec2(10.0, 8.0))));
     ui.spacing_mut().item_spacing.x = 4.0;
     ui.horizontal_centered(add);
 }
-
-fn divider(ui: &mut Ui) {
-    let (r, _) = ui.allocate_exact_size(vec2(13.0, 30.0), Sense::hover());
-    ui.painter()
-        .vline(r.center().x, r.y_range(), Stroke::new(1.0, Tokens::LINE));
-}
-fn grip(ui: &mut Ui) {
-    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 40.0), Sense::hover());
+/// The whole window moves by any empty part; this only says so.
+pub fn grip(ui: &Ui, at: egui::Pos2) {
     ui.painter().text(
-        r.center(),
+        at,
         Align2::CENTER_CENTER,
         ic::DOTS_SIX_VERTICAL,
         FontId::proportional(17.0),
         Tokens::TEXT3,
     );
-    resp.on_hover_cursor(CursorIcon::Grab);
 }
 
 /// Icon over its name: nothing here depends on a tooltip, which would not fit in such a small window.
 pub fn tile(ui: &mut Ui, icon: &str, text: &str, on: bool, tint: Color32) -> Response {
+    named_tile(ui, icon, text, text, on, tint)
+}
+/// `name` is what screen readers say, when the word on the tile is not enough.
+fn named_tile(ui: &mut Ui, icon: &str, text: &str, name: &str, on: bool, tint: Color32) -> Response {
     let label = ui.painter().layout_no_wrap(
         text.into(),
         FontId::proportional(11.0),
@@ -255,7 +229,7 @@ pub fn tile(ui: &mut Ui, icon: &str, text: &str, on: bool, tint: Color32) -> Res
     );
     let w = (label.size().x + 14.0).max(54.0);
     let (r, resp) = ui.allocate_exact_size(vec2(w, 50.0), Sense::click());
-    resp.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), on, text));
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), on, name));
     let fill = match (on, resp.is_pointer_button_down_on() || resp.hovered()) {
         (true, _) => Tokens::BG3,
         (_, true) => Tokens::BG2,
@@ -279,247 +253,22 @@ pub fn tile(ui: &mut Ui, icon: &str, text: &str, on: bool, tint: Color32) -> Res
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// What a device is set to: small name above, choice below, and it opens a list.
-fn device(
-    ui: &mut Ui,
-    icon: &str,
-    name: &str,
-    value: &str,
-    on: bool,
-    level: Option<f32>,
-    opens: bool,
-) -> Response {
-    let w = if opens { 156.0 } else { 116.0 };
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 50.0), Sense::click());
-    let full = format!("{name}: {value}");
-    resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &full));
-    let p = ui.painter();
-    if resp.hovered() {
-        p.rect_filled(r, 10, Tokens::BG2);
-    }
-    let ink = if on { Tokens::TEXT } else { Tokens::TEXT3 };
-    p.text(
-        pos2(r.left() + 20.0, r.center().y),
-        Align2::CENTER_CENTER,
-        icon,
-        FontId::proportional(20.0),
-        ink,
-    );
-    let right = r.right() - if opens { 20.0 } else { 6.0 };
-    let line = |y: f32| {
-        Rect::from_min_max(
-            pos2(r.left() + 38.0, r.top() + y),
-            pos2(right, r.top() + y + 18.0),
-        )
-    };
-    let named = elided(
-        p,
-        line(6.0),
-        Align2::LEFT_CENTER,
-        name,
-        FontId::proportional(11.0),
-        Tokens::TEXT3,
-    );
-    if let Some(l) = level {
-        meter(
-            p,
-            Rect::from_min_size(pos2(named.right() + 7.0, r.top() + 9.0), vec2(26.0, 11.0)),
-            l,
-        );
-    }
-    elided(
-        p,
-        line(24.0),
-        Align2::LEFT_CENTER,
-        value,
-        FontId::proportional(13.0),
-        ink,
-    );
-    if opens {
-        p.text(
-            pos2(r.right() - 11.0, r.center().y),
-            Align2::CENTER_CENTER,
-            ic::CARET_DOWN,
-            FontId::proportional(11.0),
-            Tokens::TEXT3,
-        );
-    }
-    focus_ring(ui, &resp, r.shrink(1.0), 9);
-    resp.on_hover_cursor(CursorIcon::PointingHand)
-}
-
-fn round_icon(ui: &mut Ui, icon: &str, name: &str) -> Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-    if resp.hovered() {
-        ui.painter().rect_filled(r, 10, Tokens::BG3);
-    }
-    let ink = if resp.hovered() {
-        Tokens::TEXT
-    } else {
-        Tokens::TEXT2
-    };
-    ui.painter().text(
-        r.center(),
-        Align2::CENTER_CENTER,
-        icon,
-        FontId::proportional(18.0),
-        ink,
-    );
-    focus_ring(ui, &resp, r.shrink(1.0), 9);
-    resp.on_hover_cursor(CursorIcon::PointingHand)
-}
-
-fn setup(ui: &mut Ui, sh: &Shared) {
-    let (mode, prefs, missing, cam, mic, adding, open) = {
-        let s = sh.state();
-        let name = |id: &Option<String>, all: &[DeviceInfo]| chosen(id, all).map(|d| d.name.clone());
-        (
-            s.mode,
-            s.prefs.clone(),
-            s.missing.clone(),
-            name(&s.prefs.camera, &s.cameras),
-            name(&s.prefs.mic, &s.mics),
-            s.adding_to.is_some(),
-            s.popover.map(|p| p.0),
-        )
-    };
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        if open.is_some() {
-            sh.close_popover();
-        } else {
-            sh.close();
-        }
-    }
-    grip(ui);
-    if round_icon(ui, ic::X, t(K::Close)).clicked() {
-        sh.close();
-    }
-    if missing.contains(&Permission::Screen) {
+fn waiting(ui: &mut Ui, sh: &Shared, r: Rect, text: &str, cancel: bool) {
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(r));
+    ui.horizontal_centered(|ui| {
         ui.add_space(8.0);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(t(K::NeedScreen))
-                    .font(semibold(13.5))
-                    .color(Tokens::TEXT),
-            );
-            ui.label(
-                RichText::new(t(K::NeedScreenHelp))
-                    .size(12.0)
-                    .color(Tokens::TEXT3),
-            );
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if sized_button(ui, Kind::Primary, "", t(K::Allow), vec2(120.0, 46.0)).clicked() {
-                sh.platform.request_permission(Permission::Screen);
-            }
-        });
-        return;
-    }
-    divider(ui);
-    // Where the list opens, in global units.
-    let map = place::Map::of(ui.ctx(), sh.state().bar);
-    let anchor = |r: &Response| map.global(r.rect.center()).x;
-    for (m, icon, k) in [
-        (Mode::Display, ic::MONITOR, K::Display),
-        (Mode::Window, ic::APP_WINDOW, K::Window),
-        (Mode::Area, ic::SELECTION, K::Area),
-    ] {
-        let on = mode == m;
-        let tint = if on { Tokens::FOCUS } else { Tokens::TEXT2 };
-        let r = tile(ui, icon, t(k), on, tint);
-        if r.clicked() {
-            sh.choose(m, anchor(&r));
-        }
-    }
-    divider(ui);
-    let camera_ok = !missing.contains(&Permission::Camera);
-    let on = prefs.camera_on && cam.is_some() && camera_ok;
-    let value = match (&cam, prefs.camera_on) {
-        (_, true) if !camera_ok => t(K::Blocked).into(),
-        (None, _) => t(K::NoCamera).into(),
-        (_, false) => t(K::Off).into(),
-        (Some(n), true) => n.clone(),
-    };
-    let r = device(
-        ui,
-        if on { ic::WEBCAM } else { ic::WEBCAM_SLASH },
-        t(K::Camera),
-        &value,
-        on,
-        None,
-        true,
-    );
-    if r.clicked() {
-        sh.popover(Popover::Camera, anchor(&r));
-    }
-    let mic_ok = !missing.contains(&Permission::Microphone);
-    let on = prefs.mic_on && mic.is_some() && mic_ok;
-    let value = match (&mic, prefs.mic_on) {
-        (_, true) if !mic_ok => t(K::Blocked).into(),
-        (None, _) => t(K::NoMic).into(),
-        (_, false) => t(K::OffM).into(),
-        (Some(n), true) => n.clone(),
-    };
-    let level = on.then(|| sh.meter.lock().as_ref().map_or(0.0, |m| m.level()));
-    let r = device(
-        ui,
-        if on { ic::MICROPHONE } else { ic::MICROPHONE_SLASH },
-        t(K::Mic),
-        &value,
-        on,
-        level,
-        true,
-    );
-    if r.clicked() {
-        sh.popover(Popover::Mic, anchor(&r));
-    }
-    let on = prefs.system_audio;
-    let r = device(
-        ui,
-        if on { ic::SPEAKER_HIGH } else { ic::SPEAKER_SLASH },
-        t(if cfg!(target_os = "macos") {
-            K::SystemMac
-        } else {
-            K::System
-        }),
-        t(if on { K::On } else { K::OffM }),
-        on,
-        None,
-        false,
-    );
-    if r.clicked() {
-        sh.state().prefs.system_audio = !on;
-        sh.wake();
-    }
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        let text = t(if adding { K::RecordMore } else { K::Record });
-        if sized_button(ui, Kind::Primary, fill::RECORD, text, vec2(112.0, 46.0)).clicked() {
-            sh.record();
-        }
-        ui.add_space(2.0);
-        let r = round_icon(ui, ic::SLIDERS_HORIZONTAL, t(K::Options));
-        if r.clicked() {
-            sh.popover(Popover::Options, anchor(&r));
+        ui.add(egui::Spinner::new().size(22.0).color(Tokens::TEXT2));
+        ui.add_space(8.0);
+        ui.label(RichText::new(text).font(semibold(17.0)).color(Tokens::TEXT));
+        if cancel {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(4.0);
+                if sized_button(ui, Kind::Secondary, "", t(K::Cancel), vec2(110.0, 42.0)).clicked() {
+                    sh.discard();
+                }
+            });
         }
     });
-}
-
-fn waiting(ui: &mut Ui, sh: &Shared, text: &str, cancel: bool) {
-    grip(ui);
-    ui.add_space(8.0);
-    ui.add(egui::Spinner::new().size(18.0).color(Tokens::TEXT2));
-    ui.add_space(8.0);
-    ui.label(RichText::new(text).font(semibold(14.0)).color(Tokens::TEXT));
-    if cancel {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if sized_button(ui, Kind::Secondary, "", t(K::Cancel), vec2(100.0, 46.0)).clicked() {
-                sh.discard();
-            }
-        });
-    }
 }
 
 pub fn clock(us: i64) -> String {
@@ -531,171 +280,219 @@ pub fn clock(us: i64) -> String {
     }
 }
 
-fn live(ui: &mut Ui, sh: &Shared) {
-    let (status, drawing, marks, board, discarding, mic) = {
+fn live(ui: &mut Ui, sh: &Shared, r: Rect) {
+    const STATUS: f32 = 130.0;
+    let (status, parts, asking) = {
+        let s = sh.state();
+        (s.status.clone(), s.parts, s.asking)
+    };
+    time(ui, sh, r.with_max_x(r.left() + STATUS), &status, parts);
+    ui.painter().vline(
+        r.left() + STATUS + 8.0,
+        r.shrink2(vec2(0.0, 6.0)).y_range(),
+        Stroke::new(1.0, Tokens::LINE),
+    );
+    let r = r.with_min_x(r.left() + STATUS + 17.0);
+    if let Some(ask) = asking {
+        return question(ui, sh, r, ask);
+    }
+    let mut up = ui.new_child(UiBuilder::new().max_rect(r.with_max_y(r.top() + 42.0)));
+    up.horizontal_centered(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if sized_button(ui, Kind::Primary, fill::STOP, t(K::Stop), vec2(92.0, 42.0)).clicked() {
+            sh.stop();
+        }
+        let (icon, k) = if status.paused {
+            (fill::PLAY, K::Resume)
+        } else {
+            (fill::PAUSE, K::Pause)
+        };
+        // As wide in both states: the next button must not move under the hand.
+        if sized_button(ui, Kind::Secondary, icon, t(k), vec2(119.0, 42.0)).clicked() {
+            sh.pause();
+        }
+        let again = ic::ARROW_COUNTER_CLOCKWISE;
+        if sized_button(ui, Kind::Secondary, again, t(K::Restart), vec2(113.0, 42.0)).clicked() {
+            sh.ask(Ask::Restart);
+        }
+    });
+    let mut down = ui.new_child(UiBuilder::new().max_rect(r.with_min_y(r.bottom() - 50.0)));
+    down.horizontal_centered(|ui| tools(ui, sh, parts.camera));
+}
+
+/// The dot, the time and what is being heard.
+fn time(ui: &mut Ui, sh: &Shared, r: Rect, status: &RecordStatus, parts: Parts) {
+    let time = clock(status.elapsed);
+    let said = format!(
+        "{}: {time}",
+        t(if status.paused { K::Paused } else { K::Elapsed })
+    );
+    let line = Rect::from_min_size(r.min + vec2(0.0, 8.0), vec2(r.width(), 34.0));
+    let resp = ui.interact(line, ui.unique_id().with("time"), Sense::hover());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, &said));
+    let p = ui.painter();
+    let dot = pos2(line.left() + 11.0, line.center().y);
+    if status.paused {
+        for x in [-5.0, 1.5] {
+            let bar = Rect::from_min_size(dot + vec2(x, -7.0), vec2(3.5, 14.0));
+            p.rect_filled(bar, 1, Tokens::WARN);
+        }
+    } else {
+        let t = ui.input(|i| i.time);
+        let k = (0.5 + 0.5 * (t * std::f64::consts::TAU / 1.6).sin()) as f32;
+        p.circle_filled(dot, 7.0 + 4.0 * k, Tokens::REC.gamma_multiply(0.32));
+        p.circle_filled(dot, 6.5, Tokens::REC);
+    }
+    p.text(
+        pos2(line.left() + 28.0, line.center().y),
+        Align2::LEFT_CENTER,
+        &time,
+        mono(if time.len() > 5 { 23.0 } else { 27.0 }),
+        if status.paused { Tokens::WARN } else { Tokens::TEXT },
+    );
+    let under = Rect::from_min_size(
+        pos2(r.left() + 3.0, r.bottom() - 32.0),
+        vec2(r.width() - 3.0, 16.0),
+    );
+    let warned = status.warnings.last();
+    if status.paused {
+        let r = under.with_min_x(r.left() + 28.0);
+        let font = semibold(13.0);
+        elided(p, r, Align2::LEFT_CENTER, t(K::Paused), font, Tokens::WARN);
+    } else {
+        for (i, (on, icon, off, level)) in [
+            (parts.mic, ic::MICROPHONE, ic::MICROPHONE_SLASH, status.mic_level),
+            (
+                parts.system,
+                ic::SPEAKER_HIGH,
+                ic::SPEAKER_SLASH,
+                status.system_level,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let x = under.left() + i as f32 * 51.0;
+            p.text(
+                pos2(x + 7.0, under.center().y),
+                Align2::CENTER_CENTER,
+                if on { icon } else { off },
+                FontId::proportional(14.0),
+                if on { Tokens::TEXT2 } else { Tokens::TEXT3 },
+            );
+            if on {
+                let at = pos2(x + 17.0, under.top() + 2.0);
+                meter(p, Rect::from_min_size(at, vec2(27.0, 12.0)), level);
+            }
+        }
+    }
+    if let Some(w) = warned {
+        let at = pos2(under.right() - 9.0, under.center().y);
+        if warning(ui, at, &crate::said::said(w)).clicked() {
+            sh.notice(Tone::Warn, crate::said::said(w));
+        }
+    }
+}
+/// A sign of what went wrong, which says it again when pressed.
+fn warning(ui: &mut Ui, at: egui::Pos2, text: &str) -> Response {
+    let r = Rect::from_center_size(at, Vec2::splat(22.0));
+    let resp = ui.interact(r, ui.unique_id().with("warning"), Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 7, Tokens::BG3);
+    }
+    ui.painter().text(
+        at,
+        Align2::CENTER_CENTER,
+        ic::WARNING_CIRCLE,
+        FontId::proportional(17.0),
+        Tokens::WARN,
+    );
+    focus_ring(ui, &resp, r.shrink(1.0), 7);
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// What the person does on the screen while recording.
+fn tools(ui: &mut Ui, sh: &Shared, filming: bool) {
+    let (drawing, marks, board, hidden) = {
         let s = sh.state();
         (
-            s.status.clone(),
             s.pen.drawing,
             s.pen.visible(),
             s.pen.board.is_some(),
-            s.discarding,
-            s.prefs.mic_on && !s.mics.is_empty(),
+            s.face_hidden,
         )
     };
-    grip(ui);
-    if discarding {
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new(t(K::DiscardAsk))
-                .font(semibold(14.0))
-                .color(Tokens::TEXT),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if sized_button(ui, Kind::Danger, "", t(K::Discard), vec2(96.0, 42.0)).clicked() {
-                sh.discard();
-            }
-            if sized_button(ui, Kind::Secondary, "", t(K::Keep), vec2(0.0, 42.0)).clicked() {
-                sh.state().discarding = false;
-            }
-        });
-        return;
-    }
-    let time = clock(status.elapsed);
-    let (r, resp) = ui.allocate_exact_size(vec2(88.0, 50.0), Sense::hover());
-    let said = format!("{}: {time}", t(K::Elapsed));
-    resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, &said));
-    let p = ui.painter();
-    let y = if status.paused || mic {
-        r.top() + 17.0
-    } else {
-        r.center().y
-    };
-    let dot = pos2(r.left() + 8.0, y);
-    if status.paused {
-        for x in [-3.0, 1.0] {
-            p.rect_filled(
-                Rect::from_min_size(dot + vec2(x, -4.5), vec2(2.5, 9.0)),
-                1,
-                Tokens::WARN,
-            );
-        }
-    } else {
-        p.circle_filled(dot, 4.5, Tokens::REC);
-    }
-    p.text(
-        pos2(r.left() + 20.0, y),
-        Align2::LEFT_CENTER,
-        &time,
-        mono(17.0),
-        Tokens::TEXT,
-    );
-    let under = Rect::from_min_size(pos2(r.left() + 20.0, r.top() + 32.0), vec2(64.0, 12.0));
-    if status.paused {
-        elided(
-            p,
-            under,
-            Align2::LEFT_CENTER,
-            t(K::Paused),
-            FontId::proportional(11.0),
-            Tokens::WARN,
-        );
-    } else if mic {
-        p.text(
-            pos2(under.left() + 5.0, under.center().y),
-            Align2::CENTER_CENTER,
-            ic::MICROPHONE,
-            FontId::proportional(12.0),
-            Tokens::TEXT3,
-        );
-        meter(
-            p,
-            Rect::from_min_size(under.min + vec2(15.0, 0.5), vec2(34.0, 11.0)),
-            status.mic_level,
-        );
-    }
-    divider(ui);
     let tint = Tokens::TEXT2;
-    let (icon, k) = if status.paused {
-        (fill::PLAY, K::Resume)
-    } else {
-        (fill::PAUSE, K::Pause)
-    };
-    if tile(ui, icon, t(k), false, tint).clicked() {
-        sh.pause();
-    }
+    ui.spacing_mut().item_spacing.x = 9.0;
     if tile(ui, ic::CROSSHAIR_SIMPLE, t(K::Zoom), false, tint).clicked() {
         sh.mark();
     }
     let on = drawing && !board;
-    if tile(
-        ui,
-        if on { ic::CURSOR } else { ic::PENCIL_SIMPLE },
-        t(if on { K::Mouse } else { K::Pen }),
-        false,
-        tint,
-    )
-    .clicked()
-    {
+    let icon = if on { ic::CURSOR } else { ic::PENCIL_SIMPLE };
+    if tile(ui, icon, t(if on { K::Mouse } else { K::Pen }), false, tint).clicked() {
         sh.toggle_pen();
     }
-    if tile(
-        ui,
-        ic::CHALKBOARD_SIMPLE,
-        t(K::Board),
-        board,
-        if board { Tokens::FOCUS } else { tint },
-    )
-    .clicked()
-    {
+    let ink = if board { Tokens::FOCUS } else { tint };
+    if tile(ui, ic::CHALKBOARD_SIMPLE, t(K::Board), board, ink).clicked() {
         sh.toggle_board();
     }
+    let seen = filming && !hidden;
+    let (icon, name) = match (filming, seen) {
+        (false, _) => (ic::WEBCAM_SLASH, K::NoCamera),
+        (_, true) => (ic::EYE, K::HideMe),
+        _ => (ic::EYE_SLASH, K::ShowMe),
+    };
+    ui.add_enabled_ui(filming, |ui| {
+        let ink = if filming { tint } else { Tokens::TEXT3 };
+        if named_tile(ui, icon, t(K::Camera), t(name), false, ink).clicked() {
+            sh.show_face(!seen);
+        }
+    });
     if marks && !drawing {
-        if round_icon(ui, ic::ERASER, super::overlay::clear_name()).clicked() {
+        if tile(ui, ic::ERASER, super::overlay::clear_name(), false, tint).clicked() {
             sh.pen(|p, s| p.clear(s));
         }
-    } else if round_icon(ui, ic::TRASH, t(K::Discard)).clicked() {
-        sh.state().discarding = true;
+    } else if tile(ui, ic::TRASH, t(K::Discard), false, tint).clicked() {
+        sh.ask(Ask::Discard);
     }
-    if let Some(w) = status.warnings.last() {
-        if round_icon(ui, ic::WARNING_CIRCLE, w).clicked() {
-            sh.notice(Tone::Warn, crate::said::said(w));
+}
+
+fn question(ui: &mut Ui, sh: &Shared, r: Rect, ask: Ask) {
+    let (title, yes) = match ask {
+        Ask::Discard => (K::DiscardAsk, K::Discard),
+        Ask::Restart => (K::RestartAsk, K::StartOver),
+    };
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(r.shrink2(vec2(4.0, 2.0))));
+    ui.spacing_mut().item_spacing = vec2(8.0, 3.0);
+    ui.label(RichText::new(t(title)).font(semibold(15.0)).color(Tokens::TEXT));
+    ui.label(RichText::new(t(K::Loses)).size(12.5).color(Tokens::TEXT2));
+    ui.add_space(9.0);
+    ui.horizontal(|ui| {
+        if sized_button(ui, Kind::Danger, "", t(yes), vec2(104.0, 40.0)).clicked() {
+            match ask {
+                Ask::Discard => sh.discard(),
+                Ask::Restart => sh.restart(),
+            }
         }
-    }
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if sized_button(ui, Kind::Primary, fill::STOP, t(K::Stop), vec2(98.0, 46.0)).clicked() {
-            sh.stop();
+        let keep = sized_button(ui, Kind::Secondary, "", t(K::Keep), vec2(0.0, 40.0));
+        if keep.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            sh.state().asking = None;
         }
     });
 }
 
 /// The shortcuts that matter now, for the options.
-pub fn shortcut_names() -> [(Action, &'static str); 6] {
+pub fn shortcut_names() -> [(Action, &'static str); 7] {
     [
         (Action::Record, t(K::Record)),
         (Action::Pause, t(K::Pause)),
+        (Action::Restart, t(K::Restart)),
         (Action::Mark, t(K::Zoom)),
         (Action::Pen, t(K::Pen)),
         (Action::Board, t(K::Board)),
         (Action::Clear, super::overlay::clear_name()),
     ]
-}
-
-/// Frame of the lists that open from the bar.
-pub fn card() -> Frame {
-    Frame::new()
-        .fill(Tokens::BG1)
-        .stroke(Stroke::new(1.0, Tokens::BG4))
-        .corner_radius(16)
-        .inner_margin(Margin::same(14))
-}
-/// The permission that a device needs, with what to do about it.
-pub fn blocked(ui: &mut Ui, sh: &Shared, p: Permission, why: &str) {
-    crate::widgets::message(ui, Tone::Warn, why);
-    ui.add_space(2.0);
-    if button(ui, Kind::Secondary, "", t(K::Allow)).clicked() {
-        sh.platform.request_permission(p);
-    }
 }
 
 #[cfg(test)]
