@@ -559,28 +559,40 @@ fn a_window_in_full_screen_is_out_of_it_before_it_hides_to_record() {
         let all = &mut h.input_mut().viewports;
         all.entry(ViewportId::ROOT).or_default().occluded = Some(another);
         h.run_steps(2);
-        let ctx = h.ctx.clone();
+        let (ctx, asked) = (h.ctx.clone(), Instant::now());
         h.state_mut().go(&ctx, Go::Record(None));
         h.step();
-        h
+        (h, asked)
     };
     // The shortcut, in a program that is on another desktop: the system would leave it to come here.
-    let h = asked_from(true);
+    let (h, _) = asked_from(true);
     assert_eq!(said(&h), [ViewportCommand::Visible(false)]);
-    let mut h = asked_from(false);
+    let (mut h, asked) = asked_from(false);
     let ctx = h.ctx.clone();
     assert_eq!(said(&h), [ViewportCommand::Fullscreen(false)]);
     // The window says so as soon as it is asked, and the Mac has only begun.
     full(&mut h, false);
-    let asked = Instant::now();
     h.state_mut().go(&ctx, Go::Record(None));
-    while said(&h) != [ViewportCommand::Visible(false)] {
-        assert!(asked.elapsed().as_secs() < 30, "{:?}", said(&h));
-        std::thread::sleep(Duration::from_millis(5));
-        h.step();
-    }
-    assert!(asked.elapsed().as_millis() > 1000, "{:?}", asked.elapsed());
-    assert!(h.state().recorder.is_some());
+    let hides = |mut h: Harness<App>, from: Instant| {
+        while said(&h) != [ViewportCommand::Visible(false)] {
+            assert!(from.elapsed().as_secs() < 30, "{:?}", said(&h));
+            std::thread::sleep(Duration::from_millis(5));
+            h.step();
+        }
+        assert!(from.elapsed().as_millis() > 1000, "{:?}", from.elapsed());
+        assert!(h.state().recorder.is_some());
+    };
+    hides(h, asked);
+    // The person has just left it with a key.
+    let mut h = app(Arc::default(), settings(Lang::PtBr), vec2(960.0, 600.0), 1.0);
+    full(&mut h, true);
+    let left = Instant::now();
+    h.run_steps(2);
+    full(&mut h, false);
+    let ctx = h.ctx.clone();
+    h.state_mut().go(&ctx, Go::Record(None));
+    h.step();
+    hides(h, left);
 }
 
 #[test]
@@ -836,6 +848,7 @@ fn what_the_editor_does_while_more_is_recorded_stays() {
         let mut p = a.editor.as_ref().unwrap().project().clone();
         p.name = name.into();
         p.music = vec![MusicTrack {
+            path: takeo_core::autoedit::MUSIC_BED.into(),
             span: Span::timeline(0, 3 * SEC),
             ..Default::default()
         }];
@@ -849,12 +862,16 @@ fn what_the_editor_does_while_more_is_recorded_stays() {
     // Not saved yet when the recording ends.
     rename(h.state_mut(), "Only in memory");
     until(&mut h, "finished", |a| a.recorder.is_none());
-    // The automatic edit has already begun and may change the rest.
-    for p in [h.state().editor.as_ref().unwrap().project(), &on_disk()] {
+    let whole = |p: &Project| {
         let has = (p.name.as_str(), p.takes.len(), p.clips.len());
         assert_eq!(has, ("Only in memory", 1, 2));
         // It was of the whole video, which has one more recording now.
         let (music, video) = (p.music[0].span.end, TimelineMap::new(p).duration);
         assert!(video > 60 * SEC && music >= video, "{music} of {video}");
-    }
+    };
+    // The automatic edit has already begun, and may have ended.
+    whole(h.state().editor.as_ref().unwrap().project());
+    whole(&on_disk());
+    until(&mut h, "edited", |a| a.editor.as_ref().unwrap().busy().is_none());
+    whole(h.state().editor.as_ref().unwrap().project());
 }

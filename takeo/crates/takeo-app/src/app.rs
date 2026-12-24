@@ -213,6 +213,8 @@ pub struct App {
     unfinished: Arc<AtomicBool>,
     /// A recording that waits for this window to be out of the full screen, and since when.
     waiting: Option<(Instant, Option<ProjectDir>)>,
+    /// The last time that it was in it.
+    full: Option<Instant>,
 }
 
 /// Long enough to group a drag of a slider in one write.
@@ -285,6 +287,7 @@ impl App {
             leaving: false,
             unfinished: Default::default(),
             waiting: None,
+            full: None,
             shell: Shell {
                 settings,
                 gpu,
@@ -335,10 +338,20 @@ impl App {
                 }
                 // On a Mac that is a desktop of its own, which would stay there, black, without its window. Who is on
                 // another one does not see it, and the system would bring them here to leave it.
-                let seen = |v: &egui::ViewportInfo| v.fullscreen == Some(true) && v.occluded != Some(true);
-                if ctx.input_for(ViewportId::ROOT, |i| seen(i.viewport())) {
+                let (full, seen) = ctx.input_for(ViewportId::ROOT, |i| {
+                    let v = i.viewport();
+                    (v.fullscreen == Some(true), v.occluded != Some(true))
+                });
+                let since = if full && seen {
                     ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Fullscreen(false));
-                    self.waiting = Some((Instant::now(), dir));
+                    Some(Instant::now())
+                } else {
+                    // The person may have just left it, and the window is still on its way.
+                    self.full.filter(|t| !full && t.elapsed() < LEAVES_FULL_SCREEN)
+                };
+                if let Some(since) = since {
+                    self.waiting = Some((since, dir));
+                    ctx.request_repaint_of(ViewportId::ROOT);
                     return;
                 }
                 // The recording reads the project from the disk to add the take to it, so nothing may change it
@@ -907,6 +920,9 @@ pub(crate) fn to_front(ctx: &egui::Context) {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().fullscreen == Some(true)) {
+            self.full = Some(Instant::now());
+        }
         self.channels(ctx);
         self.recording(ctx);
         self.shortcuts(ctx);
