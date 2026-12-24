@@ -1,9 +1,12 @@
 //! What is being left out of a recording, told while there is still time: which reminder is due, what was answered, and
-//! turning on what was forgotten. How it looks is in `notice`.
+//! turning on what was forgotten. The same watch runs over the choices of the card. How it looks is in `notice`.
 
+use super::camera::Look;
 use super::signs::Part;
+use super::trial::Trial;
 use super::{chosen, explain, worker::Job, Phase, Shared, State};
 use crate::widgets::{row, switch, Tone};
+use takeo_capture::watch::Now;
 use takeo_capture::{CaptureError, Extra, Missing, PermissionState, RecordStatus};
 use takeo_core::time::{Us, SEC};
 
@@ -213,5 +216,32 @@ impl Shared {
     pub fn say_again(&self, m: Missing) {
         self.state().reminders.again = Some(m);
         self.wake();
+    }
+
+    /// The same watch over what the card has open, so that it is known before the recording. `at` is any clock.
+    pub fn look_over(&self, at: Us) {
+        // Taken before the state, as everywhere.
+        let (id, mic) = self
+            .meter
+            .lock()
+            .as_ref()
+            .map(|m| (m.0.clone(), m.1.level()))
+            .unzip();
+        let system = self.system.lock().as_ref().map(|l| l.level());
+        let picture = self.view.latest().unwrap_or_default();
+        let mut s = self.state();
+        let same = s.watched.1 == id;
+        let ours = matches!(s.trial, Some(Trial::Listen { .. }));
+        let now = Now {
+            mic: mic.filter(|_| same),
+            // What the test plays is not something to record.
+            system: system.filter(|_| !s.prefs.system_audio && !ours),
+            camera: (s.look == Look::Live).then_some(&*picture),
+        };
+        let mut missing = s.watched.0.see(at, now);
+        s.watched.1 = id;
+        // Nobody has to speak yet: for that there is the test.
+        missing.retain(|m| *m != Missing::NoVoice && s.prefs.remind);
+        s.status.missing = missing;
     }
 }

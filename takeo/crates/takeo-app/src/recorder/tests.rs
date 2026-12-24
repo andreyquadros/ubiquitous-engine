@@ -1490,7 +1490,9 @@ fn the_sound_of_the_computer_is_tested_with_a_chime() {
     click(&mut h, "Gravar o som do computador");
     until(&mut h, "stopped", |_| Arc::strong_count(&sh) == threads);
     assert_eq!(sh.state().chime, None);
-    // Before the computer is being heard, a chime would seem not to arrive.
+    // Before the computer is being heard, a chime would seem not to arrive. The reminders listen to it all the time.
+    sh.state().prefs.remind = false;
+    sh.load(Load::Sound);
     until(&mut h, "closed", |_| sh.system.lock().is_none());
     h.state().fake.slow.store(true, Relaxed);
     click(&mut h, "Gravar o som do computador");

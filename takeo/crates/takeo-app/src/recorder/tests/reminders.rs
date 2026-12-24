@@ -1,6 +1,7 @@
 //! What is being left out of the video is said while there is still time, to somebody who reads and presses.
 
 use super::*;
+use crate::selftest::person;
 use takeo_capture::{Extra, Missing};
 
 const MUTED: &str = "O microfone não está captando nada. Ele pode estar mudo.";
@@ -121,6 +122,250 @@ fn back(h: &mut Harness<Desk>) {
     let sh = shared(h);
     sh.discard();
     until(h, "back", |_| sh.state().phase == Phase::Setup);
+}
+
+// ------------------------------------------------------------------------------------- the card
+
+#[test]
+fn the_card_says_what_is_missing_without_being_asked() {
+    for (l, lang) in LANGS {
+        let _turn = speak(lang);
+        let [muted, dark, plays, turn_on] = match lang {
+            Lang::PtBr => [
+                "O microfone está mudo. Ligue-o ou escolha outro.",
+                "A imagem está escura: a câmera pode estar tampada.",
+                "O computador está tocando som agora, e ele vai ficar de fora.",
+                "Ligar",
+            ],
+            Lang::En => [
+                "The mic is muted. Turn it on or choose another.",
+                "The picture is dark: the camera may be covered.",
+                "The computer is playing sound now, and it will be left out.",
+                "Turn on",
+            ],
+        };
+        for (size, ppp) in [
+            (setup::SIZE, 1.0),
+            (setup::SIZE, 2.0),
+            (vec2(setup::SIZE.x, 440.0), 1.5),
+        ] {
+            let fake = Fake {
+                voice: loud(0.0),
+                dark: true.into(),
+                ..Default::default()
+            };
+            let mut h = desk(fake, lang, size, ppp, FRONT);
+            let sh = shared(&h);
+            sh.state().prefs.system_audio = false;
+            until(&mut h, "alive", |_| {
+                let s = sh.state();
+                s.look == Look::Live && s.picture.is_some()
+            });
+            for words in [muted, dark, plays] {
+                wait(&mut h, words, true);
+            }
+            h.run_steps(2);
+            look(&mut h, &format!("card-missing-{l}-{}-{ppp}", size.y));
+            assert!(sh.state().trial.is_none(), "nobody tested it");
+            // Each one leaves by itself.
+            *h.state().fake.voice.lock() = 0.2;
+            wait(&mut h, muted, false);
+            let (w, tall, px) = person(0);
+            sh.view.show(w, tall, px);
+            wait(&mut h, dark, false);
+            assert!(sees(&h, plays));
+            click(&mut h, turn_on);
+            assert!(sh.state().prefs.system_audio && !sees(&h, plays));
+            until(&mut h, "heard", |_| sh.system.lock().is_some());
+        }
+    }
+}
+
+/// On the smallest card too, without looking for it.
+#[test]
+fn the_button_that_records_what_plays_is_in_sight() {
+    for (l, lang) in LANGS {
+        let _turn = speak(lang);
+        let size = vec2(setup::SIZE.x, 440.0);
+        let mut h = desk(Fake::default(), lang, size, 1.5, FRONT);
+        shared(&h).state().prefs.system_audio = false;
+        let act = if l == "pt" { "Ligar" } else { "Turn on" };
+        wait(&mut h, act, true);
+        h.run_steps(2);
+        look(&mut h, &format!("card-plays-{l}"));
+        let r = h.get_by_label(act).rect();
+        assert!(r.bottom() <= size.y - setup::FOOT, "{r:?}");
+    }
+}
+
+#[test]
+fn before_recording_nobody_has_to_speak() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake {
+        voice: loud(0.001),
+        ..Default::default()
+    };
+    let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    until(&mut h, "open", |_| sh.meter.lock().is_some());
+    // Half a minute of it.
+    h.run_steps(120);
+    assert_eq!(sh.state().status.missing, []);
+    assert!(sees(&h, "Fale e veja a barra se mexer."));
+}
+
+#[test]
+fn what_is_off_is_not_opened_to_be_watched() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    let open = |sh: &Shared| (sh.meter.lock().is_some(), sh.system.lock().is_some());
+    until(&mut h, "all open", |_| {
+        open(&sh) == (true, true) && sh.state().look == Look::Live
+    });
+    click(&mut h, "Gravar com a câmera");
+    click(&mut h, "Gravar o microfone");
+    click(&mut h, "Gravar o som do computador");
+    // The computer is the exception: it is heard to know whether something plays.
+    until(&mut h, "closed", |d| {
+        open(&sh) == (false, true) && d.fake.said.lock().last() == Some(&Said::CameraOff)
+    });
+    wait(&mut h, "O computador está tocando som agora", true);
+    // Not even that, for who wants no reminders.
+    click(&mut h, "Opções e atalhos");
+    click(&mut h, "Avisar quando algo ficar de fora");
+    until(&mut h, "deaf", |_| open(&sh) == (false, false));
+    click(&mut h, "Voltar");
+    h.run_steps(40);
+    assert!(!sees(&h, "O computador está tocando som agora"));
+    click(&mut h, "Opções e atalhos");
+    click(&mut h, "Avisar quando algo ficar de fora");
+    until(&mut h, "heard again", |_| open(&sh) == (false, true));
+    // Nor without the permission.
+    *h.state().fake.denied.lock() = vec![Permission::Screen];
+    sh.check_permissions();
+    until(&mut h, "not allowed", |_| open(&sh) == (false, false));
+    assert!(!sh.state().deaf);
+}
+
+#[test]
+fn another_microphone_is_heard_from_the_beginning() {
+    let _turn = speak(Lang::PtBr);
+    let fake = Fake {
+        voice: loud(0.0),
+        ..Default::default()
+    };
+    let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let muted = "O microfone está mudo.";
+    wait(&mut h, muted, true);
+    h.get_by_label("Microfone: Yeti Stereo Microphone").click();
+    h.run_steps(2);
+    click(&mut h, "Microfone do MacBook");
+    let sh = shared(&h);
+    until(&mut h, "the other one", |_| {
+        sh.meter.lock().as_ref().is_some_and(|m| m.0 == "mac")
+    });
+    h.run_steps(2);
+    assert!(!sees(&h, muted), "of this one nothing is known yet");
+    wait(&mut h, muted, true);
+}
+
+#[test]
+fn what_our_own_test_plays_is_not_sound_left_out() {
+    let _turn = speak(Lang::PtBr);
+    let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
+    let sh = shared(&h);
+    sh.state().prefs.system_audio = false;
+    *h.state().fake.system.lock() = 0.0;
+    h.state().fake.play_waits.store(true, Relaxed);
+    until(&mut h, "open", |_| sh.meter.lock().is_some());
+    click(&mut h, "Testar");
+    until(&mut h, "listening", |_| {
+        matches!(sh.state().trial, Some(Trial::Listen { .. }))
+    });
+    *h.state().fake.system.lock() = 0.5;
+    h.run_steps(40);
+    assert!(!sees(&h, "O computador está tocando som agora"));
+    *h.state().fake.system.lock() = 0.0;
+    h.state().fake.play_waits.store(false, Relaxed);
+    until(&mut h, "tested", |_| sh.state().trial == Some(Trial::Done));
+}
+
+#[test]
+fn what_goes_into_the_video_is_plain_beside_the_button() {
+    for (l, lang) in LANGS {
+        let _turn = speak(lang);
+        let [all, voice, none] = match lang {
+            Lang::PtBr => [
+                "Vai para o vídeo: câmera, microfone, som do computador.",
+                "Vai para o vídeo: microfone. Fica de fora: câmera, som do computador.",
+                "Fica de fora: câmera, microfone, som do computador.",
+            ],
+            Lang::En => [
+                "Goes into the video: camera, microphone, computer sound.",
+                "Goes into the video: microphone. Stays out: camera, computer sound.",
+                "Stays out: camera, microphone, computer sound.",
+            ],
+        };
+        for ppp in [1.0, 2.0] {
+            let mut h = desk(Fake::default(), lang, setup::SIZE, ppp, FRONT);
+            let sh = shared(&h);
+            *h.state().fake.system.lock() = 0.0;
+            until(&mut h, "alive", |_| {
+                let s = sh.state();
+                s.look == Look::Live && s.picture.is_some()
+            });
+            h.get_by_label(all);
+            {
+                let mut s = sh.state();
+                (s.prefs.camera_on, s.prefs.system_audio) = (false, false);
+            }
+            h.run_steps(2);
+            h.get_by_label(voice);
+            look(&mut h, &format!("card-signs-{l}-{ppp}"));
+            sh.state().prefs.mic_on = false;
+            h.run_steps(2);
+            h.get_by_label(none);
+            look(&mut h, &format!("card-nothing-{l}-{ppp}"));
+            // Wanted, but it cannot be: there is none, or the system does not allow it.
+            {
+                let mut s = sh.state();
+                (s.prefs.camera_on, s.prefs.mic_on) = (true, true);
+                (s.prefs.system_audio, s.cameras) = (true, vec![]);
+                s.missing = vec![Permission::Microphone];
+            }
+            let s = sh.state();
+            let parts = signs::Part::ALL.map(|p| p.within(s.chosen_parts()));
+            assert_eq!(parts, [false, false, true]);
+        }
+    }
+}
+
+#[test]
+fn the_countdown_leaves_time_to_see_what_stays_out() {
+    for (l, lang) in LANGS {
+        let _turn = speak(lang);
+        let out = match lang {
+            Lang::PtBr => "Vai para o vídeo: câmera, som do computador. Fica de fora: microfone.",
+            Lang::En => "Goes into the video: camera, computer sound. Stays out: microphone.",
+        };
+        for ppp in [1.0, 2.0] {
+            let mut h = desk(small_display(), lang, SMALL, ppp, |ui, sh| {
+                overlay::contents(ui, sh)
+            });
+            let sh = shared(&h);
+            until(&mut h, "displays", |_| !sh.state().displays.is_empty());
+            {
+                let mut s = sh.state();
+                (s.prefs.mic_on, s.prefs.countdown) = (false, 5);
+            }
+            sh.record();
+            h.run_steps(2);
+            h.get_by_label(out);
+            look(&mut h, &format!("countdown-signs-{l}-{ppp}"));
+            back(&mut h);
+        }
+    }
 }
 
 // --------------------------------------------------------------------------------- the controls

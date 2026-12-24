@@ -3,6 +3,7 @@
 
 use super::bar::{grip, moves, protect, window, SURFACE};
 use super::camera::{portrait, Look};
+use super::signs::{self, Part};
 use super::trial::{Chime, Trial};
 use super::{card_id, chosen, panel, place, shown_display, source, Mode, Page, Phase, Shared, State};
 use crate::icons::{fill, regular as ic};
@@ -50,6 +51,7 @@ crate::messages! {
     CameraWhy: "Falta permissão para usar a câmera.", "Takeo is not allowed to use the camera.";
     NoCamera: "Nenhuma câmera conectada. Ligue uma e ela aparece aqui.", "No camera connected. Plug one in and it appears here.";
     CameraFailed: "A câmera não abriu. Veja se outro programa está com ela.", "The camera did not open. Check if another program is using it.";
+    CameraDark: "A imagem está escura: a câmera pode estar tampada.", "The picture is dark: the camera may be covered.";
     Again: "Tentar de novo", "Try again";
     Mic: "Microfone", "Microphone";
     MicOn: "Gravar o microfone", "Record the microphone";
@@ -58,6 +60,7 @@ crate::messages! {
     MicLevel: "Nível do microfone", "Microphone level";
     MicHint: "Fale e veja a barra se mexer.", "Speak and watch the bar move.";
     MicOff: "O vídeo vai ficar sem a sua voz.", "The video will not have your voice.";
+    MicMuted: "O microfone está mudo. Ligue-o ou escolha outro.", "The mic is muted. Turn it on or choose another.";
     Test: "Testar", "Test";
     StopTest: "Parar o teste", "Stop the test";
     Speak: "Fale alguma coisa… {n}", "Say something… {n}";
@@ -70,6 +73,8 @@ crate::messages! {
     SystemLevel: "Nível do som do computador", "Computer sound level";
     SystemHint: "Vídeos e músicas que você tocar entram na gravação.", "Videos and music you play go into the recording.";
     SystemOff: "O vídeo vai ficar sem o som do computador.", "The video will not have the computer sound.";
+    SystemPlays: "O computador está tocando som agora, e ele vai ficar de fora.", "The computer is playing sound now, and it will be left out.";
+    TurnOn: "Ligar", "Turn on";
     SystemWhy: "Usa a mesma permissão da gravação da tela.", "It uses the same permission as screen recording.";
     SystemFailed: "Não consegui ouvir o som do computador.", "I could not hear the computer sound.";
     Chime: "Tocar um som", "Play a sound";
@@ -188,6 +193,7 @@ pub fn contents(ui: &mut Ui, sh: &Arc<Shared>) -> Response {
     // Registered first, so that everything else is on top of it.
     let bg = ui.interact(full, ui.unique_id().with("move"), SURFACE);
     let page = sh.state().page;
+    sh.look_over((ui.input(|i| i.time) * 1e6) as i64);
     // A list that is open takes this Escape for itself.
     if !egui::Popup::is_any_open(ui.ctx()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         match page {
@@ -220,12 +226,9 @@ pub fn contents(ui: &mut Ui, sh: &Arc<Shared>) -> Response {
         scene(&mut piece(&mut inside, left, "scene"), sh);
         let right = body.with_min_x(body.right() - RIGHT);
         devices(&mut piece(&mut inside, right, "devices"), sh);
-        let s = sh.state();
-        if s.prefs.mic_on || s.prefs.system_audio {
-            // The levels.
-            ui.ctx().request_repaint_after(Duration::from_millis(50));
-        }
     }
+    // The levels, and what they tell.
+    ui.ctx().request_repaint_after(Duration::from_millis(50));
     // Last: Tab goes through the card in the order in which it is drawn.
     footer(&mut piece(ui, foot, "foot"), sh);
     bg
@@ -461,12 +464,12 @@ fn need_screen(ui: &mut Ui, sh: &Shared, r: Rect) {
 }
 /// The round image over the picture, where the video will have it.
 fn myself(ui: &mut Ui, sh: &Shared, on: Rect) {
-    let look = {
+    let (look, dark) = {
         let s = sh.state();
         if !s.prefs.camera_on || s.cameras.is_empty() || s.missing.contains(&Permission::Camera) {
             return;
         }
-        s.look
+        (s.look, s.lost(Part::Camera).is_some())
     };
     // Larger than in the video: it is also the test of the camera.
     let radius = (on.width().min(on.height()) * 0.2).clamp(38.0, 60.0);
@@ -479,7 +482,11 @@ fn myself(ui: &mut Ui, sh: &Shared, on: Rect) {
     resp.widget_info(|| WidgetInfo::labeled(Role::Image, true, super::camera::mine()));
     let failed = look == Look::Failed;
     if !failed && sh.view.latest().is_some() {
-        return portrait(ui.painter(), sh, at, radius, look == Look::Live);
+        portrait(ui.painter(), sh, at, radius, look == Look::Live);
+        if dark {
+            beside(ui, on, at, radius, t(K::CameraDark));
+        }
+        return;
     }
     let p = ui.painter();
     p.circle(at, radius, Tokens::BG2, Stroke::new(2.0, Tokens::BG4));
@@ -490,6 +497,26 @@ fn myself(ui: &mut Ui, sh: &Shared, on: Rect) {
         let r = Rect::from_center_size(at, Vec2::splat(24.0));
         egui::Spinner::new().color(Tokens::TEXT2).paint_at(ui, r);
     }
+}
+
+/// What is wrong with the image, on its left.
+fn beside(ui: &Ui, on: Rect, at: egui::Pos2, radius: f32, text: &str) {
+    let p = ui.painter();
+    p.circle_stroke(at, radius, Stroke::new(3.0, Tokens::WARN));
+    let room = at.x - radius - 10.0 - on.left() - 12.0;
+    let font = FontId::proportional(13.0);
+    let g = p.layout(text.into(), font, Tokens::TEXT, (room - 50.0).min(230.0));
+    let size = g.size() + vec2(50.0, 20.0);
+    let right = at - vec2(radius + 10.0, 0.0);
+    let r = Rect::from_min_size(right - vec2(size.x, size.y / 2.0), size);
+    let line = Stroke::new(1.0, Tokens::WARN.gamma_multiply(0.55));
+    p.rect(r, 10, Tokens::BG1, line, StrokeKind::Inside);
+    let sign = pos2(r.left() + 20.0, r.center().y);
+    let font = FontId::proportional(18.0);
+    p.text(sign, Align2::CENTER_CENTER, Tone::Warn.icon(), font, Tokens::WARN);
+    p.galley(r.min + vec2(38.0, 10.0), g, Tokens::TEXT);
+    let resp = ui.interact(r, ui.unique_id().with("dark"), Sense::hover());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Alert, true, text));
 }
 
 /// What is chosen, in words, and the way to choose another.
@@ -705,7 +732,7 @@ fn camera(ui: &mut Ui, sh: &Shared) {
 }
 
 fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
-    let (all, listed, mut on, now, blocked, trial) = {
+    let (all, listed, mut on, now, blocked, trial, muted) = {
         let s = sh.state();
         (
             s.mics.clone(),
@@ -714,6 +741,7 @@ fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
             s.prefs.mic.clone(),
             s.missing.contains(&Permission::Microphone),
             s.trial,
+            s.lost(Part::Mic).is_some(),
         )
     };
     let icon = if on { ic::MICROPHONE } else { ic::MICROPHONE_SLASH };
@@ -755,6 +783,8 @@ fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
             (None, tf(K::Speak, &[("n", &n)]))
         }
         Some(Trial::Listen { .. }) => (None, t(K::Listen).into()),
+        // Without anybody asking for a test.
+        _ if muted => (Some(Tone::Warn), t(K::MicMuted).into()),
         Some(Trial::Done) => (Some(Tone::Good), t(K::MicDone).into()),
         Some(Trial::Silence) => (Some(Tone::Warn), t(K::MicSilence).into()),
         Some(Trial::NoSpeaker) => (Some(Tone::Warn), t(K::NoSpeaker).into()),
@@ -765,13 +795,14 @@ fn mic(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
 }
 
 fn system(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
-    let (mut on, chime, blocked, deaf) = {
+    let (mut on, chime, blocked, deaf, plays) = {
         let s = sh.state();
         (
             s.prefs.system_audio,
             s.chime,
             s.missing.contains(&Permission::Screen),
             s.deaf,
+            s.lost(Part::System).is_some(),
         )
     };
     let icon = if on { ic::SPEAKER_HIGH } else { ic::SPEAKER_SLASH };
@@ -784,6 +815,13 @@ fn system(ui: &mut Ui, sh: &Arc<Shared>, air: Air) {
     }
     if on && deaf {
         if trouble(ui, t(K::SystemFailed), t(K::Again)) {
+            sh.sound_changed();
+        }
+        return;
+    }
+    if plays {
+        if trouble(ui, t(K::SystemPlays), t(K::TurnOn)) {
+            sh.state().prefs.system_audio = true;
             sh.sound_changed();
         }
         return;
@@ -868,7 +906,10 @@ fn footer(ui: &mut Ui, sh: &Shared) {
             if record_button(ui, act, !blocked).clicked() {
                 sh.record();
             }
-            ui.add_space(6.0);
+            ui.add_space(8.0);
+            let (r, _) = ui.allocate_exact_size(vec2(90.0, 20.0), Sense::hover());
+            signs::glance(ui, sh, r);
+            ui.add_space(8.0);
             keycaps(ui, &keys);
         });
     });

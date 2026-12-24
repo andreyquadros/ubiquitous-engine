@@ -1,19 +1,23 @@
-//! The signs of the controls: what is heard of the microphone and of the computer, or the way to turn on what was
-//! forgotten.
+//! The camera, the microphone and the sound of the computer at a glance. On the card and under the countdown, what the
+//! video is going to have; on the controls, what it has now, and the way to turn on what was forgotten.
 
-use super::{notice, Shared, State};
+use super::camera::Look;
+use super::{notice, Phase, Shared, State};
 use crate::icons::regular as ic;
 use crate::theme::Tokens;
 use crate::widgets::{elided, focus_ring, meter};
 use egui::{
-    pos2, vec2, Align2, CursorIcon, FontId, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    pos2, vec2, Align2, CursorIcon, FontId, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo,
 };
-use takeo_capture::{Extra, Missing, Parts, Permission};
+use takeo_capture::{DeviceInfo, Extra, Missing, Parts, Permission};
 
 crate::messages! {
     Camera: "câmera", "camera";
     Mic: "microfone", "microphone";
     System: "som do computador", "computer sound";
+    Goes: "Vai para o vídeo: {what}.", "Goes into the video: {what}.";
+    StaysOut: "Fica de fora: {what}.", "Stays out: {what}.";
     TurnCamera: "Ligar a câmera", "Turn on the camera";
     TurnMic: "Ligar o microfone", "Turn on the mic";
     TurnSystem: "Gravar o som", "Record the sound";
@@ -32,6 +36,9 @@ pub enum Part {
     System,
 }
 impl Part {
+    /// Always in this order.
+    pub const ALL: [Part; 3] = [Part::Camera, Part::Mic, Part::System];
+
     /// Where something is missing.
     pub fn of(m: Missing) -> Self {
         match m {
@@ -91,10 +98,63 @@ impl From<&Extra> for Part {
 }
 
 impl State {
+    /// What the choices of the card give to the video. The switches are believed until the devices are known.
+    pub fn chosen_parts(&self) -> Parts {
+        let there = |on: bool, all: &[DeviceInfo], p: Part| {
+            on && !(self.listed && all.is_empty()) && !self.missing.contains(&p.permission())
+        };
+        Parts {
+            camera: there(self.prefs.camera_on, &self.cameras, Part::Camera),
+            mic: there(self.prefs.mic_on, &self.mics, Part::Mic),
+            system: self.prefs.system_audio,
+        }
+    }
     /// What is wrong with a part that is on, or with the sound of the computer while it is left out.
     pub fn lost(&self, p: Part) -> Option<Missing> {
         self.status.missing.iter().copied().find(|m| Part::of(*m) == p)
     }
+}
+
+/// Side by side: what stays out of the video is crossed, and amber while there is something to turn on.
+pub fn glance(ui: &mut Ui, sh: &Shared, r: Rect) -> Response {
+    let all = {
+        let s = sh.state();
+        let choosing = s.phase == Phase::Setup;
+        let parts = if choosing { s.chosen_parts() } else { s.parts };
+        Part::ALL.map(|p| {
+            let on = p.within(parts);
+            let wrong = s.lost(p).is_some() || (p == Part::Camera && s.look == Look::Failed);
+            // The computer has none, and nobody asked for it.
+            let none = match p {
+                Part::Camera => !s.prefs.camera_on && s.cameras.is_empty(),
+                Part::Mic => !s.prefs.mic_on && s.mics.is_empty(),
+                Part::System => false,
+            };
+            let ink = match on {
+                true if !wrong => Tokens::TEXT,
+                false if none => Tokens::TEXT3,
+                _ => Tokens::WARN,
+            };
+            (p, on, ink)
+        })
+    };
+    for (i, (p, on, ink)) in all.into_iter().enumerate() {
+        let at = pos2(r.left() + r.width() * (i as f32 + 0.5) / 3.0, r.center().y);
+        let font = FontId::proportional(r.height());
+        ui.painter()
+            .text(at, Align2::CENTER_CENTER, p.icon(on), font, ink);
+    }
+    let said: Vec<_> = [(K::Goes, true), (K::StaysOut, false)]
+        .into_iter()
+        .filter_map(|(k, on)| {
+            let what: Vec<_> = all.iter().filter(|a| a.1 == on).map(|a| a.0.name()).collect();
+            (!what.is_empty()).then(|| tf(k, &[("what", &what.join(", "))]))
+        })
+        .collect();
+    let said = said.join(" ");
+    let resp = ui.interact(r, ui.unique_id().with("glance"), Sense::hover());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, &said));
+    resp.on_hover_text(said)
 }
 
 pub fn starting() -> &'static str {

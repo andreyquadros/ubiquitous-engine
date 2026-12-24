@@ -46,6 +46,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use takeo_capture::watch::Watch;
 use takeo_capture::{
     CameraView, CaptureError, DeviceInfo, DisplayInfo, Level, Parts, Permission, PermissionState,
     RecordStatus, Source, WindowInfo,
@@ -184,7 +185,10 @@ pub struct State {
     source: Option<Source>,
     pub devices: Devices,
     pub parts: Parts,
+    /// On the card, only what is missing from the choices.
     pub status: RecordStatus,
+    /// Of the card, and the microphone that it heard last.
+    watched: (Watch, Option<String>),
     pub reminders: Reminders,
     /// Something was answered, and the program being presented needs its keyboard.
     give_back: bool,
@@ -589,7 +593,7 @@ impl State {
     fn clean(&mut self) {
         self.status = RecordStatus::default();
         (self.asking, self.notice) = (None, None);
-        self.reminders = Reminders::default();
+        (self.reminders, self.watched) = Default::default();
         self.pen.leave(&mut |_| {});
     }
     /// Starts it, and says when it ends.
@@ -727,7 +731,8 @@ fn listen(sh: &Shared) {
         let mic = (s.prefs.mic_on && allowed(Permission::Microphone))
             .then(|| chosen(&s.prefs.mic, &s.mics).cloned())
             .flatten();
-        let system = s.prefs.system_audio && !s.deaf && allowed(Permission::Screen);
+        // Also while it is left out, to tell when something plays: it is the only thing heard without being chosen.
+        let system = (s.prefs.system_audio || s.prefs.remind) && !s.deaf && allowed(Permission::Screen);
         (mic, system)
     };
     let open = sh.meter.lock().as_ref().map(|m| m.0.clone());
@@ -1261,6 +1266,7 @@ impl State {
             devices: Devices::default(),
             parts: Parts::default(),
             status: RecordStatus::default(),
+            watched: Default::default(),
             reminders: Reminders::default(),
             give_back: false,
             pen: Pen::default(),

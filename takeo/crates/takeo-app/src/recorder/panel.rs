@@ -1,7 +1,7 @@
 //! The pages that take the place of the choices on the card.
 
 use super::bar::shortcut_names;
-use super::{remind, shown_display, Mode, Page, Shared, Thumb};
+use super::{remind, shown_display, Load, Mode, Page, Shared, Thumb};
 use crate::icons::regular as ic;
 use crate::theme::{semibold, Tokens};
 use crate::widgets::{elided, focus_ring, keycaps, message, segmented, Tone};
@@ -225,6 +225,8 @@ fn options(ui: &mut Ui, sh: &Shared) {
         ui.add_space(12.0);
         if remind::remind_me(ui, &mut on) {
             sh.state().prefs.remind = on;
+            // The computer is listened to for it.
+            sh.load(Load::Sound);
         }
     }
     let ui = &mut part(ui, r.right() - half, "shortcuts");
