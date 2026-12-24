@@ -1240,7 +1240,8 @@ fn a_landscape_can_be_the_background_of_this_video_and_of_the_next() {
     r.click(&format!("{}  {}", ic::IMAGE, t(K::BgImage)));
     assert_eq!(back(&r), picture("media/file.png", 0.0));
     r.click(t(K::BgAlways));
-    assert_eq!(always(&r), Some(picture("/kept/file.png", 0.0)));
+    let kept = Path::new("/kept").join("file.png");
+    assert_eq!(always(&r), Some(picture(&kept.to_string_lossy(), 0.0)));
     r.click(t(K::BgAlways));
     assert_eq!(always(&r), None, "it was the one in use, and is not any more");
 }

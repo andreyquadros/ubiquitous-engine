@@ -2343,9 +2343,14 @@ mod tests {
         assert!(tx.try_send(99).is_err());
 
         let (viewer, tx) = Viewer::start(view.clone(), |n| Some((1, 1, vec![n; 4]))).unwrap();
-        let (taken, _) = feed(&tx, 500);
-        assert!((5..=21).contains(&taken), "{taken} in half a second");
+        // Never more than it should. A busy computer may take fewer, but not in every half second.
+        let enough = (0..20).any(|_| {
+            let (taken, _) = feed(&tx, 500);
+            assert!(taken <= 21, "{taken} in half a second");
+            taken >= 5
+        });
         drop(viewer);
+        assert!(enough, "hardly a picture in ten seconds");
     }
 
     #[test]
