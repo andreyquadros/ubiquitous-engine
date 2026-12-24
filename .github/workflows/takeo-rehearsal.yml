@@ -33,7 +33,6 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       RUSTFLAGS: ${{ startsWith(matrix.os, 'windows') && '-C target-feature=+crt-static' || '' }}
-      LIBCLANG_PATH: ${{ startsWith(matrix.os, 'windows') && 'C:\Program Files\LLVM\bin' || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Rust (version in rust-toolchain.toml)
@@ -42,6 +41,9 @@ jobs:
         with:
           workspaces: takeo
           cache-on-failure: true
+      # Not in `env`: an empty path is a wrong one for the others.
+      - if: startsWith(matrix.os, 'windows')
+        run: echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
       - run: cargo build --locked -p takeo-app
       - name: With the windows in the pictures
         if: ${{ !cancelled() }}
