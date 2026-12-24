@@ -149,6 +149,21 @@ pub trait Level: Send {
     fn level(&self) -> f32;
 }
 
+/// What there is besides the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Parts {
+    pub camera: bool,
+    pub mic: bool,
+    pub system: bool,
+}
+/// Something that was left out, to be recorded from now on. Devices by their id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Extra {
+    Camera(String),
+    Mic(String),
+    System,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RecordStatus {
     /// Take time: pauses do not count.
@@ -164,6 +179,10 @@ pub struct RecordStatus {
     pub failure: Option<String>,
     /// Things that went missing without stopping the recording (camera unplugged...).
     pub warnings: Vec<String>,
+    /// What is being recorded now.
+    pub parts: Parts,
+    /// What the video is losing now, and the person probably does not know.
+    pub missing: Vec<Missing>,
 }
 
 /// Positions are in global desktop coordinates, like `DisplayInfo::bounds`.
@@ -194,11 +213,16 @@ pub trait Recording: Send {
     fn mark(&mut self);
     /// Drawing over the screen. The window that shows it must be excluded from the capture.
     fn draw(&mut self, e: InkEvent);
+    /// Records this too, from now on. Does not wait for the device: `RecordStatus` says when it is there (`parts`), or
+    /// why it is not (`warnings`). Nothing happens when there is already one of the kind.
+    fn add(&mut self, what: Extra) -> Result<()>;
     fn status(&self) -> RecordStatus;
     fn stop(self: Box<Self>) -> Result<Take>;
 }
 
 mod common;
+pub mod watch;
+pub use watch::Missing;
 #[cfg(target_os = "macos")]
 #[path = "macos/mod.rs"]
 mod os;

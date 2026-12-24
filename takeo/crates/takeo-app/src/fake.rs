@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use takeo_ai::{AiConfig, AiError, Provider};
 use takeo_capture::{
-    CameraView, CaptureError, DeviceInfo, DisplayInfo, InkEvent, Level, Permission, PermissionState,
+    CameraView, CaptureError, DeviceInfo, DisplayInfo, Extra, InkEvent, Level, Permission, PermissionState,
     RecordConfig, RecordStatus, Recording, Source, WindowInfo,
 };
 use takeo_core::geom::Rect;
@@ -28,6 +28,7 @@ pub enum Said {
     Resumed,
     Marked,
     Ink(InkEvent),
+    Added(Extra),
     Stopped,
 }
 pub struct Fake {
@@ -193,6 +194,16 @@ impl Recording for Rec {
     }
     fn draw(&mut self, e: InkEvent) {
         self.said.lock().push(Said::Ink(e));
+    }
+    fn add(&mut self, what: Extra) -> Result<(), CaptureError> {
+        let has = &mut self.status.lock().parts;
+        match what {
+            Extra::Camera(_) => has.camera = true,
+            Extra::Mic(_) => has.mic = true,
+            Extra::System => has.system = true,
+        }
+        self.said.lock().push(Said::Added(what));
+        Ok(())
     }
     fn status(&self) -> RecordStatus {
         self.status.lock().clone()

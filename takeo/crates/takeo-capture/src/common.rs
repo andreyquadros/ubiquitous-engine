@@ -4,7 +4,9 @@
 // The development backend uses only part of what the real ones need.
 #![cfg_attr(target_os = "linux", allow(dead_code))]
 
-use crate::{CameraView, CaptureError, InkEvent, Level, RecordConfig, RecordStatus, Recording, Result};
+use crate::{
+    CameraView, CaptureError, Extra, InkEvent, Level, Parts, RecordConfig, RecordStatus, Recording, Result,
+};
 use crossbeam_channel::Sender;
 use parking_lot::Mutex;
 use std::fs::File;
@@ -1084,6 +1086,11 @@ impl Recording for Session {
     fn draw(&mut self, e: InkEvent) {
         self.shared.telemetry.draw(self.backend.now_ns(), e);
     }
+    fn add(&mut self, _what: Extra) -> Result<()> {
+        Err(CaptureError::Backend(
+            "não é possível ligar isso durante a gravação".into(),
+        ))
+    }
     fn status(&self) -> RecordStatus {
         let h = &self.shared.health;
         for (track, what) in [
@@ -1103,6 +1110,12 @@ impl Recording for Session {
             dropped: h.dropped.load(Relaxed),
             failure: h.failure.lock().clone(),
             warnings: h.warnings.lock().clone(),
+            parts: Parts {
+                camera: self.cfg.camera.is_some(),
+                mic: self.shared.mic.is_some(),
+                system: self.shared.system.is_some(),
+            },
+            missing: vec![],
         }
     }
     fn stop(mut self: Box<Self>) -> Result<Take> {

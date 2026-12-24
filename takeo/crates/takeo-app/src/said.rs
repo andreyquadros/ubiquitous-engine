@@ -468,6 +468,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("a câmera não tem um formato conhecido", "the camera has no known format"),
     ("ReadSample(câmera)", "ReadSample(camera)"),
     ("a câmera parou", "the camera stopped"),
+    ("não é possível ligar isso durante a gravação", "this cannot be turned on during the recording"),
     ("a câmera não envia imagens", "the camera sends no pictures"),
     ("a câmera parou durante a gravação", "the camera stopped during the recording"),
     ("a gravação da câmera foi interrompida", "the recording of the camera was interrupted"),
