@@ -801,22 +801,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_first_thing_that_went_wrong_is_the_one_told() {
-        for _ in 0..200 {
-            let state = State::default();
-            let (tx, rx) = bounded::<()>(1);
-            std::thread::scope(|s| {
-                s.spawn(|| state.stage(tx, |_| Err(anyhow!("the file is broken"))));
-                s.spawn(|| {
-                    state.stage((), |()| {
-                        let _ = rx.recv();
-                        Err(anyhow!("nothing came"))
-                    })
-                });
-            });
-            let e = state.failure.lock().take().expect("failure");
-            assert_eq!(e.to_string(), "the file is broken");
+    fn what_went_wrong_is_told_and_not_what_followed() {
+        /// Who reads from a queue may fail as soon as it closes.
+        struct Queue<'a>(&'a State);
+        impl Drop for Queue<'_> {
+            fn drop(&mut self) {
+                self.0.fail(anyhow!("nothing came"));
+            }
         }
+        let state = State::default();
+        state.stage(Queue(&state), |_| Err(anyhow!("the file is broken")));
+        let told = state.failure.lock().take().expect("failure");
+        assert_eq!(told.to_string(), "the file is broken");
     }
     #[test]
     fn codec_follows_the_size() {
