@@ -1,7 +1,11 @@
-//! On a real Mac. Everything but the last test runs without any permission.
+//! On a real Mac. Everything but the last tests runs without any permission.
 #![cfg(target_os = "macos")]
 
+mod common;
+
+use common::{assert_recorded, tone, wait, Player};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use takeo_capture::*;
 use takeo_core::geom::Rect;
@@ -133,9 +137,16 @@ fn the_sound_of_the_computer_has_a_level() {
     }
 }
 
+/// There is one computer to hear.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 #[test]
 #[ignore = "needs screen recording permission and plays a sound"]
 fn a_sound_moves_the_level() {
+    let _one = alone();
     let system = listen_system().unwrap();
     let mut sound = std::process::Command::new("afplay")
         .arg("/System/Library/Sounds/Ping.aiff")
@@ -152,8 +163,43 @@ fn a_sound_moves_the_level() {
 }
 
 #[test]
+#[ignore = "needs screen recording permission and plays a sound"]
+fn what_plays_is_noticed_and_recorded_from_the_moment_it_is_turned_on() {
+    let _one = alone();
+    let dir = tempfile::tempdir().unwrap();
+    let main = displays().unwrap().into_iter().find(|d| d.primary).unwrap();
+    let mut r = start(RecordConfig {
+        system_audio: false,
+        ..config(dir.path(), Source::Display(main.id))
+    })
+    .unwrap();
+    // A camera that is not there changes nothing.
+    match r.add(Extra::Camera("nada".into())) {
+        Ok(()) => drop(wait(&*r, "no camera", |s| {
+            s.warnings.iter().any(|w| w.starts_with("a câmera não ligou"))
+        })),
+        Err(e) => assert!(matches!(e, CaptureError::Permission(Permission::Camera)), "{e}"),
+    }
+    assert_eq!(r.status().parts, Parts::default());
+
+    let file = dir.path().join("tone.wav");
+    std::fs::write(&file, tone(60)).unwrap();
+    let play = std::process::Command::new("afplay").arg(&file).spawn();
+    let _playing = Player(play.unwrap());
+    wait(&*r, "it plays", |s| s.missing == [Missing::Playing]);
+    r.add(Extra::System).unwrap();
+    let on = wait(&*r, "it is recorded", |s| s.parts.system);
+    std::thread::sleep(Duration::from_secs(2));
+    let s = r.status();
+    assert!(s.missing.is_empty() && s.failure.is_none(), "{s:?}");
+    let take = r.stop().unwrap();
+    assert_recorded(dir.path(), &take, on);
+}
+
+#[test]
 #[ignore = "needs screen recording permission"]
 fn records_the_screen_for_two_seconds() {
+    let _one = alone();
     let dir = tempfile::tempdir().unwrap();
     let main = displays().unwrap().into_iter().find(|d| d.primary).unwrap();
     let (w, h, px) = thumbnail(&Source::Display(main.id), 320).unwrap();
