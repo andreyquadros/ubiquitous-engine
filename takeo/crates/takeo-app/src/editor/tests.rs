@@ -661,6 +661,34 @@ fn everything_selectable_has_a_page() {
     }
 }
 
+/// It is what the person clicked on the lane, and the bin and the closing are beside it.
+#[test]
+fn the_name_of_a_camera_moment_is_whole_in_its_page() {
+    for lang in [Lang::PtBr, Lang::En] {
+        let mut r = rig_with(lang, (1440.0, 900.0), 1.0, demo(), Fake::default(), false);
+        for s in demo().camera_spans {
+            r.d().select(Sel::Camera(s.id));
+            r.settle();
+            let bin = r.h.get_by_label(t(K::Remove)).rect();
+            let name = timeline::layout_label(&s.layout);
+            let all = r.h.query_all_by_label(name).map(|n| n.rect());
+            let title = all
+                .into_iter()
+                .find(|r| r.y_range().contains(bin.center().y))
+                .expect(name);
+            let font = crate::theme::semibold(15.0);
+            let whole =
+                r.h.ctx
+                    .fonts_mut(|f| f.layout_no_wrap(name.into(), font, Default::default()));
+            assert!(
+                whole.size().x <= title.width() + 0.5,
+                "{name}: {title:?}, {:?}",
+                whole.size()
+            );
+        }
+    }
+}
+
 #[test]
 fn dialogs_and_modes_can_be_drawn() {
     for (lang, tag, size) in [
