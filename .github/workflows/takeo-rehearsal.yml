@@ -1,0 +1,58 @@
+name: Takeo rehearsal
+
+# Temporary: the recorder's windows on real displays, photographed by the system.
+on:
+  pull_request:
+    paths: ["takeo/**", ".github/workflows/takeo-rehearsal.yml"]
+
+concurrency:
+  group: takeo-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    working-directory: takeo
+    shell: bash
+
+jobs:
+  rehearsal:
+    name: rehearsal (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      RUSTFLAGS: ${{ startsWith(matrix.os, 'windows') && '-C target-feature=+crt-static' || '' }}
+      LIBCLANG_PATH: ${{ startsWith(matrix.os, 'windows') && 'C:\Program Files\LLVM\bin' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (version in rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: takeo
+          cache-on-failure: true
+      - run: cargo build --locked -p takeo-app
+      - name: With the windows in the pictures
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: target/debug/takeo-app --rehearsal "$RUNNER_TEMP/seen"
+      - name: As for everybody, without the windows in the video
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: target/debug/takeo-app --rehearsal
+      - name: The pictures in the log
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/seen" || exit 0
+          for f in *; do echo "::group::seen $f"; base64 < "$f" | tr -d '\r\n' | fold -w 4000; echo; echo "::endgroup::"; done
