@@ -96,9 +96,15 @@ fn stays_quiet(h: &mut Harness<Desk>) {
 fn missing(h: &Harness<Desk>, all: &[Missing]) {
     h.state().fake.status.lock().missing = all.to_vec();
 }
-/// How long the recording is.
-fn at(h: &Harness<Desk>, seconds: i64) {
-    h.state().fake.status.lock().elapsed = seconds * 1_000_000;
+/// How long the recording is, once the windows know it.
+fn at(h: &mut Harness<Desk>, seconds: i64) {
+    let time = seconds * 1_000_000;
+    h.state().fake.status.lock().elapsed = time;
+    let sh = shared(h);
+    until(h, "the time", |_| {
+        let s = sh.state();
+        s.phase != Phase::Recording || s.status.elapsed == time
+    });
 }
 fn added(h: &Harness<Desk>) -> Vec<Extra> {
     let all = said(h).into_iter();
@@ -379,7 +385,7 @@ fn what_was_forgotten_is_turned_on_in_the_middle_of_the_recording() {
     // The one that was chosen, and not the first.
     shared(&h).state().prefs.mic = Some("mac".into());
     let sh = begin(&mut h, false, false, false);
-    at(&h, 60);
+    at(&mut h, 60);
     tells(&mut h, None);
     let waits = h.state().fake.add_waits.clone();
     let prefs = |sh: &Shared| {
@@ -431,7 +437,7 @@ fn what_does_not_turn_on_says_why_and_may_be_tried_again() {
     let _turn = speak(Lang::PtBr);
     let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
     let sh = begin(&mut h, true, false, true);
-    at(&h, 60);
+    at(&mut h, 60);
     tells(&mut h, None);
     h.state().fake.add_fails.store(true, Relaxed);
     // The same failure is told each time.
@@ -510,7 +516,7 @@ fn without_the_permission_it_is_asked_for_and_then_goes_on() {
     };
     let mut h = desk(fake, Lang::PtBr, setup::SIZE, 1.0, FRONT);
     begin(&mut h, false, true, true);
-    at(&h, 60);
+    at(&mut h, 60);
     tells(&mut h, None);
     click(&mut h, "Ligar o microfone");
     tells(&mut h, Some("Libere o microfone para gravar a sua voz."));
@@ -606,13 +612,13 @@ fn both_are_said_in_one_sentence_and_turned_on_one_by_one() {
         h.query_all_by_label(what).last().unwrap().click();
         h.run_steps(2);
     };
-    at(&h, 11);
+    at(&mut h, 11);
     press(&mut h, "Ligar o microfone");
     tells(&mut h, Some(IMAGELESS));
     until(&mut h, "on", |_| sh.state().parts.mic);
     assert_eq!(added(&h), [Extra::Mic("yeti".into())]);
     // The other one did not have its time yet.
-    at(&h, 20);
+    at(&mut h, 20);
     h.run_steps(10);
     tells(&mut h, Some(IMAGELESS));
     press(&mut h, "Ligar a câmera");
@@ -627,10 +633,10 @@ fn who_does_not_answer_is_left_alone_after_a_while() {
     let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
     begin(&mut h, false, true, true);
     tells(&mut h, Some(VOICELESS));
-    at(&h, 11);
+    at(&mut h, 11);
     h.run_steps(10);
     assert!(told(&h).is_some());
-    at(&h, 13);
+    at(&mut h, 13);
     tells(&mut h, None);
     // It was not answered: the next recording says it again.
     back(&mut h);
@@ -1013,7 +1019,7 @@ fn a_press_on_the_notice_is_not_a_click_of_the_lesson() {
     let _turn = speak(Lang::PtBr);
     let mut h = desk(Fake::default(), Lang::PtBr, setup::SIZE, 1.0, FRONT);
     let sh = begin(&mut h, true, true, true);
-    at(&h, 60);
+    at(&mut h, 60);
     missing(&h, &[Missing::Dark]);
     tells(&mut h, Some(DARK));
     click(&mut h, "Entendi");
@@ -1100,12 +1106,10 @@ fn the_end_tells_what_was_missing_for_most_of_the_take() {
         // Who does not want to be told is not listened to for it either.
         assert_eq!(h.state().fake.minds.load(Relaxed), remind);
         for (t, what) in all {
-            at(&h, *t);
             missing(&h, what);
-            until(&mut h, "seen", |_| {
-                let s = sh.state();
-                (s.status.elapsed, &*s.status.missing) == (t * 1_000_000, *what)
-            });
+            until(&mut h, "seen", |_| *sh.state().status.missing == **what);
+            // From then until this moment.
+            at(&mut h, *t);
         }
         if let Some(answer) = answer {
             h.run_steps(4);
