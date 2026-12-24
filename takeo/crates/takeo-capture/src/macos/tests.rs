@@ -7,9 +7,10 @@ use objc2_core_audio_types::*;
 use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
 use objc2_core_media::*;
 use objc2_core_video::*;
+use parking_lot::Mutex;
 use std::f32::consts::TAU;
 use std::ptr::{null, null_mut, NonNull};
-use takeo_media::apple::{cm, new_buffer, new_pool, NS};
+use takeo_media::apple::{cm, hold, new_buffer, new_pool, NS};
 use takeo_media::{open_video, probe, DecodeOptions};
 
 const W: u32 = 640;
@@ -63,6 +64,7 @@ fn session(cfg: RecordConfig) -> (Session, Arc<Sink>) {
         size: (W, H),
         files: (files.screen, files.camera),
         devices: vec![],
+        viewer: None,
         streams: None,
         input: None,
         ticker: Some(Ticker::start(sink.clone(), None).unwrap()),
@@ -201,6 +203,126 @@ fn a_start_that_fails_leaves_no_files() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+/// Bytes of one colour in the memory of a picture, plane by plane. Each repeats all along a row.
+fn painted(format: u32, planes: &[&[u8]], (w, h): (usize, usize)) -> CFRetained<CVPixelBuffer> {
+    let mut out = null_mut();
+    // SAFETY: "Create" functions hand over one reference; the planes are written only while locked, inside the sizes
+    // the buffer itself reports; the key and the value are constants of CoreVideo.
+    unsafe {
+        assert_eq!(
+            CVPixelBufferCreate(None, w, h, format, None, NonNull::from(&mut out)),
+            0
+        );
+        let b = CFRetained::from_raw(NonNull::new(out).unwrap());
+        assert_eq!(CVPixelBufferLockBaseAddress(&b, CVPixelBufferLockFlags(0)), 0);
+        assert_eq!(CVPixelBufferIsPlanar(&b), planes.len() > 1);
+        for (i, bytes) in planes.iter().enumerate() {
+            let (p, n) = if planes.len() > 1 {
+                let rows = CVPixelBufferGetHeightOfPlane(&b, i);
+                (
+                    CVPixelBufferGetBaseAddressOfPlane(&b, i),
+                    CVPixelBufferGetBytesPerRowOfPlane(&b, i) * rows,
+                )
+            } else {
+                (
+                    CVPixelBufferGetBaseAddress(&b),
+                    CVPixelBufferGetBytesPerRow(&b) * h,
+                )
+            };
+            assert!(!p.is_null());
+            for k in 0..n {
+                p.cast::<u8>().add(k).write(bytes[k % bytes.len()]);
+            }
+        }
+        assert_eq!(CVPixelBufferUnlockBaseAddress(&b, CVPixelBufferLockFlags(0)), 0);
+        b.set_attachment(
+            kCVImageBufferYCbCrMatrixKey,
+            kCVImageBufferYCbCrMatrix_ITU_R_601_4,
+            CVAttachmentMode::ShouldPropagate,
+        );
+        b
+    }
+}
+#[test]
+fn a_camera_of_any_format_is_seen_in_its_colours() {
+    // Red, as BT.601 writes it. The strides are multiples of four.
+    for (format, planes) in [
+        (
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            &[&[81][..], &[90, 240]][..],
+        ),
+        (
+            kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+            &[&[76], &[85, 255]],
+        ),
+        (kCVPixelFormatType_422YpCbCr8, &[&[90, 81, 240, 81]]),
+        (kCVPixelFormatType_422YpCbCr8_yuvs, &[&[81, 90, 81, 240]]),
+        (kCVPixelFormatType_32BGRA, &[&[0, 0, 255, 0]]),
+    ] {
+        let (w, h, rgba) = view::small(hold(&painted(format, planes, (1280, 720)))).unwrap();
+        assert_eq!((w, h), (640, 360));
+        let red = |p: &[u8]| p[0] > 250 && p[1] < 5 && p[2] < 5 && p[3] == 255;
+        assert!(rgba.chunks(4).all(red), "{format:#x}: {:?}", &rgba[..4]);
+    }
+    let unknown = painted(kCVPixelFormatType_422YpCbCr10, &[&[0; 4]], (48, 16));
+    assert_eq!(view::small(hold(&unknown)), None);
+}
+
+#[test]
+fn the_camera_is_seen_all_the_time_and_recorded_only_in_the_take() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, sink) = session(config(dir.path()));
+    let seen = CameraView::default();
+    let (viewer, pictures) = Viewer::start(seen.clone(), view::small).unwrap();
+    let to = To {
+        sink: Some(sink.clone()),
+        view: Some(pictures),
+    };
+    // Sends pictures of one brightness until that is what the person sees.
+    let look = |luma: u8| {
+        let b = flat(320, 240, luma);
+        let grey = ((luma as f32 - 16.0) * 255.0 / 219.0).round() as u8;
+        assert!(until(5, || {
+            to.picture(&b, host_now_ns());
+            std::thread::sleep(Duration::from_millis(30));
+            seen.latest()
+                .is_some_and(|p| (p.width, p.height) == (320, 240) && p.rgba[0].abs_diff(grey) <= 1)
+        }));
+    };
+    look(200); // before the start
+    play(&sink, Track::Screen, 60, 3);
+    look(120);
+    s.pause().unwrap();
+    look(40);
+    s.resume().unwrap();
+    look(120);
+    std::thread::sleep(Duration::from_millis(100));
+    let take = Box::new(s).stop().unwrap();
+    let camera = dir.path().join(take.camera.unwrap().path);
+    let before = std::fs::read(&camera).unwrap();
+    let mut d = open_video(&camera, DecodeOptions::default()).unwrap();
+    while let Some(f) = d.next_frame().unwrap() {
+        assert!(f.y[0].abs_diff(120) <= 3, "{} at {}", f.y[0], f.pts);
+    }
+    // A driver that hung during the stop and wakes up now: the file is ready, and stays as it is.
+    to.picture(&flat(320, 240, 200), host_now_ns());
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(before == std::fs::read(&camera).unwrap());
+    drop(viewer);
+    assert!(
+        seen.latest().is_some(),
+        "the last picture is for whoever takes the camera next"
+    );
+}
+
+#[test]
+fn a_device_that_is_not_there_is_an_error() {
+    for kind in [Kind::Camera, Kind::Microphone] {
+        let e = Keeper::start(kind, "nada", To::default()).err().unwrap();
+        assert!(e.to_string().contains("não está conectado"), "{e}");
+    }
+}
+
 /// What a device or ScreenCaptureKit would hand over.
 fn sample(
     rate: f64,
@@ -329,6 +451,27 @@ fn both_layouts_of_sound_reach_their_files() {
     let mic = wav(&dir.path().join(take.mic.unwrap().path));
     assert!((mic.len() as i64 - 48_000).abs() < 100, "{}", mic.len());
     assert!(mic.iter().all(|f| f[0] == f[1] && (f[0] - 8192).abs() <= 1));
+}
+
+#[test]
+fn the_level_of_the_computer_follows_its_sound() {
+    let peak = crate::common::Peak::default();
+    let convert = Mutex::default();
+    let level = || (peak.clone(), ()).level();
+    let hear = |v: f32| {
+        // Only one side plays, and what it plays goes down.
+        let sound: Vec<u8> = (0..960)
+            .flat_map(|i| (-v * (i % 2) as f32).to_ne_bytes())
+            .collect();
+        let s = sample(48_000.0, 2, true, &[vec![0; 960 * 4], sound], 960, host_now_ns());
+        stream::measure(&s, &convert, &peak);
+    };
+    hear(0.0);
+    assert_eq!(level(), 0.0);
+    hear(0.8);
+    assert!((0.2..=0.8).contains(&level()), "{}", level());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(level() < 0.05, "it falls also when nothing more comes");
 }
 
 #[test]

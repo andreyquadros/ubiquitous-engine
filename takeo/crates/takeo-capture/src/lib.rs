@@ -109,13 +109,19 @@ pub struct CameraPicture {
 /// Where a camera leaves its newest picture. A clone is another handle to the same place: the interface keeps one, and
 /// the preview and then the recording receive one each, so the last picture stays while the camera changes hands.
 #[derive(Clone, Default)]
-pub struct CameraView(Arc<Mutex<Option<Arc<CameraPicture>>>>);
+pub struct CameraView(Arc<Mutex<Newest>>);
+#[derive(Default)]
+struct Newest {
+    picture: Option<Arc<CameraPicture>>,
+    /// Goes on after `clear`: whoever draws a picture tells by it whether that is a new one.
+    number: u64,
+}
 impl CameraView {
     pub fn latest(&self) -> Option<Arc<CameraPicture>> {
-        self.0.lock().clone()
+        self.0.lock().picture.clone()
     }
     pub fn clear(&self) {
-        *self.0.lock() = None;
+        self.0.lock().picture = None;
     }
     /// `rgba` has `width * height * 4` bytes; anything else is ignored.
     pub fn show(&self, width: u32, height: u32, rgba: Vec<u8>) {
@@ -123,12 +129,12 @@ impl CameraView {
             return;
         }
         let mut now = self.0.lock();
-        let number = now.as_ref().map_or(1, |p| p.number + 1);
-        *now = Some(Arc::new(CameraPicture {
+        now.number += 1;
+        now.picture = Some(Arc::new(CameraPicture {
             width,
             height,
             rgba,
-            number,
+            number: now.number,
         }));
     }
 }
@@ -227,9 +233,11 @@ pub fn request_permission(p: Permission) {
     os::request_permission(p)
 }
 /// Opens a camera only to be seen, and leaves its pictures in `view` until the result is dropped, which releases the
-/// camera (up to a few seconds). Blocks until the first picture or a failure: call both from a worker thread.
+/// camera (up to a few seconds). Blocks until the first picture or a failure: call both from a worker thread. A camera
+/// that is unplugged leaves the view empty, and fills it again when it is back. The last picture stays after the drop.
 pub fn preview_camera(id: &str, view: CameraView) -> Result<Box<dyn Send>> {
-    os::preview_camera(id, view)
+    // A picture that is still there would be of a camera that films no more.
+    os::preview_camera(id, view.clone()).inspect_err(|_| view.clear())
 }
 /// Listens to what the computer is playing. Blocks for a moment: call it from a worker thread.
 pub fn listen_system() -> Result<Box<dyn Level>> {

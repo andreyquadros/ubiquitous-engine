@@ -4,12 +4,13 @@
 // The development backend uses only part of what the real ones need.
 #![cfg_attr(target_os = "linux", allow(dead_code))]
 
-use crate::{CaptureError, InkEvent, RecordConfig, RecordStatus, Recording, Result};
+use crate::{CameraView, CaptureError, InkEvent, Level, RecordConfig, RecordStatus, Recording, Result};
+use crossbeam_channel::Sender;
 use parking_lot::Mutex;
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -20,6 +21,7 @@ use takeo_core::telemetry::{
     Button, Click, CursorSample, CursorShape, FullscreenChange, KeyPress, Scroll, ShapeChange, Telemetry,
 };
 use takeo_core::time::{Us, MS};
+use takeo_media::{ColorSpace, Nv12Frame};
 
 /// Host clock to take time. One instance is shared by screen, camera, audio and telemetry, so the tracks are
 /// in sync by construction and a pause cuts all of them alike. Any monotonic nanosecond clock serves, as long as
@@ -620,6 +622,206 @@ impl TelemetryBuilder {
     }
 }
 
+// ------------------------------------------------------------------------------ seen and heard, not recorded
+
+/// What a plane of a picture has of interest: `N` bytes of each sample, `at` these places of its `step` bytes.
+#[derive(Clone, Copy)]
+pub struct Plane<'a, const N: usize> {
+    pub bytes: &'a [u8],
+    pub stride: usize,
+    pub size: (usize, usize),
+    pub step: usize,
+    pub at: [usize; N],
+}
+impl<const N: usize> Plane<'_, N> {
+    /// Packed, in another size. Each sample is the mean of four of the piece it stands for, so the work is the same
+    /// for every camera. `None` when the memory is shorter than the picture.
+    fn resized(&self, (w, h): (usize, usize)) -> Option<Vec<u8>> {
+        let (from_w, from_h) = self.size;
+        let row = (from_w.checked_sub(1)? * self.step).checked_add(self.at.into_iter().max()? + 1)?;
+        let need = self
+            .stride
+            .checked_mul(from_h.checked_sub(1)?)?
+            .checked_add(row)?;
+        if self.bytes.len() < need {
+            return None;
+        }
+        // At a quarter and at three quarters of the piece.
+        let pick = |i: usize, from: usize, to: usize| [i * 4 + 1, i * 4 + 3].map(|q| q * from / (to * 4));
+        let columns: Vec<_> = (0..w)
+            .map(|x| pick(x, from_w, w).map(|c| c * self.step))
+            .collect();
+        let mut out = Vec::with_capacity(w * h * N);
+        for y in 0..h {
+            let [a, b] = pick(y, from_h, h).map(|r| &self.bytes[r * self.stride..]);
+            for [l, r] in &columns {
+                out.extend(self.at.map(|k| {
+                    let sum = a[l + k] as u16 + a[r + k] as u16 + b[l + k] as u16 + b[r + k] as u16;
+                    ((sum + 2) / 4) as u8
+                }));
+            }
+        }
+        Some(out)
+    }
+}
+
+/// Size and opaque RGBA of a picture that is only shown.
+pub type Small = (u32, u32, Vec<u8>);
+/// Enough for a circle of 300 points on a Retina display. What is smaller stays as it is.
+fn small_size((w, h): (usize, usize)) -> (usize, usize) {
+    let k = (640.0 / w.max(h) as f64).min(1.0);
+    let side = |v: usize| ((v as f64 * k).round() as usize).max(1);
+    (side(w), side(h))
+}
+/// `uv` has half the width of `y`, rounded up, and any height: every layout of a camera's colours.
+pub fn small_yuv(y: Plane<1>, uv: Plane<2>, color: ColorSpace) -> Option<Small> {
+    let (w, h) = small_size(y.size);
+    let (width, height, half) = (w as u32, h as u32, w.div_ceil(2));
+    let f = Nv12Frame {
+        width,
+        height,
+        pts: 0,
+        y: y.resized((w, h))?,
+        y_stride: width,
+        uv: uv.resized((half, h.div_ceil(2)))?,
+        uv_stride: half as u32 * 2,
+        color,
+    };
+    Some((width, height, takeo_media::convert::nv12_to_rgba(&f).ok()?))
+}
+/// Red, green, blue and anything. Windows itself turns such cameras into the other kind.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn small_rgb(p: Plane<4>) -> Option<Small> {
+    let (w, h) = small_size(p.size);
+    let mut rgba = p.resized((w, h))?;
+    // Nobody promises an alpha in the picture of a camera.
+    rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+    Some((w as u32, h as u32, rgba))
+}
+
+/// Leaves the pictures of a camera in a view, on a thread of its own: a callback of the system or the thread that
+/// reads the camera only passes them on, and one that comes too soon is skipped.
+pub struct Viewer {
+    /// Closing it ends the thread, also when a driver that hangs never lets go of the other channel.
+    stop: Option<Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+    shown: Arc<AtomicBool>,
+}
+impl Viewer {
+    /// Every picture of an ordinary camera, one in two of a camera of 60.
+    const PACE: Duration = Duration::from_millis(25);
+    /// A camera takes seconds to wake up. Meanwhile the last picture stays, of whoever had it before.
+    const FIRST: Duration = Duration::from_secs(6);
+    /// After this without a new one the picture goes: a camera without its cable would leave a frozen face.
+    const STILL: Duration = Duration::from_secs(2);
+
+    /// The pictures go in with `try_send`, which never waits.
+    pub fn start<T: Send + 'static>(
+        view: CameraView,
+        small: fn(T) -> Option<Small>,
+    ) -> std::io::Result<(Self, Sender<T>)> {
+        let (tx, pictures) = crossbeam_channel::bounded(0);
+        let (stop, stopped) = crossbeam_channel::bounded::<()>(0);
+        let shown = Arc::new(AtomicBool::new(false));
+        // While the thread holds one too, a camera that is gone looks like one that sends nothing.
+        let (seen, open) = (shown.clone(), tx.clone());
+        let thread = std::thread::Builder::new()
+            .name("takeo-camera-view".into())
+            .spawn(move || {
+                let _open = open;
+                let mut wait = Self::FIRST;
+                loop {
+                    crossbeam_channel::select! {
+                        recv(stopped) -> _ => return,
+                        recv(pictures) -> p => {
+                            let from = Instant::now();
+                            if let Some((w, h, rgba)) = p.ok().and_then(small) {
+                                view.show(w, h, rgba);
+                                seen.store(true, Relaxed);
+                                wait = Self::STILL;
+                            }
+                            std::thread::sleep(Self::PACE.saturating_sub(from.elapsed()));
+                        }
+                        default(wait) => view.clear(),
+                    }
+                }
+            })?;
+        let me = Self {
+            stop: Some(stop),
+            thread: Some(thread),
+            shown,
+        };
+        Ok((me, tx))
+    }
+    /// Waits for the first picture.
+    pub fn first(&self, secs: u64) -> Result<()> {
+        if until(secs, || self.shown.load(Relaxed)) {
+            Ok(())
+        } else {
+            Err(CaptureError::Device("a câmera não envia imagens".into()))
+        }
+    }
+}
+impl Drop for Viewer {
+    /// After this the view belongs to somebody else. Its last picture stays.
+    fn drop(&mut self) {
+        self.stop = None;
+        if self.thread.take().is_some_and(|t| t.join().is_err()) {
+            tracing::error!("the thread that shows the camera died");
+        }
+    }
+}
+
+/// A level that falls gently, with the time and not with the samples: a quiet computer may send none.
+#[derive(Clone, Default)]
+pub struct Peak(Arc<Mutex<Option<(f32, Instant)>>>);
+impl Peak {
+    pub fn push(&self, v: f32) {
+        self.push_at(v, Instant::now());
+    }
+    fn push_at(&self, v: f32, now: Instant) {
+        let shown = self.at(now);
+        *self.0.lock() = Some((v.clamp(0.0, 1.0).max(shown), now));
+    }
+    /// As the meter of the microphone falls, which hears a hundred times a second.
+    fn at(&self, now: Instant) -> f32 {
+        self.0.lock().map_or(0.0, |(v, from)| {
+            v * 0.88f32.powf(now.saturating_duration_since(from).as_secs_f32() * 100.0)
+        })
+    }
+}
+/// The peak, and what must live for it to go on.
+impl<T: Send> Level for (Peak, T) {
+    fn level(&self) -> f32 {
+        self.0.at(Instant::now())
+    }
+}
+
+pub fn until(secs: u64, mut ok: impl FnMut() -> bool) -> bool {
+    let from = Instant::now();
+    while !ok() {
+        if from.elapsed() > Duration::from_secs(secs) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    true
+}
+/// Joins a thread that a bad driver may keep for ever. After `limit` it is left behind.
+pub fn join_for<T>(t: JoinHandle<T>, limit: Duration, what: &str) -> Option<T> {
+    let until = Instant::now() + limit;
+    while !t.is_finished() {
+        if Instant::now() > until {
+            tracing::error!("thread still busy, left behind: {what}");
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    t.join()
+        .inspect_err(|_| tracing::error!("thread panicked: {what}"))
+        .ok()
+}
+
 // ------------------------------------------------------------------------------------------- session
 
 /// Shared by the backend's callbacks.
@@ -922,6 +1124,7 @@ mod tests {
     use super::*;
     use takeo_core::geom::Color;
     use takeo_core::ink::BoardStyle;
+    use takeo_media::Matrix;
     const S: i64 = 1_000_000_000;
 
     #[test]
@@ -1174,6 +1377,264 @@ mod tests {
                 (us(7), us(9), BoardStyle::Black)
             ]
         );
+    }
+
+    /// What the standards say of a colour, as (Y, Cb, Cr).
+    const YUV: [(Matrix, bool, [[u8; 3]; 3]); 4] = [
+        (
+            Matrix::Bt601,
+            false,
+            [[81, 90, 240], [145, 54, 34], [41, 240, 110]],
+        ),
+        (
+            Matrix::Bt601,
+            true,
+            [[76, 85, 255], [150, 44, 21], [29, 255, 107]],
+        ),
+        (
+            Matrix::Bt709,
+            false,
+            [[63, 102, 240], [173, 42, 26], [32, 240, 118]],
+        ),
+        (
+            Matrix::Bt709,
+            true,
+            [[54, 99, 255], [182, 30, 12], [18, 255, 116]],
+        ),
+    ];
+    const RGB: [[u8; 3]; 3] = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
+    /// Samples of `S` bytes, with padding that must not be read and nothing after the last row.
+    fn plane<const S: usize>(
+        (w, h): (usize, usize),
+        stride: usize,
+        sample: impl Fn(usize, usize) -> [u8; S],
+    ) -> Vec<u8> {
+        let mut b = vec![123; stride * (h - 1) + w * S];
+        for (y, row) in b.chunks_mut(stride).enumerate() {
+            for (x, p) in row.chunks_exact_mut(S).take(w).enumerate() {
+                p.copy_from_slice(&sample(x, y));
+            }
+        }
+        b
+    }
+
+    #[test]
+    fn every_layout_of_a_camera_keeps_its_colours() {
+        // Three bands of colour, in a picture of odd sizes.
+        let (w, h) = (961, 541);
+        let (cw, ch) = (481, 271);
+        let bands = |p: Small, what: &str| {
+            assert_eq!((p.0, p.1), (640, 360), "{what}");
+            for (i, want) in RGB.into_iter().enumerate() {
+                for (x, y) in [(20, 3), (100, 180), (180, 359)] {
+                    let at = (y * 640 + i * 214 + x) * 4;
+                    let got = &p.2[at..at + 4];
+                    let near = got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 4);
+                    assert!(near && got[3] == 255, "{what}: {got:?}, not {want:?}");
+                }
+            }
+        };
+        for (matrix, full_range, yuv) in YUV {
+            let what = format!("{matrix:?} {full_range}");
+            let color = ColorSpace { matrix, full_range };
+            let of = |x: usize| yuv[x * 3 / w];
+            let y = plane((w, h), 1024, |x, _| [of(x)[0]]);
+            let uv = plane((cw, ch), 1024, |x, _| [of(x * 2)[1], of(x * 2)[2]]);
+            let nv12 = |uv| {
+                let y = Plane {
+                    bytes: &y,
+                    stride: 1024,
+                    size: (w, h),
+                    step: 1,
+                    at: [0],
+                };
+                let uv = Plane {
+                    bytes: uv,
+                    stride: 1024,
+                    size: (cw, ch),
+                    step: 2,
+                    at: [0, 1],
+                };
+                small_yuv(y, uv, color)
+            };
+            bands(nv12(&uv).unwrap(), &what);
+            assert_eq!(nv12(&uv[1..]), None, "not a whole plane");
+            // Four bytes for two pixels: the colours first, or the luma.
+            let uyvy = plane((cw, h), 2000, |x, _| [1, 0, 2, 0].map(|k| of(x * 2)[k]));
+            let yuyv = plane((cw, h), 2000, |x, _| [0, 1, 0, 2].map(|k| of(x * 2)[k]));
+            for (bytes, y_at, uv_at) in [(&uyvy, 1, [0, 2]), (&yuyv, 0, [1, 3])] {
+                let y = Plane {
+                    bytes,
+                    stride: 2000,
+                    size: (w, h),
+                    step: 2,
+                    at: [y_at],
+                };
+                let uv = Plane {
+                    bytes,
+                    stride: 2000,
+                    size: (cw, h),
+                    step: 4,
+                    at: uv_at,
+                };
+                bands(small_yuv(y, uv, color).unwrap(), &what);
+            }
+        }
+        let bgra = plane((w, h), 3900, |x, _| {
+            let [r, g, b] = RGB[x * 3 / w];
+            [b, g, r, 0]
+        });
+        let p = Plane {
+            bytes: &bgra,
+            stride: 3900,
+            size: (w, h),
+            step: 4,
+            at: [2, 1, 0, 3],
+        };
+        bands(small_rgb(p).unwrap(), "BGRA");
+        assert_eq!(
+            small_rgb(Plane {
+                size: (w, h + 1),
+                ..p
+            }),
+            None
+        );
+        assert_eq!(small_rgb(Plane { size: (0, h), ..p }), None);
+        assert_eq!(
+            small_rgb(Plane {
+                stride: usize::MAX,
+                ..p
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn a_picture_is_never_enlarged_and_its_fine_lines_become_grey() {
+        for (from, to) in [
+            ((1920, 1080), (640, 360)),
+            ((1080, 1920), (360, 640)),
+            ((1760, 1328), (640, 483)),
+            ((320, 240), (320, 240)),
+            ((641, 1), (640, 1)),
+            ((5000, 1), (640, 1)),
+            ((1, 1), (1, 1)),
+        ] {
+            assert_eq!(small_size(from), to);
+        }
+        let lines = |size: (usize, usize)| {
+            let bytes = &plane(size, size.0 * 4, |x, y| [[0, 200][(x + y) % 2]; 4]);
+            small_rgb(Plane {
+                bytes,
+                stride: size.0 * 4,
+                size,
+                step: 4,
+                at: [0, 1, 2, 3],
+            })
+            .unwrap()
+        };
+        assert!(lines((1280, 720)).2.chunks(4).all(|p| p == [100, 100, 100, 255]));
+        let same = lines((5, 3));
+        assert_eq!(
+            (same.0, same.1, same.2[0], same.2[4], same.2[20]),
+            (5, 3, 0, 200, 200)
+        );
+    }
+
+    #[test]
+    fn whoever_gives_a_picture_never_waits() {
+        // How many it takes of all that are offered for this long.
+        let feed = |tx: &Sender<u8>, ms: u64| {
+            let (from, mut taken, mut offered) = (Instant::now(), 0u8, 0u32);
+            while from.elapsed() < Duration::from_millis(ms) {
+                taken += tx.try_send(taken + 1).is_ok() as u8;
+                offered += 1;
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            (taken, offered)
+        };
+        let view = CameraView::default();
+        let slow = |n: u8| {
+            std::thread::sleep(Duration::from_millis(60));
+            Some((1, 1, vec![n; 4]))
+        };
+        let (viewer, tx) = Viewer::start(view.clone(), slow).unwrap();
+        assert!(viewer.first(0).is_err() && view.latest().is_none());
+        let (taken, offered) = feed(&tx, 700);
+        assert!((3..=12).contains(&taken), "{taken}");
+        assert!(offered > 36, "{offered}: some of them waited");
+        drop(viewer);
+        let last = view.latest().unwrap();
+        assert_eq!(
+            (last.rgba[0], last.number),
+            (taken, taken as u64),
+            "the last one stays"
+        );
+        // A camera that hangs may wake up when somebody else has the view.
+        assert!(tx.try_send(99).is_err());
+
+        let (viewer, tx) = Viewer::start(view.clone(), |n| Some((1, 1, vec![n; 4]))).unwrap();
+        let (taken, _) = feed(&tx, 500);
+        assert!((5..=21).contains(&taken), "{taken} in half a second");
+        drop(viewer);
+    }
+
+    #[test]
+    fn a_frozen_face_goes_away_and_a_camera_that_wakes_up_is_waited_for() {
+        let view = CameraView::default();
+        view.show(1, 1, vec![7; 4]);
+        let (viewer, tx) = Viewer::start(view.clone(), |n: u8| (n > 0).then(|| (1, 1, vec![n; 4]))).unwrap();
+        let give = |n: u8| {
+            while tx.try_send(n).is_err() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        std::thread::sleep(Viewer::STILL + Duration::from_millis(300));
+        assert_eq!(
+            view.latest().unwrap().rgba,
+            [7; 4],
+            "of the preview that came before"
+        );
+        give(0);
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(
+            viewer.first(0).is_err(),
+            "a picture nobody can read is not a picture"
+        );
+        give(8);
+        let from = Instant::now();
+        while view.latest().is_some() {
+            assert!(from.elapsed() < Viewer::FIRST, "frozen");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(viewer.first(0).is_ok() && from.elapsed() > Viewer::STILL - Duration::from_millis(100));
+        give(9);
+        std::thread::sleep(Duration::from_millis(100));
+        let back = view.latest().unwrap();
+        // Whoever draws them tells them apart by the number.
+        assert_eq!((back.rgba[0], back.number), (9, 3));
+    }
+
+    #[test]
+    fn a_level_falls_by_itself() {
+        let p = Peak::default();
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        assert_eq!(p.at(t), 0.0);
+        p.push_at(0.5, t);
+        assert_eq!(p.at(t), 0.5);
+        p.push_at(0.1, ms(10));
+        assert!(
+            (p.at(ms(10)) - 0.44).abs() < 1e-4,
+            "a peak is not forgotten at once"
+        );
+        assert!((0.1..0.4).contains(&p.at(ms(60))) && p.at(ms(1000)) < 1e-3);
+        p.push_at(f32::NAN, ms(1000));
+        assert!(p.at(ms(1000)) < 1e-3);
+        p.push_at(7.0, ms(1010));
+        assert_eq!(p.at(ms(1010)), 1.0);
+        // Two threads may see the clock in another order.
+        assert_eq!(p.at(ms(900)), 1.0);
     }
 
     /// A file on a disk that somebody else may fill.
