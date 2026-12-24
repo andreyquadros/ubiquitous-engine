@@ -37,6 +37,7 @@ struct Step {
 enum Errand {
     /// Moves the controls so far, by the dots.
     Drag(f32, f32),
+    Walk(f32, f32),
     /// Lets go of them at once, and goes far away: they must not follow.
     Flick,
     /// "Pausar", or "Continuar".
@@ -191,6 +192,7 @@ pub struct Run {
     ours: Vec<(&'static str, Rect)>,
     done: selftest::Done,
     over: bool,
+    good: Vec<bool>,
 }
 impl Run {
     pub fn new(app: App, folder: Option<PathBuf>, done: selftest::Done) -> anyhow::Result<Self> {
@@ -216,6 +218,7 @@ impl Run {
             ours: vec![],
             done,
             over: false,
+            good: vec![],
         })
     }
     /// True after the last step.
@@ -284,6 +287,9 @@ impl Run {
     }
     /// The errands of a step, one after the other, and then what leads to the next one.
     fn go_on_by_hand(&mut self, ctx: &egui::Context, step: &Step) -> anyhow::Result<bool> {
+        if crate::trial::times() > 0 && step.name == "3-recording" {
+            return self.trial(ctx);
+        }
         if let Some(e) = step.errands.get(self.errands) {
             let r = self.app.recorder.as_ref().context("no recorder")?;
             let h = self.hand.get_or_insert_with(|| Hand::new(*e, r));
@@ -299,6 +305,58 @@ impl Run {
         self.step += 1;
         (self.asked, self.there) = (Instant::now(), None);
         (self.seen, self.errands) = (false, 0);
+        Ok(false)
+    }
+    /// Temporary.
+    fn trial(&mut self, ctx: &egui::Context) -> anyhow::Result<bool> {
+        use crate::trial;
+        let (n, ways) = (trial::times(), trial::WAYS.len());
+        let k = self.errands;
+        if k == 0 && self.hand.is_none() {
+            trial::listen();
+        }
+        // Each way so many times with a rest after the first steps, and so many without it.
+        let (way, rest, i) = (k / (2 * n), (k / n).is_multiple_of(2), k % n);
+        if way >= ways {
+            for (w, name) in trial::WAYS.iter().enumerate() {
+                for (r, what) in ["with a rest", "at once"].iter().enumerate() {
+                    let all = &self.good[(w * 2 + r) * n..][..n];
+                    let good = all.iter().filter(|g| **g).count();
+                    println!("trial: {name} {what}: {good} of {n}");
+                }
+            }
+            println!("rehearsal: ok");
+            std::process::exit(0);
+        }
+        let r = self.app.recorder.as_ref().context("no recorder")?;
+        let e = match (rest, i.is_multiple_of(2)) {
+            (true, true) => Errand::Drag(70.0, -90.0),
+            (true, false) => Errand::Drag(-70.0, 90.0),
+            (false, true) => Errand::Walk(70.0, -90.0),
+            (false, false) => Errand::Walk(-70.0, 90.0),
+        };
+        if self.hand.is_none() {
+            trial::set_way(way);
+            trial::begin();
+        }
+        let h = self.hand.get_or_insert_with(|| Hand::new(e, r));
+        let ended = h
+            .moves
+            .as_mut()
+            .is_some_and(|m| matches!(m.try_wait(), Ok(Some(_))));
+        let good = h.done(ctx, r)?;
+        if good || (ended && h.since.elapsed() > Duration::from_secs(7)) {
+            let log = trial::end();
+            println!("trial: {} {rest} {i}: {good}", trial::WAYS[way]);
+            if !good || i == 0 {
+                println!("::group::log");
+                log.iter().for_each(|l| println!("{l}"));
+                println!("::endgroup::");
+            }
+            self.good.push(good);
+            self.hand = None;
+            self.errands += 1;
+        }
         Ok(false)
     }
     /// Where our windows are, and that they are really on the screen. The notice too, when it is time for it.
@@ -438,7 +496,7 @@ impl Hand {
         let Some(moves) = &mut self.moves else {
             let [grip, pause] = r.handles();
             let (from, by) = match self.errand {
-                Errand::Drag(x, y) => (grip, Vec2::new(x, y)),
+                Errand::Drag(x, y) | Errand::Walk(x, y) => (grip, Vec2::new(x, y)),
                 Errand::Flick => (grip, Vec2::new(12.0, -12.0)),
                 Errand::Pause => (pause, Vec2::default()),
                 Errand::Answer | Errand::AnswerAgain => match r.fine_at(ctx) {
@@ -464,7 +522,7 @@ impl Hand {
         let far = |x: f32, y: f32| (now.x - self.bar.x - x).abs().max((now.y - self.bar.y - y).abs());
         let did = match self.errand {
             // Not all of the way: what the hand walked until the system had the window is lost.
-            Errand::Drag(x, y) => far(x, y) < 40.0,
+            Errand::Drag(x, y) | Errand::Walk(x, y) => far(x, y) < 40.0,
             Errand::Flick => far(0.0, 0.0) < 40.0,
             Errand::Pause => paused != self.paused,
             Errand::Answer | Errand::AnswerAgain => said != self.said,
@@ -498,6 +556,7 @@ impl Errand {
         let what = match self {
             // At once, and the window goes along from the moment the program answers: later on a slow machine.
             Self::Drag(..) => format!("d m12 w1 {}w0.2 u", way(16..=100, 4)),
+            Self::Walk(..) => format!("d {}w0.2 u", way(2..=100, 2)),
             Self::Flick => format!("d m100 u {}w1", way(200..=2000, 100)),
             // What is pressed as soon as it comes was meant for something else.
             _ => "w0.5 d w0.2 u".into(),

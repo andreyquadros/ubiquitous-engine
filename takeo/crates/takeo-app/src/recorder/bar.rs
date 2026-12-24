@@ -60,11 +60,36 @@ pub const BELOW: f32 = if cfg!(target_os = "macos") { 88.0 } else { 64.0 };
 /// What moves a window, or is drawn upon. Without the focus that `click_and_drag` adds: Tab would stop where there is
 /// nothing to see, nor to do.
 pub const SURFACE: Sense = Sense::CLICK.union(Sense::DRAG);
-/// Its window goes with the hand that drags it. From there on the system has the button, and may not say when it is
-/// released, as on a Mac: egui would believe that the hand never left, and would not notice the next time. True when
-/// it begins.
+/// Its window goes with the hand that drags it. True when it begins.
 pub fn moves(surface: &Response) -> bool {
     let begins = surface.drag_started();
+    #[cfg(windows)]
+    {
+        use crate::trial;
+        if begins {
+            trial::note(format!("begins, holds {}", crate::focus::pressing()));
+        }
+        if trial::way() == 0 {
+            follow(surface, crate::focus::hand());
+        } else if begins && crate::focus::pressing() {
+            let ctx = &surface.ctx;
+            if trial::way() == 1 {
+                trial::move_it();
+            } else {
+                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            }
+            ctx.stop_dragging();
+            ctx.input_mut(|i| i.pointer = Default::default());
+        }
+    }
+    #[cfg(not(windows))]
+    ask(surface, begins);
+    begins
+}
+/// The system moves it. From there on it has the button, and may not say when it is released, as on a Mac: egui would
+/// believe that the hand never left, and would not notice the next time.
+#[cfg(not(windows))]
+fn ask(surface: &Response, begins: bool) {
     // Asked for when the hand has already left, the window would follow the mouse until the next press.
     if begins && holds() {
         let ctx = &surface.ctx;
@@ -72,12 +97,60 @@ pub fn moves(surface: &Response) -> bool {
         ctx.stop_dragging();
         ctx.input_mut(|i| i.pointer = Default::default());
     }
-    begins
+}
+/// Where the mouse and the window were, in points.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy)]
+struct Grab {
+    hand: egui::Pos2,
+    window: egui::Pos2,
+    scale: f32,
+}
+/// The window goes where the mouse is, `hand` in pixels of the desktop, until the button is up.
+#[cfg(any(windows, test))]
+fn follow(surface: &Response, hand: Option<Vec2>) {
+    let ctx = &surface.ctx;
+    let id = surface.id.with("grab");
+    let (scale, inner, outer, press) = ctx.input(|i| {
+        let v = i.viewport();
+        (
+            i.pixels_per_point,
+            v.inner_rect,
+            v.outer_rect,
+            i.pointer.press_origin(),
+        )
+    });
+    let (Some(hand), Some(inner), Some(outer), true) = (hand, inner, outer, surface.dragged()) else {
+        ctx.data_mut(|d| d.remove::<Grab>(id));
+        return;
+    };
+    let hand = (hand / scale).to_pos2();
+    let grab = match ctx.data(|d| d.get_temp::<Grab>(id)) {
+        Some(g) if g.scale == scale => g,
+        // On a display of another scale it has another size, and goes on from where the system left it.
+        Some(_) => Grab {
+            hand,
+            window: outer.min,
+            scale,
+        },
+        None => Grab {
+            hand: press.map_or(hand, |p| inner.min + p.to_vec2()),
+            window: outer.min,
+            scale,
+        },
+    };
+    ctx.data_mut(|d| d.insert_temp(id, grab));
+    let to = grab.window + (hand - grab.hand);
+    if to.distance(outer.min) > 0.1 {
+        ctx.send_viewport_cmd(ViewportCommand::OuterPosition(to));
+    }
+    ctx.request_repaint();
 }
 
-/// The hand is still there. Only these systems say it, and nobody is at the computer of the tests.
+/// The hand is still there. Only a Mac says it, and nobody is at the computer of the tests.
+#[cfg(not(windows))]
 fn holds() -> bool {
-    cfg!(any(test, not(any(windows, target_os = "macos")))) || crate::focus::pressing()
+    cfg!(any(test, not(target_os = "macos"))) || crate::focus::pressing()
 }
 
 /// The left corner at the bottom: in sight, and out of the middle, where the lesson is. The other corner is for the
@@ -544,6 +617,69 @@ mod tests {
         ] {
             let r = home(bounds, place::units_of(scale));
             assert!(r.x >= bounds.x && r.bottom() <= bounds.bottom(), "{r:?}");
+        }
+    }
+    #[test]
+    fn a_window_goes_where_the_mouse_goes() {
+        let ctx = egui::Context::default();
+        let full = Rect::from_min_size(egui::Pos2::ZERO, SIZE);
+        // What it is told, being at `at` on a display of this scale, with the mouse at `hand`, in points.
+        let pass = |at: egui::Pos2, scale: f32, hand: Option<egui::Pos2>, events: Vec<Event>| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(full),
+                events,
+                ..Default::default()
+            };
+            let v = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            v.native_pixels_per_point = Some(scale);
+            let there = Some(full.translate(at.to_vec2()));
+            (v.inner_rect, v.outer_rect) = (there, there);
+            let id = egui::Id::unique("move");
+            let mut out = ctx.run_ui(input, |ui| {
+                follow(&ui.interact(full, id, SURFACE), hand.map(|h| h.to_vec2() * scale));
+            });
+            out.textures_delta.clear();
+            let told = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+            told.iter().find_map(|c| match c {
+                ViewportCommand::OuterPosition(p) => Some(*p),
+                _ => None,
+            })
+        };
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (born, dots) = (pos2(300.0, 200.0), GRIP.to_pos2());
+        for _ in 0..2 {
+            pass(born, 1.5, None, vec![Event::PointerMoved(dots)]);
+            let press = vec![button(dots, true)];
+            assert_eq!(pass(born, 1.5, Some(born + GRIP), press), None);
+            // With everything that the hand walked until it was noticed.
+            let walked = vec2(20.0, -30.0);
+            let e = vec![Event::PointerMoved(dots + walked)];
+            assert_eq!(
+                pass(born, 1.5, Some(born + GRIP + walked), e),
+                Some(born + walked)
+            );
+            let there = born + walked;
+            assert_eq!(pass(there, 1.5, Some(there + GRIP), vec![]), None);
+            // Out of the window nobody says where it is.
+            let far = vec2(400.0, 100.0);
+            assert_eq!(
+                pass(there, 1.5, Some(there + GRIP + far), vec![]),
+                Some(there + far)
+            );
+            // The other display has another scale: the system left it somewhere there, and it goes on from that.
+            let (other, hand) = (pos2(900.0, 500.0), pos2(1000.0, 520.0));
+            assert_eq!(pass(other, 1.0, Some(hand), vec![]), None);
+            let more = vec2(-7.0, 9.0);
+            assert_eq!(pass(other, 1.0, Some(hand + more), vec![]), Some(other + more));
+            // The button is up before we are told, and then we are.
+            assert_eq!(pass(other, 1.0, None, vec![]), None);
+            assert_eq!(pass(other, 1.0, None, vec![button(dots, false)]), None);
+            assert_eq!(pass(other, 1.0, Some(hand), vec![]), None);
         }
     }
     #[test]

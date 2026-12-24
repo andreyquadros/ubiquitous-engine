@@ -20,10 +20,10 @@ mod os {
 }
 #[cfg(windows)]
 mod os {
-    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Foundation::{HWND, POINT};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+        GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
     };
 
     pub struct Front(HWND);
@@ -48,6 +48,12 @@ mod os {
         let down = |b: u16| unsafe { GetAsyncKeyState(b.into()) } < 0;
         down(VK_LBUTTON) || down(VK_RBUTTON)
     }
+    pub fn hand() -> Option<egui::Vec2> {
+        let mut at = POINT { x: 0, y: 0 };
+        // SAFETY: `at` outlives the call.
+        let there = pressing() && unsafe { GetCursorPos(&mut at) } != 0;
+        there.then(|| egui::vec2(at.x as f32, at.y as f32))
+    }
 }
 #[cfg(not(any(windows, target_os = "macos")))]
 mod os {
@@ -61,6 +67,9 @@ mod os {
     }
 }
 
+/// Where the mouse is on the desktop, in pixels, while a button of it is down.
+#[cfg(windows)]
+pub use os::hand;
 /// A button of the mouse is down, wherever the hand is: the system does not say when it lets go of a window.
 pub use os::pressing;
 pub use os::{current, restore, Front};

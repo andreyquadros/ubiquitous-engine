@@ -30,6 +30,7 @@ mod spaces;
 #[cfg(test)]
 mod tests;
 pub mod theme;
+pub mod trial;
 pub mod update;
 pub mod voice;
 pub mod widgets;
