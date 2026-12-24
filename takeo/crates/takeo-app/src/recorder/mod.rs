@@ -809,8 +809,20 @@ impl Recorder {
         ) {
             overlay::show(ctx, sh);
         }
+        if ready {
+            insist(ctx, bar_id());
+        }
         // From here, because a window that is on another desktop is not drawn.
         crate::spaces::join(t(K::WindowTitle));
+    }
+}
+/// A new window is only created in a pass that draws, and a main window that is hidden, or covered by the program that
+/// is going to be recorded, does not draw: without asking for it, nothing at all would be on the screen.
+fn insist(ctx: &egui::Context, id: egui::ViewportId) {
+    if !ctx.embed_viewports() && !ctx.input(|i| i.raw.viewports.contains_key(&id)) {
+        let root = egui::ViewportId::ROOT;
+        ctx.send_viewport_cmd_to(root, egui::ViewportCommand::RequestPaintWhileHidden);
+        ctx.request_repaint_of(root);
     }
 }
 impl Drop for Recorder {
