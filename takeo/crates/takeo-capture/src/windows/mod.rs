@@ -12,7 +12,8 @@ mod screen;
 mod sources;
 
 use crate::common::{
-    join_for, AudioTrack, Backend, BackendFiles, Health, Session, SessionClock, Shared, TelemetryBuilder,
+    join_for, AudioTrack, Backend, BackendFiles, Devices, Health, Session, SessionClock, Shared, Slot,
+    TelemetryBuilder,
 };
 use crate::*;
 use rules::{covered_area, region_px, FrameGate};
@@ -43,8 +44,9 @@ pub use sources::{displays, permission, request_permission, thumbnail, windows};
 pub fn preview_camera(id: &str, view: CameraView) -> Result<Box<dyn Send>> {
     Ok(Box::new(camera::preview(camera::by_id(id), view)?))
 }
+/// The sound with which people test it is our own.
 pub fn listen_system() -> Result<Box<dyn Level>> {
-    Ok(Box::new(audio::listen()?))
+    Ok(Box::new(audio::listen(true)?))
 }
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
     camera::cameras().map_err(backend)
@@ -193,7 +195,7 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
         covered_area(rect(r), rect(d), (width, height))
     };
 
-    let shared = Session::shared(&cfg, drawn(bounds), scale)?;
+    let shared = Session::shared(&cfg, drawn(bounds), scale);
     shared.clock.watch_sleep(Box::new(now_and_asleep));
     let health = shared.health.clone();
     if !hidden {
@@ -202,7 +204,16 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
     if frames.cursor_drawn() {
         health.warn("esta versão do Windows grava o ponteiro do mouse junto com a imagem");
     }
-    let screen = cfg.dir.join(format!("{}-screen.mp4", cfg.prefix));
+    let file = |name: &str| cfg.dir.join(format!("{}-{name}", cfg.prefix));
+    let (screen, camera) = (file("screen.mp4"), file("camera.mp4"));
+    let extras = Arc::new(Extras {
+        shared: shared.clone(),
+        view: cfg.view.clone().unwrap_or_default(),
+        file: camera.clone(),
+        camera: Slot::default(),
+        mic: Slot::default(),
+        system: Slot::default(),
+    });
     let mut r = Recorder {
         speed: Some(speed),
         stop: Arc::default(),
@@ -210,8 +221,7 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
         health: health.clone(),
         capture: None,
         writer: None,
-        audio: vec![],
-        camera: None,
+        extras: extras.clone(),
         input: None,
         guard: None,
         screen: screen.clone(),
@@ -222,7 +232,7 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
         out: (width, height),
     };
     match r.launch(&cfg, &shared, frames, unseen, follow, fps) {
-        Ok(()) => Ok(Session::new(cfg, shared, Box::new(r))),
+        Ok(()) => Ok(Session::new(cfg, shared, Box::new(r), extras)),
         Err(e) => {
             // Everything lets go of the files before they are deleted.
             r.halt();
@@ -231,22 +241,67 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
                     .take()
                     .and_then(|t| join_for(t, Duration::from_secs(5), "writer")),
             );
-            r.camera = None;
             drop(r);
-            let _ = std::fs::remove_file(&screen);
-            let _ = std::fs::remove_file(camera_path(&cfg));
-            for (track, name) in [(shared.mic, "mic"), (shared.system, "system")] {
-                if let Some(t) = track.and_then(|t| Arc::try_unwrap(t).ok()) {
-                    let _ = t.finish();
-                    let _ = std::fs::remove_file(cfg.dir.join(format!("{}-{name}.wav", cfg.prefix)));
-                }
+            let _ = (shared.mic.finish(), shared.system.finish());
+            for left in [screen, camera, file("mic.wav"), file("system.wav")] {
+                let _ = std::fs::remove_file(left);
             }
             Err(e)
         }
     }
 }
-fn camera_path(cfg: &RecordConfig) -> PathBuf {
-    cfg.dir.join(format!("{}-camera.mp4", cfg.prefix))
+
+/// What can be turned on in the middle.
+struct Extras {
+    shared: Shared,
+    view: CameraView,
+    /// Of the camera.
+    file: PathBuf,
+    camera: Slot<camera::Capture>,
+    mic: Slot<audio::Capture>,
+    system: Slot<audio::Capture>,
+}
+impl Extras {
+    fn hear(
+        &self,
+        input: audio::Input,
+        id: &str,
+        track: &Arc<AudioTrack>,
+        slot: &Slot<audio::Capture>,
+    ) -> Result<()> {
+        let feed = track.feed();
+        let capture = audio::Capture::start(input, feed.clone(), self.shared.health.clone())?;
+        feed.works(id)?;
+        slot.put(|| Ok(capture))
+    }
+}
+impl Devices for Extras {
+    fn turn_on(&self, what: Extra) -> Result<()> {
+        let _rt = Runtime::new().map_err(backend)?;
+        let shared = &self.shared;
+        match what {
+            Extra::Camera(id) => {
+                let record = camera::Capture::start(
+                    camera::by_id(&id),
+                    self.file.clone(),
+                    shared.clock.clone(),
+                    shared.health.clone(),
+                    self.view.clone(),
+                )?;
+                self.camera.put(record)?;
+                shared.health.camera.store(true, Relaxed);
+                Ok(())
+            }
+            Extra::Mic(id) => {
+                let one = Some(id.clone()).filter(|id| !id.is_empty() && id != "default");
+                self.hear(audio::Input::Microphone(one), &id, &shared.mic, &self.mic)
+            }
+            Extra::System => self.hear(audio::Input::System, "system", &shared.system, &self.system),
+        }
+    }
+    fn listen(&self) -> Result<Box<dyn Level>> {
+        Ok(Box::new(audio::listen(false)?))
+    }
 }
 
 /// Keeps the telemetry on the recorded part.
@@ -262,8 +317,7 @@ struct Recorder {
     health: Arc<Health>,
     capture: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<Mp4Writer>>,
-    audio: Vec<audio::Capture>,
-    camera: Option<camera::Capture>,
+    extras: Arc<Extras>,
     input: Option<input::Tracker>,
     guard: Option<JoinHandle<()>>,
     screen: PathBuf,
@@ -316,29 +370,19 @@ impl Recorder {
         })?);
 
         if let Some(id) = &cfg.camera {
-            self.camera = Some(camera::Capture::start(
-                camera::by_id(id),
-                camera_path(cfg),
-                shared.clock.clone(),
-                shared.health.clone(),
-                cfg.view.clone(),
-            )?);
+            self.extras.turn_on(Extra::Camera(id.clone()))?;
         }
-        let mut listen = |input, track: &Option<Arc<AudioTrack>>| -> Result<()> {
-            if let Some(t) = track {
-                self.audio
-                    .push(audio::Capture::start(input, t.clone(), shared.health.clone())?);
+        if let Some(id) = &cfg.mic {
+            self.extras.turn_on(Extra::Mic(id.clone()))?;
+        }
+        if cfg.system_audio {
+            // A computer without a sound card still records its screen.
+            if let Err(e) = self.extras.turn_on(Extra::System) {
+                tracing::warn!("system sound: {e}");
+                shared
+                    .health
+                    .warn("o som do sistema não está disponível e não será gravado");
             }
-            Ok(())
-        };
-        let mic = cfg.mic.clone().filter(|id| !id.is_empty() && id != "default");
-        listen(audio::Input::Microphone(mic), &shared.mic)?;
-        // A computer without a sound card still records its screen.
-        if let Err(e) = listen(audio::Input::System, &shared.system) {
-            tracing::warn!("system sound: {e}");
-            shared
-                .health
-                .warn("o som do sistema não está disponível e não será gravado");
         }
         let follow = match area.subject {
             Subject::Window(window) => Some(input::Follow {
@@ -396,7 +440,8 @@ impl Recorder {
     fn halt(&mut self) {
         self.stop.store(true, Release);
         self.input = None;
-        self.audio.clear();
+        self.extras.mic.end();
+        self.extras.system.end();
         if let Some(t) = self.capture.take() {
             join_for(t, Duration::from_secs(5), "capture");
         }
@@ -424,7 +469,8 @@ impl Backend for Recorder {
             .and_then(|t| join_for(t, Duration::from_secs(10), "screen writer"))
             .ok_or_else(|| sources::failed("a gravação da tela não pôde ser encerrada"))?;
         let closed = close_file(enc, end);
-        let camera = self.camera.take().and_then(|c| c.finish(end, &self.health));
+        let camera = self.extras.camera.end();
+        let camera = camera.and_then(|c| c.finish(end, &self.health));
         self.speed = None;
         if let Err(e) = closed {
             // Disk full, driver lost: what was written up to there may be a whole hour of work.
@@ -446,6 +492,7 @@ impl Backend for Recorder {
 impl Drop for Recorder {
     fn drop(&mut self) {
         self.halt();
+        self.extras.camera.end();
     }
 }
 fn readable(path: &Path) -> bool {

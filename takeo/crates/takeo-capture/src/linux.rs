@@ -1,7 +1,10 @@
 //! Development backend: X11 screen through the `ffmpeg` command. Linux is not a supported platform; this exists so
 //! that the whole path from recording to export can be run and tested without a Mac or a Windows machine.
 
-use crate::common::{small_rgb, Backend, BackendFiles, InputEvent, Plane, Session, Viewer};
+use crate::common::{
+    small_rgb, AudioTrack, Backend, BackendFiles, Devices, InputEvent, Peak, Plane, Session, Shared, Slot,
+    Viewer, RATE,
+};
 use crate::*;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
@@ -80,16 +83,75 @@ pub fn windows() -> Result<Vec<WindowInfo>> {
     }
     Ok(out)
 }
-/// A test card that moves takes the place of the camera, so that its way to the interface can be seen.
+/// Stand-ins for the devices of a real computer, one for each thing that can go wrong with them.
+fn stand_ins(all: &[(&str, &str)]) -> Result<Vec<DeviceInfo>> {
+    let device = |(i, (id, name)): (usize, &(&str, &str))| DeviceInfo {
+        id: id.to_string(),
+        name: name.to_string(),
+        default: i == 0,
+    };
+    Ok(all.iter().enumerate().map(device).collect())
+}
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
-    Ok(vec![DeviceInfo {
-        id: "test".into(),
-        name: "Test card".into(),
-        default: true,
-    }])
+    stand_ins(&[("test", "Test card"), ("covered", "Covered camera")])
 }
 pub fn microphones() -> Result<Vec<DeviceInfo>> {
-    Ok(vec![])
+    stand_ins(&[
+        ("voice", "Test voice"),
+        ("far", "Microphone in another room"),
+        ("muted", "Muted microphone"),
+    ])
+}
+/// How loud a stand-in is after these seconds.
+fn loud(id: &str, t: f32) -> f32 {
+    match id {
+        // Syllables, and a pause between the sentences.
+        "voice" if t % 5.0 < 4.0 => 0.02 + 0.4 * (t * 8.0).sin().abs(),
+        "voice" => 0.002,
+        "far" => 0.003,
+        // A video that somebody opens now and then.
+        "system" if t % 30.0 > 5.0 && t % 30.0 < 20.0 => 0.3,
+        _ => 0.0,
+    }
+}
+/// Plays until it is dropped. `hear` gets a hundredth of a second at a time, with the time of its first sample.
+struct Tone {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+impl Tone {
+    fn start(id: &str, hear: impl Fn(i64, &[f32]) + Send + 'static) -> std::io::Result<Self> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (quit, id, from) = (stop.clone(), id.to_string(), now_ns());
+        let play = move || {
+            const PIECE: i64 = RATE as i64 / 100;
+            for piece in 0.. {
+                let at = piece * 10_000_000;
+                if quit.load(Relaxed) {
+                    return;
+                }
+                let ahead = from + at - now_ns();
+                std::thread::sleep(Duration::from_nanos(ahead.max(0) as u64));
+                let pcm: Vec<f32> = (piece * PIECE..(piece + 1) * PIECE)
+                    .map(|i| i as f32 / RATE as f32)
+                    .flat_map(|t| [loud(&id, t) * (t * 220.0 * std::f32::consts::TAU).sin(); 2])
+                    .collect();
+                hear(from + at, &pcm);
+            }
+        };
+        Ok(Self {
+            stop,
+            thread: Some(std::thread::Builder::new().spawn(play)?),
+        })
+    }
+}
+impl Drop for Tone {
+    fn drop(&mut self) {
+        self.stop.store(true, Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
 }
 struct TestCard(Child);
 impl Drop for TestCard {
@@ -98,7 +160,11 @@ impl Drop for TestCard {
         let _ = self.0.wait();
     }
 }
-pub fn preview_camera(_: &str, view: CameraView) -> Result<Box<dyn Send>> {
+pub fn preview_camera(id: &str, view: CameraView) -> Result<Box<dyn Send>> {
+    let picture = match id {
+        "covered" => "color=c=0x0a0a0a:s=1280x720:r=30,noise=alls=9:allf=t",
+        _ => "testsrc2=s=1280x720:r=30",
+    };
     let small = |rgba: Vec<u8>| {
         small_rgb(Plane {
             bytes: &rgba,
@@ -111,7 +177,7 @@ pub fn preview_camera(_: &str, view: CameraView) -> Result<Box<dyn Send>> {
     let (viewer, pictures) = Viewer::start(view, small)?;
     let child = Command::new("ffmpeg")
         .args(["-loglevel", "error", "-re", "-f", "lavfi"])
-        .args(["-i", "testsrc2=s=1280x720:r=30"])
+        .args(["-i", picture])
         .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -129,7 +195,12 @@ pub fn preview_camera(_: &str, view: CameraView) -> Result<Box<dyn Send>> {
     Ok(Box::new((card, viewer)))
 }
 pub fn listen_system() -> Result<Box<dyn Level>> {
-    Err(CaptureError::Device("nenhuma saída de som".into()))
+    let peak = Peak::default();
+    let heard = peak.clone();
+    let tone = Tone::start("system", move |_, pcm| {
+        heard.push(pcm.iter().fold(0f32, |m, v| m.max(v.abs())))
+    })?;
+    Ok(Box::new((peak, tone)))
 }
 pub fn permission(_: Permission) -> PermissionState {
     PermissionState::Granted
@@ -160,9 +231,43 @@ fn area(source: &Source) -> Result<Rect> {
     Ok(r)
 }
 
+/// The camera is only shown; the sounds have their files.
+struct StandIns {
+    shared: Shared,
+    view: CameraView,
+    camera: Slot<Box<dyn Send>>,
+    mic: Slot<Tone>,
+    system: Slot<Tone>,
+}
+impl Devices for StandIns {
+    fn turn_on(&self, what: Extra) -> Result<()> {
+        let play = |id: &str, track: &Arc<AudioTrack>, slot: &Slot<Tone>| {
+            let feed = track.feed();
+            let gives = feed.clone();
+            let tone = Tone::start(id, move |at, pcm| gives.push(at, pcm))?;
+            feed.works(id)?;
+            slot.put(|| Ok(tone))
+        };
+        match what {
+            Extra::Camera(id) => {
+                let camera = preview_camera(&id, self.view.clone())?;
+                self.camera.put(|| Ok(camera))?;
+                self.shared.health.warn("no Linux a câmera não é gravada");
+                self.shared.health.camera.store(true, Relaxed);
+                Ok(())
+            }
+            Extra::Mic(id) => play(&id, &self.shared.mic, &self.mic),
+            Extra::System => play("system", &self.shared.system, &self.system),
+        }
+    }
+    fn listen(&self) -> Result<Box<dyn Level>> {
+        listen_system()
+    }
+}
+
 struct X11 {
     child: Child,
-    _camera: Option<Box<dyn Send>>,
+    devices: Arc<StandIns>,
     stop: Arc<AtomicBool>,
     poll: Option<JoinHandle<()>>,
     file: PathBuf,
@@ -174,16 +279,24 @@ struct X11 {
 
 pub fn start(cfg: RecordConfig) -> Result<Session> {
     let r = area(&cfg.source)?;
-    let shared = Session::shared(&cfg, r, 1.0)?;
-    if cfg.camera.is_some() || cfg.mic.is_some() || cfg.system_audio {
-        shared.health.warn("no Linux só a tela é gravada");
-    }
-    let camera = match (&cfg.camera, &cfg.view) {
-        (Some(id), Some(v)) => Some(preview_camera(id, v.clone())?),
-        _ => None,
-    };
+    let shared = Session::shared(&cfg, r, 1.0);
+    let devices = Arc::new(StandIns {
+        shared: shared.clone(),
+        view: cfg.view.clone().unwrap_or_default(),
+        camera: Slot::default(),
+        mic: Slot::default(),
+        system: Slot::default(),
+    });
     let file = cfg.dir.join(format!("{}-screen.mp4", cfg.prefix));
     let display = std::env::var("DISPLAY").map_err(|_| be("DISPLAY não definido"))?;
+    let asked = [
+        cfg.camera.clone().map(Extra::Camera),
+        cfg.mic.clone().map(Extra::Mic),
+        cfg.system_audio.then_some(Extra::System),
+    ];
+    for what in asked.into_iter().flatten() {
+        devices.turn_on(what)?;
+    }
     let fps = cfg.fps.clamp(1, 60);
     let mut child = Command::new("ffmpeg")
         .args([
@@ -254,7 +367,7 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
     });
     let backend = X11 {
         child,
-        _camera: camera,
+        devices: devices.clone(),
         stop,
         poll: Some(poll),
         file,
@@ -262,7 +375,7 @@ pub fn start(cfg: RecordConfig) -> Result<Session> {
         t0,
         holes: vec![],
     };
-    Ok(Session::new(cfg, shared, Box::new(backend)))
+    Ok(Session::new(cfg, shared, Box::new(backend), devices))
 }
 
 fn poll_pointer(stop: &AtomicBool, tel: &crate::common::TelemetryBuilder) -> Result<()> {
@@ -311,6 +424,9 @@ impl Backend for X11 {
     }
     fn stop(&mut self, _end: Us) -> Result<BackendFiles> {
         self.stop.store(true, Relaxed);
+        self.devices.camera.end();
+        self.devices.mic.end();
+        self.devices.system.end();
         if let Some(t) = self.poll.take() {
             let _ = t.join();
         }
