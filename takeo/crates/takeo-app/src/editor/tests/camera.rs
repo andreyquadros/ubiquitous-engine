@@ -318,6 +318,27 @@ fn what_is_dressed_comes_into_sight() {
     assert_eq!(r.d().playhead, 12 * SEC);
 }
 
+/// Side by side the camera has the shape of its half of the video, and in the whole of it there is no edge to dress.
+#[test]
+fn a_look_that_is_not_seen_whole_says_where_it_is() {
+    let mut r = panel(Lang::PtBr, TALL);
+    assert!(r.h.query_by_label(t(K::LookWhole)).is_none());
+    for layout in [
+        CameraLayout::Split { camera_first: true },
+        CameraLayout::Full,
+        CameraLayout::Hidden,
+    ] {
+        let camera = CameraStyle {
+            layout,
+            ..r.camera().clone()
+        };
+        r.d().doc.op(EditOp::SetCamera { camera });
+        r.settle();
+        r.h.get_by_label(t(K::LookWhole));
+    }
+    r.shot("camera-look-whole");
+}
+
 #[test]
 fn a_click_on_the_webcam_opens_its_panel() {
     let mut r = rig();

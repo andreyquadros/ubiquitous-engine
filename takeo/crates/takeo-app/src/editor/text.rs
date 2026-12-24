@@ -250,6 +250,7 @@ crate::messages! {
     LookCard: "Cartão", "Card";
     LookFrame: "Moldura", "Frame";
     LookSubtle: "Discreto", "Subtle";
+    LookWhole: "O estilo aparece por inteiro quando a câmera está em um canto.", "The whole style shows when the camera is in a corner.";
     ShapeTitle: "Formato", "Shape";
     ShapeRound: "Redondo", "Round";
     ShapeSquare: "Quadrado", "Square";

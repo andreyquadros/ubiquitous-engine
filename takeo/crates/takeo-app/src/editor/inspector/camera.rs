@@ -178,6 +178,13 @@ pub fn show(ui: &mut Ui, d: &mut Desk, settings: &mut Settings) {
             }
         });
     });
+    // Side by side it takes the shape of its half, and nothing goes around one that fills the video.
+    if !matches!(
+        was.layout,
+        CameraLayout::Corner { .. } | CameraLayout::Free { .. }
+    ) {
+        kit::note(ui, t(K::LookWhole));
+    }
     shape(ui, d);
     let tones = tones(d.p());
     outline(ui, d, &tones);
