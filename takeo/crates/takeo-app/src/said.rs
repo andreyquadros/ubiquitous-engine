@@ -64,6 +64,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("O som do microfone não permite distinguir voz de ruído: nenhuma pausa foi cortada.", "In the sound of the microphone, voice cannot be told from noise: no pause was cut."),
     ("O som de “{}” não pôde ser analisado: {}.", "The sound of “{}” could not be analysed: {}."),
     ("O som de “{}” não pôde ser lido: {}.", "The sound of “{}” could not be read: {}."),
+    ("O rosto em “{}” não pôde ser procurado: {}.", "The face in “{}” could not be looked for: {}."),
     ("{} sugestões da IA não couberam na edição e ficaram de fora.", "{} suggestions of the AI did not fit the edit and were left out."),
     ("A IA não participou da edição: {}.", "The AI took no part in the edit: {}."),
     ("Sem legendas: o modelo de voz ainda não foi baixado. Baixe-o nas configurações e refaça a edição.", "No captions: the voice model has not been downloaded yet. Download it in the settings and run the edit again."),

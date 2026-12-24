@@ -2,13 +2,14 @@
 //! it is better to look at the person than at the screen.
 
 use crate::decode::Reader;
-use crate::{face, ProjectDir, Result};
+use crate::project::label;
+use crate::{face, pipeline, Error, ProjectDir, Result};
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use takeo_core::autoedit::AutoEditOptions;
-use takeo_core::model::{CameraSpan, FaceAt, Id, MediaRef, Project, Take};
-use takeo_core::time::Us;
+use takeo_core::autoedit::{self, AutoEditOptions, TakeAnalysis};
+use takeo_core::model::{CameraSpan, CutReason, FaceAt, Id, MediaRef, Origin, Project, Take};
+use takeo_core::time::{merge_ranges, TimeRange, Us, SEC};
 use takeo_media::{DecodeOptions, Nv12Frame};
 
 /// What the automatic edit does with the camera, on its own.
@@ -53,12 +54,320 @@ fn film(
 
 /// Where the automatic edit would put the camera with `options`, over the cuts, zooms and texts as they are.
 pub fn camera_moments(
-    _dir: &ProjectDir,
-    _p: &Project,
-    _options: &AutoEditOptions,
+    dir: &ProjectDir,
+    p: &Project,
+    options: &AutoEditOptions,
     progress: &mut dyn FnMut(f32),
-    _cancel: &AtomicBool,
+    cancel: &AtomicBool,
 ) -> Result<CameraMoments> {
+    let mut p = p.clone();
+    let mut analyses = HashMap::new();
+    let telemetry: HashMap<Id, _> = dir.telemetry(&p, &mut |_| {}).into_iter().collect();
+    let filmed = |t: &&Take| t.camera.is_some() && p.clips.iter().any(|c| c.take_id() == Some(&t.id));
+    let takes: Vec<&Take> = p.takes.iter().filter(filmed).collect();
+    for (n, t) in takes.iter().enumerate() {
+        progress(0.1 * n as f32 / takes.len() as f32);
+        // Where there are words they say when somebody talks, and nobody waits for the voice to be measured.
+        let voice = t.transcript.is_none();
+        let (mut a, _) = pipeline::listen(dir, &p, t, voice, &mut vec![], cancel)?;
+        a.telemetry = telemetry.get(&t.id).cloned();
+        analyses.insert(t.id.clone(), a);
+    }
+    let seen = watch(
+        dir,
+        &p,
+        &analyses,
+        options,
+        &mut |k| progress(0.1 + 0.9 * k),
+        cancel,
+    )?;
+    for (id, moving) in seen.moving {
+        analyses.entry(id).or_default().moving = moving;
+    }
+
+    // As if made by hand, or they would be planned again.
+    for c in &mut p.clips {
+        c.cuts.iter_mut().for_each(|k| k.reason = CutReason::Manual);
+        c.speeds.iter_mut().for_each(|s| s.origin = Origin::Manual);
+    }
+    p.zooms.iter_mut().for_each(|z| z.origin = Origin::Manual);
+    p.full_spans.iter_mut().for_each(|s| s.origin = Origin::Manual);
+    let only = AutoEditOptions {
+        cut_silences: false,
+        remove_fillers: false,
+        remove_retakes: false,
+        idle_speed: 1.0,
+        zooms: false,
+        captions: false,
+        opening_card: false,
+        closing_card: false,
+        full_screen: false,
+        music: false,
+        ..options.clone()
+    };
+    autoedit::auto_edit(&mut p, &analyses, &only);
+    p.camera_spans.retain(|s| s.origin == Origin::Auto);
+    Ok(CameraMoments {
+        spans: p.camera_spans,
+        faces: seen.faces,
+    })
+}
+
+/// What only the pictures tell, by take.
+#[derive(Default)]
+pub(crate) struct Seen {
+    /// `TakeAnalysis::moving`.
+    pub moving: HashMap<Id, Vec<TimeRange>>,
+    /// Of the takes that had none yet.
+    pub faces: HashMap<Id, Vec<FaceAt>>,
+    /// Ready to show.
+    pub warnings: Vec<String>,
+}
+
+/// Looks at the takes with a camera among those analysed. Only being cancelled is an error.
+pub(crate) fn watch(
+    dir: &ProjectDir,
+    p: &Project,
+    analyses: &HashMap<Id, TakeAnalysis>,
+    options: &AutoEditOptions,
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> Result<Seen, Error> {
+    let takes = p.takes.iter().filter(|t| t.camera.is_some());
+    let takes: Vec<(&Take, &TakeAnalysis)> = takes.filter_map(|t| Some((t, analyses.get(&t.id)?))).collect();
+    // Seconds to look at: the screen every other one, where it stands still, and the camera all along.
+    let still = takes
+        .iter()
+        .map(|(t, a)| autoedit::still_stretches(t, a, options));
+    let still: Vec<Vec<TimeRange>> = still.collect();
+    let screen = |i: usize| still[i].iter().map(|r| r.len()).sum::<Us>() / 2;
+    let camera = |i: usize| {
+        if takes[i].0.faces.is_none() {
+            takes[i].0.duration
+        } else {
+            0
+        }
+    };
+    let all = (0..takes.len()).map(|i| screen(i) + camera(i)).sum::<Us>().max(1) as f32;
+
+    let (mut seen, mut done) = (Seen::default(), 0);
+    let mut told = |done: Us, k: f32, of: Us| progress((done as f32 + k * of as f32) / all);
+    for (i, (t, _)) in takes.iter().enumerate() {
+        if screen(i) > 0 {
+            let told = &mut |k| told(done, k, screen(i));
+            let changes =
+                film(dir, &t.screen, SMALL).and_then(|mut f| moving(&mut f, &still[i], told, cancel));
+            match changes {
+                Ok(m) => {
+                    seen.moving.insert(t.id.clone(), m);
+                }
+                Err(_) if cancel.load(Ordering::Relaxed) => return Err(Error::Cancelled),
+                // Then nobody knows, as before anybody looked.
+                Err(e) => tracing::warn!(take = %t.id, "no pictures of the screen: {e:#}"),
+            }
+            done += screen(i);
+        }
+        if camera(i) > 0 {
+            match find_faces(dir, t, &mut |k| told(done, k, camera(i)), cancel) {
+                Ok(f) => {
+                    seen.faces.insert(t.id.clone(), f);
+                }
+                Err(_) if cancel.load(Ordering::Relaxed) => return Err(Error::Cancelled),
+                Err(e) => seen.warnings.push(format!(
+                    "O rosto em “{}” não pôde ser procurado: {e:#}.",
+                    label(t)
+                )),
+            }
+            done += camera(i);
+        }
+    }
     progress(1.0);
-    Ok(CameraMoments::default())
+    Ok(seen)
+}
+
+/// Longest side of a picture that is only compared with the next one.
+const SMALL: u32 = 160;
+
+/// When what `film` shows changes by itself in the `still` stretches, in which nobody touches anything: a video that
+/// plays, a program at work.
+fn moving(
+    film: &mut dyn FnMut(Us) -> Result<Option<Arc<Nv12Frame>>>,
+    still: &[TimeRange],
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> Result<Vec<TimeRange>> {
+    const EVERY: Us = 2 * SEC;
+    /// Pictures of a take, whatever its length.
+    const MOST: usize = 800;
+    // Each stretch needs two. When there are too many it is the longest that matter.
+    let mut still = still.to_vec();
+    still.sort_by_key(|r| -r.len());
+    still.truncate(MOST / 4);
+    still.sort_by_key(|r| r.start);
+    let all: Us = still.iter().map(|r| r.len()).sum();
+    let every = EVERY.max(all / (MOST / 2) as Us);
+    let (mut found, mut done) = (vec![], 0);
+    for r in still {
+        let steps = (r.len() / every).max(1);
+        let mut before: Option<(Us, Vec<u8>)> = None;
+        for n in 0..=steps {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled.into());
+            }
+            progress((done as f32 + (r.len() * n / steps) as f32) / all as f32);
+            let t = r.start + r.len() * n / steps;
+            let Some(f) = film(t)? else { return Ok(found) };
+            let k = (SMALL as f32 / f.width.max(f.height) as f32).min(1.0);
+            let to = |v: u32| ((v as f32 * k) as u32).max(1);
+            let now = face::shrink(&f, [0, 0, f.width, f.height], (to(f.width), to(f.height)));
+            if before.as_ref().is_some_and(|(_, b)| changed(b, &now)) {
+                found.push(TimeRange::new(before.map_or(t, |b| b.0), t));
+            }
+            before = Some((t, now));
+        }
+        done += r.len();
+    }
+    Ok(merge_ranges(found, 0))
+}
+/// More than a fortieth of the picture: a clock, a blinking caret, a notice in the corner and what the codec does
+/// to a still picture are less.
+fn changed(a: &[u8], b: &[u8]) -> bool {
+    let different = a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 8).count();
+    different * 40 > a.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: u32 = 640;
+    const H: u32 = 360;
+
+    /// Fills a part of the picture, in pixels.
+    fn fill(y: &mut [u8], [l, t, w, h]: [u32; 4], v: impl Fn(u32, u32) -> u8) {
+        for (r, line) in y.chunks_exact_mut(W as usize).enumerate() {
+            for (c, p) in line.iter_mut().enumerate() {
+                let (c, r) = (c as u32, r as u32);
+                if (l..l + w).contains(&c) && (t..t + h).contains(&r) {
+                    *p = v(c - l, r - t);
+                }
+            }
+        }
+    }
+    /// The same at the same place and moment, different elsewhere.
+    fn random(x: u32, y: u32, z: u32) -> u8 {
+        let v = (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663) ^ z.wrapping_mul(83_492_791)) | 1;
+        (v.wrapping_mul(2_654_435_761) >> 24) as u8
+    }
+    /// A window with text, and what `draw` adds.
+    fn screen(t: Us, draw: impl Fn(Us, &mut [u8])) -> Result<Option<Arc<Nv12Frame>>> {
+        let mut y = vec![90; (W * H) as usize];
+        fill(&mut y, [60, 40, 480, 280], |_, _| 245);
+        fill(&mut y, [80, 60, 380, 230], |x, y| {
+            match y % 12 < 7 && random(x / 2, y, 0) > 150 {
+                true => 40,
+                false => 245,
+            }
+        });
+        draw(t, &mut y);
+        Ok(Some(Arc::new(Nv12Frame {
+            width: W,
+            height: H,
+            pts: t,
+            y,
+            y_stride: W,
+            uv: vec![],
+            uv_stride: W,
+            color: Default::default(),
+        })))
+    }
+    fn look(still: &[TimeRange], draw: impl Fn(Us, &mut [u8])) -> Vec<TimeRange> {
+        let film = &mut |t| screen(t, &draw);
+        moving(film, still, &mut |_| {}, &AtomicBool::new(false)).unwrap()
+    }
+    fn secs(a: Us, b: Us) -> TimeRange {
+        TimeRange::new(a * SEC, b * SEC)
+    }
+
+    #[test]
+    fn a_screen_that_nobody_touches_is_still() {
+        let v = look(&[secs(3, 63)], |t, y| {
+            let s = (t / SEC) as u32;
+            // The caret of the editor, the clock of the system and a notice that comes and goes.
+            fill(y, [200, 100, 2, 12], |_, _| if s % 4 < 2 { 0 } else { 245 });
+            fill(y, [570, 4, 60, 12], |x, y| random(x / 3, y / 3, s));
+            if (20..30).contains(&s) {
+                fill(y, [470, 24, 150, 30], |_, _| 230);
+            }
+            // The codec never gives the same picture back.
+            for (i, p) in y.iter_mut().enumerate() {
+                *p = p.saturating_add(random(i as u32 / 8, i as u32 / W / 8, s) >> 5);
+            }
+        });
+        assert_eq!(v, []);
+    }
+
+    #[test]
+    fn what_moves_by_itself_is_found() {
+        // A video that plays in a window between 21 and 41 s.
+        let video = |t: Us, y: &mut [u8]| {
+            if (21 * SEC..41 * SEC).contains(&t) {
+                fill(y, [100, 80, 320, 180], |x, y| {
+                    random(x / 40, y / 40, (t / SEC) as u32)
+                });
+            }
+        };
+        assert_eq!(look(&[secs(0, 60)], video), [secs(20, 42)]);
+        // Only where it was asked, and one stretch says nothing about the next.
+        assert_eq!(
+            look(&[secs(0, 20), secs(30, 38), secs(44, 60)], video),
+            [secs(30, 38)]
+        );
+        // The lines of a program at work go up.
+        let work = |t: Us, y: &mut [u8]| {
+            let line = (t / SEC) as u32 * 3;
+            fill(y, [60, 40, 480, 280], |x, y| {
+                let words = random(0, y / 12 + line, 1) as u32 * 2;
+                match y % 12 < 7 && x < words && random(x / 2, y, line) > 110 {
+                    true => 220,
+                    false => 20,
+                }
+            });
+        };
+        assert_eq!(look(&[secs(10, 30)], work), [secs(10, 30)]);
+    }
+
+    #[test]
+    fn a_long_take_costs_no_more_than_a_short_one() {
+        let count = |still: Vec<TimeRange>| {
+            let (mut n, mut last, mut told) = (0, 0, 0.0);
+            let film = &mut |t| {
+                n += 1;
+                assert!(t >= last, "the file is read forwards");
+                last = t;
+                screen(0, |_, _| {})
+            };
+            let progress = &mut |k: f32| {
+                assert!((told..=1.0).contains(&k), "{told} {k}");
+                told = k;
+            };
+            moving(film, &still, progress, &AtomicBool::new(false)).unwrap();
+            assert!(told > 0.9);
+            n
+        };
+        assert_eq!(count(vec![secs(5, 25)]), 11);
+        assert!((400..=800).contains(&count(vec![secs(0, 8 * 3600)])));
+        let many = (0..2000).map(|i| secs(i * 12, i * 12 + 9)).collect();
+        assert!((400..=800).contains(&count(many)));
+    }
+
+    #[test]
+    fn it_can_be_stopped_and_a_file_that_ends_is_not_an_error() {
+        let film = &mut |t| screen(t, |_, _| {});
+        let e = moving(film, &[secs(0, 60)], &mut |_| {}, &AtomicBool::new(true)).unwrap_err();
+        assert_eq!(e.downcast_ref::<Error>(), Some(&Error::Cancelled));
+        let nothing = &mut |_| Ok(None);
+        let v = moving(nothing, &[secs(0, 60)], &mut |_| {}, &AtomicBool::new(false));
+        assert_eq!(v.unwrap(), []);
+    }
 }

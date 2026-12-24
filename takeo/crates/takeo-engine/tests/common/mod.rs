@@ -1,6 +1,8 @@
 //! A recording made up for the tests, in which every instant can be recognised afterwards.
 #![allow(dead_code)]
 
+pub mod person;
+
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use takeo_core::ink::{BoardSpan, BoardStyle, InkPoint, InkStroke, InkTool};
@@ -61,47 +63,10 @@ fn speaking(t: Us) -> bool {
     (600 * MS..PAUSE.0).contains(&t) || (PAUSE.1..19 * SEC).contains(&t)
 }
 
-/// Creates a project with one recording of `w`x`h`, as the recorder would leave it.
-pub fn recording(parent: &std::path::Path, w: u32, h: u32, length: Us) -> (ProjectDir, Project) {
-    let dir = ProjectDir::create(parent, "Ensaio").unwrap();
-    let mut enc = create_encoder(&EncoderConfig {
-        path: dir.resolve("take-1-screen.mp4"),
-        width: w,
-        height: h,
-        fps: FPS,
-        codec: VideoCodec::H264,
-        bitrate: 8_000_000,
-        audio: false,
-    })
-    .unwrap();
-    let mut grey = blank(w, h, &GREY);
-    let (half, cx, cy) = (
-        (TARGET_HALF * h as f32) as u32,
-        (TARGET.0 * w as f32) as u32,
-        (TARGET.1 * h as f32) as u32,
-    );
-    fill(&mut grey, cx - half..cx + half, cy - half..cy + half, &GREEN);
-    let (blue, white) = (blank(w, h, &BLUE), blank(w, h, &WHITE));
-    for n in 0.. {
-        let t = frame_to_us(n, FPS);
-        if t >= length {
-            break;
-        }
-        let mut f = if FLASHES.iter().any(|f| (*f..*f + 100 * MS).contains(&(t + 1))) {
-            white.clone()
-        } else if (PAUSE.0..PAUSE.1).contains(&(t + 1)) {
-            blue.clone()
-        } else {
-            grey.clone()
-        };
-        f.pts = t;
-        enc.push_video(&f).unwrap();
-    }
-    enc.finish().unwrap();
-
-    // Syllables on a voice of 130 Hz, and room noise.
+/// Syllables on a voice of 130 Hz, and room noise.
+pub fn voice(length: Us, speaking: impl Fn(Us) -> bool) -> Vec<f32> {
     let frames = (length * RATE as i64 / SEC) as usize;
-    let (mut mic, mut system) = (Vec::with_capacity(frames * 2), vec![0f32; frames * 2]);
+    let mut mic = Vec::with_capacity(frames * 2);
     let mut noise = 1u32;
     for i in 0..frames {
         let s = i as f32 / RATE as f32;
@@ -117,6 +82,54 @@ pub fn recording(parent: &std::path::Path, w: u32, h: u32, length: Us) -> (Proje
         }
         mic.extend([v, v]);
     }
+    mic
+}
+
+/// A file with the picture that `frame` gives for each moment.
+pub fn film(path: &std::path::Path, size: (u32, u32), length: Us, mut frame: impl FnMut(Us) -> Nv12Frame) {
+    let mut enc = create_encoder(&EncoderConfig {
+        path: path.into(),
+        width: size.0,
+        height: size.1,
+        fps: FPS,
+        codec: VideoCodec::H264,
+        bitrate: 8_000_000,
+        audio: false,
+    })
+    .unwrap();
+    for n in 0.. {
+        let t = frame_to_us(n, FPS);
+        if t >= length {
+            break;
+        }
+        enc.push_video(&Nv12Frame { pts: t, ..frame(t) }).unwrap();
+    }
+    enc.finish().unwrap();
+}
+
+/// Creates a project with one recording of `w`x`h`, as the recorder would leave it.
+pub fn recording(parent: &std::path::Path, w: u32, h: u32, length: Us) -> (ProjectDir, Project) {
+    let dir = ProjectDir::create(parent, "Ensaio").unwrap();
+    let mut grey = blank(w, h, &GREY);
+    let (half, cx, cy) = (
+        (TARGET_HALF * h as f32) as u32,
+        (TARGET.0 * w as f32) as u32,
+        (TARGET.1 * h as f32) as u32,
+    );
+    fill(&mut grey, cx - half..cx + half, cy - half..cy + half, &GREEN);
+    let (blue, white) = (blank(w, h, &BLUE), blank(w, h, &WHITE));
+    film(&dir.resolve("take-1-screen.mp4"), (w, h), length, |t| {
+        if FLASHES.iter().any(|f| (*f..*f + 100 * MS).contains(&(t + 1))) {
+            white.clone()
+        } else if (PAUSE.0..PAUSE.1).contains(&(t + 1)) {
+            blue.clone()
+        } else {
+            grey.clone()
+        }
+    });
+
+    let mic = voice(length, speaking);
+    let mut system = vec![0f32; mic.len()];
     for f in FLASHES {
         let from = audio::us_to_frames(f) as usize;
         for i in 0..RATE as usize / 10 {
