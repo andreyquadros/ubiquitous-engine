@@ -235,7 +235,7 @@ impl Pen {
         }) {
             d.select(sel);
             // The needle goes to where the drawing is complete, so it does not seem to vanish.
-            d.go((start + last + 50 * MS).min(r.end - 1));
+            d.show((start + last + 50 * MS).min(r.end - 1));
         }
     }
 }

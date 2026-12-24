@@ -87,6 +87,8 @@ pub struct Desk {
     pub ask: Option<Ask>,
     /// The transcript scrolls to this moment.
     pub reveal: Option<Us>,
+    /// Where the needle was when the transcript last looked: it goes along when the person takes it somewhere.
+    pub read: Us,
     pub drawing: bool,
     /// The face of the person is being looked for.
     pub looking: bool,
@@ -133,6 +135,7 @@ impl Desk {
             play: None,
             ask: None,
             reveal: None,
+            read: -1,
             drawing: false,
             looking: false,
         }
@@ -143,6 +146,15 @@ impl Desk {
     pub fn go(&mut self, t: Us) {
         self.playhead = t.clamp(0, (self.doc.duration() - 1).max(0));
         self.seek = Some(self.playhead);
+    }
+    /// The needle a little ahead, where something new can be seen. The person did not take it anywhere, and may be
+    /// reading another part of the transcript.
+    pub fn show(&mut self, t: Us) {
+        let read = self.read == self.playhead;
+        self.go(t);
+        if read {
+            self.read = self.playhead;
+        }
     }
     pub fn select(&mut self, s: Sel) {
         self.range = None;
@@ -319,7 +331,7 @@ impl Desk {
             self.select(sel);
             // The entrance hides it at its first instant: show it already in place.
             if !self.playing {
-                self.go((r.start + 600 * MS).min(r.end - 1));
+                self.show((r.start + 600 * MS).min(r.end - 1));
             }
         }
     }
