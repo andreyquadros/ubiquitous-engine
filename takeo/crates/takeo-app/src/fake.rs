@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use takeo_ai::{AiConfig, AiError, Provider};
 use takeo_capture::{
-    CaptureError, DeviceInfo, DisplayInfo, InkEvent, Permission, PermissionState, RecordConfig, RecordStatus,
-    Recording, Source, WindowInfo,
+    CameraView, CaptureError, DeviceInfo, DisplayInfo, InkEvent, Level, Permission, PermissionState,
+    RecordConfig, RecordStatus, Recording, Source, WindowInfo,
 };
 use takeo_core::geom::Rect;
 use takeo_core::model::{Clip, MediaRef, Project, Take};
@@ -20,6 +20,9 @@ use takeo_speech::{ModelInfo, SpeechError};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Said {
+    /// The camera was opened to be seen, and released.
+    CameraOn(String),
+    CameraOff,
     Started(String, Option<String>, Option<String>, bool),
     Paused,
     Resumed,
@@ -35,6 +38,7 @@ pub struct Fake {
     pub displays: Mutex<Vec<DisplayInfo>>,
     /// Makes `start` or `stop` fail.
     pub start_fails: AtomicBool,
+    pub camera_fails: AtomicBool,
     pub blind: bool,
     pub stop_fails: Arc<AtomicBool>,
     pub keys: Mutex<Vec<(Provider, String)>>,
@@ -75,6 +79,7 @@ impl Default for Fake {
                 display(2, "DELL U2723QE", Rect::new(1440.0, 0.0, 1920.0, 1080.0), 1.0),
             ]),
             start_fails: AtomicBool::new(false),
+            camera_fails: AtomicBool::new(false),
             stop_fails: Default::default(),
             keys: Default::default(),
             keychain_fails: false,
@@ -125,8 +130,42 @@ fn drawing(w: u32, h: u32, seed: u32) -> Picture {
     (w, h, px)
 }
 
-struct Level;
-impl Meter for Level {
+/// Somebody in front of a window, as a camera sees them.
+fn face(n: u32) -> Picture {
+    let (w, h) = (320u32, 180u32);
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    let in_oval = |x: f32, y: f32, cx: f32, cy: f32, rx: f32, ry: f32| {
+        ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2) < 1.0
+    };
+    let sway = (n % 20) as f32 * 0.4;
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (x as f32, y as f32);
+            let c = if in_oval(fx, fy, 160.0 + sway, 78.0, 27.0, 36.0) {
+                [214u8, 164, 134]
+            } else if in_oval(fx, fy, 160.0 + sway, 68.0, 34.0, 42.0) {
+                [58, 40, 34]
+            } else if in_oval(fx, fy, 160.0, 190.0, 78.0, 70.0) {
+                [64, 104, 168]
+            } else if x > 220 && y < 110 {
+                [226, 236, 244]
+            } else {
+                [150, 142, 132 + (y / 6) as u8]
+            };
+            px.extend([c[0], c[1], c[2], 255]);
+        }
+    }
+    (w, h, px)
+}
+
+struct SystemLevel;
+impl Level for SystemLevel {
+    fn level(&self) -> f32 {
+        0.5
+    }
+}
+struct MicLevel;
+impl Meter for MicLevel {
     fn level(&self) -> f32 {
         0.35
     }
@@ -226,9 +265,31 @@ impl Platform for Fake {
             Source::Display(id) | Source::Region { display: id, .. } => drawing(384, 240, *id as u32),
         })
     }
+    fn preview_camera(&self, id: &str, view: CameraView) -> Result<Box<dyn Send>, CaptureError> {
+        if self.camera_fails.load(Relaxed) {
+            return Err(CaptureError::Device("câmera: em uso por outro programa".into()));
+        }
+        let (w, h, px) = face(0);
+        view.show(w, h, px);
+        self.said.lock().push(Said::CameraOn(id.into()));
+        struct Open(Arc<Mutex<Vec<Said>>>);
+        impl Drop for Open {
+            fn drop(&mut self) {
+                self.0.lock().push(Said::CameraOff);
+            }
+        }
+        Ok(Box::new(Open(self.said.clone())))
+    }
+    fn listen_system(&self) -> Result<Box<dyn Level>, CaptureError> {
+        Ok(Box::new(SystemLevel))
+    }
     fn start(&self, c: RecordConfig) -> Result<Box<dyn Recording>, CaptureError> {
         if self.start_fails.load(Relaxed) {
             return Err(CaptureError::Device("Yeti".into()));
+        }
+        if let (Some(v), Some(_)) = (&c.view, &c.camera) {
+            let (w, h, px) = face(7);
+            v.show(w, h, px);
         }
         let source = format!("{:?}", c.source);
         self.said
@@ -256,7 +317,7 @@ impl Platform for Fake {
         self.denied.lock().retain(|d| *d != p);
     }
     fn listen(&self, _: &DeviceInfo) -> Option<Box<dyn Meter>> {
-        Some(Box::new(Level))
+        Some(Box::new(MicLevel))
     }
     fn create_project(&self, parent: &Path, name: &str) -> anyhow::Result<ProjectDir> {
         let dir = parent.join(format!("{name}.takeo"));

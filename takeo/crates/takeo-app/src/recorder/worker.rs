@@ -229,6 +229,7 @@ fn begin(sh: &Shared, req: &Request) -> Result<Started, CaptureError> {
                 system_audio: req.system_audio,
                 dir: dir.dir.clone(),
                 prefix: prefix.clone(),
+                view: None,
             })
         });
     match rec {

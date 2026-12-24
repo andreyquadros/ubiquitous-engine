@@ -15,6 +15,7 @@ fn config(dir: &Path, source: Source) -> RecordConfig {
         system_audio: true,
         dir: dir.into(),
         prefix: "take-1".into(),
+        view: None,
     }
 }
 

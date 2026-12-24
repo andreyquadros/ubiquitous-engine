@@ -40,6 +40,14 @@ use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
 
 pub use sources::{displays, permission, request_permission, thumbnail, windows};
 
+pub fn preview_camera(_: &str, _: CameraView) -> Result<Box<dyn Send>> {
+    Err(CaptureError::Device("a câmera não pode ser mostrada".into()))
+}
+pub fn listen_system() -> Result<Box<dyn Level>> {
+    Err(CaptureError::Backend(
+        "o som do computador não pode ser ouvido".into(),
+    ))
+}
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
     camera::cameras().map_err(backend)
 }

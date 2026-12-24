@@ -40,6 +40,7 @@ fn config(dir: &std::path::Path) -> RecordConfig {
         system_audio: true,
         dir: dir.into(),
         prefix: "take-1".into(),
+        view: None,
     }
 }
 /// A session with every part but the devices.

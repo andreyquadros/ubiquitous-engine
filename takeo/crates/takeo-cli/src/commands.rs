@@ -166,6 +166,7 @@ fn record(r: Record) -> Result<()> {
         system_audio: r.system_audio,
         dir: dir.dir.clone(),
         prefix: dir.next_prefix(),
+        view: None,
     });
     let recording = match started {
         Ok(s) => s,

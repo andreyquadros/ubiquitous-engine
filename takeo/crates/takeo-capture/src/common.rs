@@ -1061,6 +1061,7 @@ mod tests {
             system_audio: false,
             dir: dir.into(),
             prefix: "take-1".into(),
+            view: None,
         };
         let shared = Session::shared(&cfg, Rect::new(0.0, 0.0, 200.0, 100.0), 1.0).unwrap();
         shared.clock.anchor(0);

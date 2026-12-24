@@ -30,6 +30,7 @@ fn records_pauses_and_returns_a_take() {
             system_audio: false,
             dir: dir.path().into(),
             prefix: "take-1".into(),
+            view: None,
         })
         .unwrap();
         std::thread::sleep(Duration::from_millis(1000));

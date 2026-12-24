@@ -166,6 +166,7 @@ fn config(source: Source, dir: &Path, sound: bool) -> RecordConfig {
         system_audio: sound,
         dir: dir.into(),
         prefix: "take-1".into(),
+        view: None,
     }
 }
 /// `None` says that this machine cannot record.

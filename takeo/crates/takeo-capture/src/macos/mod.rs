@@ -54,6 +54,14 @@ fn granted(p: Permission) -> bool {
     permission(p) == PermissionState::Granted
 }
 
+pub fn preview_camera(_: &str, _: CameraView) -> Result<Box<dyn Send>> {
+    Err(CaptureError::Device("a câmera não pode ser mostrada".into()))
+}
+pub fn listen_system() -> Result<Box<dyn Level>> {
+    Err(CaptureError::Backend(
+        "o som do computador não pode ser ouvido".into(),
+    ))
+}
 pub fn cameras() -> Result<Vec<DeviceInfo>> {
     av::devices(Kind::Camera)
 }

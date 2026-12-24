@@ -8,8 +8,8 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use takeo_ai::{Ai, AiConfig, AiError, Provider};
 use takeo_capture::{
-    CaptureError, DeviceInfo, DisplayInfo, Permission, PermissionState, RecordConfig, Recording, Source,
-    WindowInfo,
+    CameraView, CaptureError, DeviceInfo, DisplayInfo, Level, Permission, PermissionState, RecordConfig,
+    Recording, Source, WindowInfo,
 };
 use takeo_core::model::{Project, Take};
 use takeo_engine::{Opened, ProjectDir};
@@ -41,6 +41,12 @@ pub trait Platform: Send + Sync + 'static {
     }
     fn thumbnail(&self, s: &Source, max_side: u32) -> Captured<Picture> {
         takeo_capture::thumbnail(s, max_side)
+    }
+    fn preview_camera(&self, id: &str, view: CameraView) -> Captured<Box<dyn Send>> {
+        takeo_capture::preview_camera(id, view)
+    }
+    fn listen_system(&self) -> Captured<Box<dyn Level>> {
+        takeo_capture::listen_system()
     }
     fn start(&self, cfg: RecordConfig) -> Captured<Box<dyn Recording>> {
         takeo_capture::start(cfg)
