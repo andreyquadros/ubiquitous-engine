@@ -84,7 +84,7 @@ crate::messages! {
     Captions: "Legendas", "Captions";
     CaptionsHelp: "Feitas a partir da sua voz.", "Made from your voice.";
     Highlights: "Destaques animados", "Animated highlights";
-    HighlightsHelp: "Motion graphics nos pontos principais: frases, números e listas que entram junto com a sua voz. Precisa da sua voz em texto: ligue em Legendas e voz.", "Motion graphics at the main points: sentences, numbers and lists that come in with your voice. Needs your speech turned into text, under Captions and voice.";
+    HighlightsHelp: "Animações nos pontos principais: frases, números, listas e comparações que entram junto com a sua voz. Precisa da sua voz em texto: ligue em Legendas e voz. Em português, inglês e espanhol; com a sua chave de IA, em qualquer idioma.", "Motion graphics at the main points: sentences, numbers, lists and comparisons that come in with your voice. Needs your speech turned into text, under Captions and voice. In Portuguese, English and Spanish; with your AI key, in any language.";
     Opening: "Abertura com o título", "Opening with the title";
     Closing: "Encerramento com a sua marca", "Closing with your brand";
     Music: "Música de fundo", "Background music";
@@ -126,7 +126,7 @@ crate::messages! {
     Speech: "Idioma da sua voz", "Language you speak";
     Detect: "Detectar sozinho", "Detect it";
 
-    AiIntro: "Com uma chave sua, o Takeo escreve títulos, capítulos e textos, e você pode pedir mudanças conversando. Sem ela, todo o resto funciona.", "With a key of your own, Takeo writes titles, chapters and texts, and you can ask for changes by chatting. Without it, everything else works.";
+    AiIntro: "Com uma chave sua, o Takeo escreve títulos, capítulos e textos, e você pode pedir mudanças conversando. Sem ela, todo o resto funciona; os destaques animados, só em português, inglês e espanhol.", "With a key of your own, Takeo writes titles, chapters and texts, and you can ask for changes by chatting. Without it, everything else works; animated highlights only in Portuguese, English and Spanish.";
     UseAi: "Usar inteligência artificial", "Use artificial intelligence";
     Provider: "Serviço", "Service";
     Other: "Outro, compatível com OpenAI", "Other, OpenAI compatible";

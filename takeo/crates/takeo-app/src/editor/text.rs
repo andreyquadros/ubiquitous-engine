@@ -534,7 +534,7 @@ crate::messages! {
     AutoNote: "Algum pedido especial?", "Any special request?";
     AutoNoteHint: "Ex.: mais dinâmico, para iniciantes", "E.g. more dynamic, for beginners";
     AutoBegin: "Editar o vídeo", "Edit the video";
-    AutoKeeps: "O que você fez à mão fica.", "What you did by hand stays.";
+    AutoKeeps: "Seus cortes e mudanças ficam; zooms e elementos apagados podem voltar.", "Your cuts and changes stay; deleted zooms and elements can come back.";
     AutoRunning: "Editando o vídeo", "Editing the video";
     AutoRunningHint: "Você pode cancelar: nada muda até terminar.", "You can cancel: nothing changes until it ends.";
     StageAnalyze: "Analisar som e movimentos", "Analyze sound and movements";
@@ -557,8 +557,8 @@ crate::messages! {
     DidFasts: "{n} esperas aceleradas", "{n} waits sped up";
     DidZoom: "1 zoom criado", "1 zoom created";
     DidZooms: "{n} zooms criados", "{n} zooms created";
-    DidHighlight: "1 destaque animado nos pontos principais", "1 animated highlight at the main points";
-    DidHighlights: "{n} destaques animados nos pontos principais", "{n} animated highlights at the main points";
+    DidHighlight: "1 destaque animado: confira o que ele diz", "1 animated highlight: check what it says";
+    DidHighlights: "{n} destaques animados: confira o que cada um diz", "{n} animated highlights: check what each one says";
     SeeResult: "Assistir", "Watch it";
 
     // --- export

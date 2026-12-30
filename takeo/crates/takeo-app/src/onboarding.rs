@@ -32,6 +32,7 @@ crate::messages! {
     Voice: "Legendas sem internet", "Captions without the internet";
     VoiceHelp: "Baixe um modelo para transformar a sua voz em texto neste computador. O download continua enquanto você usa o Takeo.", "Download a model to turn your voice into text on this computer. It keeps downloading while you use Takeo.";
     NoCaptions: "Não quero legendas", "I don't want captions";
+    Without: "Sem legendas, sem destaques animados e sem corte por palavras.", "No captions, no animated highlights and no cutting by words.";
     Later: "Você pode baixar depois, em Configurações.", "You can download it later, in Settings.";
     Done: "Pronto para gravar", "Ready to record";
     DoneHelp: "Antes de gravar, você escolhe e testa a câmera e o microfone. Durante a gravação, o tempo e os botões ficam na tela, e não aparecem no vídeo.", "Before recording, you choose and test the camera and the microphone. While you record, the time and the buttons stay on the screen, and do not show in the video.";
@@ -248,6 +249,10 @@ fn captions(ui: &mut Ui, shell: &mut Shell, voice: &mut Voice) {
             crate::widgets::switch(ui, &mut off, t(K::NoCaptions));
             ui.label(RichText::new(t(K::NoCaptions)).size(13.0).color(Tokens::TEXT2));
         });
+        if off {
+            ui.add_space(2.0);
+            ui.label(RichText::new(t(K::Without)).size(13.0).color(Tokens::TEXT3));
+        }
         s.mode = match (off, s.mode) {
             (true, _) => SpeechMode::Off,
             (false, SpeechMode::Off) => SpeechMode::Local,

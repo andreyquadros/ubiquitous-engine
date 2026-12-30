@@ -328,20 +328,24 @@ fn transcribe(
         Transcriber::Local(id) => {
             let Some(model) = takeo_speech::installed(&req.models_dir, id) else {
                 return Ok(Err(
-                    "Sem legendas: o modelo de voz ainda não foi baixado. Baixe-o nas configurações e refaça a edição."
+                    "Sem legendas nem destaques animados no que ainda não foi transcrito: o modelo de voz ainda não foi baixado. Baixe-o nas configurações e refaça a edição."
                         .into(),
                 ));
             };
             match takeo_speech::transcribe(&model, samples, lang, progress, cancel) {
                 Ok(t) => Ok(Ok(t)),
                 Err(SpeechError::Cancelled) => Err(Error::Cancelled),
-                Err(e) => Ok(Err(format!("Sem legendas: a transcrição falhou ({e})."))),
+                Err(e) => Ok(Err(format!(
+                    "Sem legendas nem destaques animados no que ainda não foi transcrito: a transcrição falhou ({e})."
+                ))),
             }
         }
         Transcriber::Cloud(config) => match Ai::new(config.clone()).transcribe(samples, lang, cancel) {
             Ok(t) => Ok(Ok(t)),
             Err(AiError::Cancelled) => Err(Error::Cancelled),
-            Err(e) => Ok(Err(format!("Sem legendas: a transcrição na nuvem falhou ({e})."))),
+            Err(e) => Ok(Err(format!(
+                "Sem legendas nem destaques animados no que ainda não foi transcrito: a transcrição na nuvem falhou ({e})."
+            ))),
         },
     }
 }

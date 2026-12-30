@@ -35,7 +35,7 @@ ou para [Windows](https://github.com/andreyquadros/ubiquitous-engine/releases/do
 - **Legenda** com reconhecimento de voz no próprio computador, em cinco estilos.
 - **Webcam do seu jeito**: oito estilos prontos, ou o formato (redondo, quadrado, retangular), os cantos, o contorno de
   uma ou duas cores e a sombra que você escolher.
-- **Animações**: textos, tarjas, chamadas, setas, destaques, áreas ocultas, cartões, transições e gráficos em movimento.
+- **Animações**: textos, tarjas, chamadas, setas, holofotes, áreas ocultas, cartões, transições e gráficos em movimento.
 - **Fundos** para a gravação: paisagens que já vêm no programa, cores ou uma imagem sua.
 - **IA com a sua chave** (Anthropic, OpenAI, Gemini, Groq ou servidor compatível): melhora os cortes, cria títulos,
   capítulos e animações, traduz as legendas e edita por conversa.
@@ -50,22 +50,38 @@ de poucas palavras, no lugar em que esconde menos a imagem. Quando nada acontece
 inteiro.
 
 - **No editor**, cada destaque é um elemento comum: mude o tipo, o texto, o ícone e a cor, arraste, aumente ou apague.
-  Para pôr um à mão, use Adicionar > Destaque.
+  Para pôr um à mão, use Adicionar > Destaque. Um destaque que você apagou volta se você clicar em "Edição automática" de
+  novo.
 - **Para ficar sem eles**, desligue "Destaques animados" na janela da edição automática ou em Configurações, ou use
   `--no-highlights` na linha de comando.
-- **Precisam da transcrição** (baixe o reconhecimento de voz em Configurações) e de uma fala em português, inglês ou
-  espanhol. Com a sua chave, a IA escolhe os pontos em qualquer idioma e resume cada um com as próprias palavras, e o
-  Takeo confere se os números que ela escreve foram ditos.
-- **Se você corta ou corrige a fala**, o destaque feito com ela acompanha: sai do vídeo quando as palavras saem, volta
-  quando elas voltam, e muda quando você corrige uma palavra na transcrição.
+- **Precisam da sua voz em texto** (em Configurações, abra "Legendas e voz", escolha "Neste computador" e baixe um
+  modelo) e de uma fala em português, inglês ou espanhol. Com a sua chave, a IA escolhe os pontos em qualquer idioma e
+  resume cada um com as próprias palavras. O Takeo confere se os números que ela escreve com algarismos foram ditos; os
+  que ela escreve por extenso, como "um terço" ou "milhões", confira você.
+- **O que não foi bem ouvido costuma ficar de fora.** Quando a voz vira texto neste computador, o Takeo sabe quanta
+  certeza tem de cada palavra e não faz destaque com uma palavra de que duvida. Ele não confere isso nos destaques que a
+  IA escolhe nem na voz transcrita na internet: neles, uma palavra mal ouvida pode aparecer. Se aparecerem poucos
+  destaques, corrija as palavras erradas da transcrição e clique em "Edição automática" de novo, ou ponha um à mão.
+- **Se você corta ou corrige a fala**, o destaque feito com ela acompanha: sai do vídeo quando a frase sai, volta quando
+  ela volta, e costuma mudar quando você corrige na transcrição uma palavra que está escrita nele. Depois de corrigir, ou
+  de cortar só uma parte da frase, confira o que ele diz. Um destaque que você pôs à mão fica no vídeo, e um que você já
+  mudou não muda sozinho: corrija ou apague no editor.
 - **Senhas e documentos**: quando você diz uma senha, um código ou o número de um documento, de um cartão ou de um
   telefone, em português, inglês ou espanhol, o Takeo procura não fazer destaque disso. Ele pode deixar passar algum, e o
   áudio e as legendas continuam com o que foi dito: confira os três antes de publicar.
-- **Quanto acerta**, sem IA: em 16 narrações escritas por uma IA para este teste, que não são gravações de pessoas, 87%
-  dos destaques estavam em pontos que a mesma IA tinha marcado como os que um editor escolheria, 11% não faziam
-  diferença e 2% não deviam existir. Isso mede os pontos escolhidos, não como cada texto foi escrito: depois da medida, a
-  escrita de alguns foi corrigida. As narrações estão em `crates/takeo-core/src/autoedit/peaks/narrations.json`, e um
-  teste falha se uma mudança baixar os acertos de 80%.
+- **Quanto acerta**, sem IA. A última medida usou 12 narrações que uma IA escreveu para este teste; não são gravações de
+  pessoas, e nelas todas as palavras chegaram certas ao Takeo. Foram 69 destaques:
+  - **O lugar:** 87% estavam em pontos que a mesma IA tinha marcado como os que um editor escolheria, 13% não faziam
+    diferença e nenhum estava em um lugar errado. Nas duas medidas anteriores, 2 de 92 e 5 de 75 estavam.
+  - **O texto:** para dois leitores, também de IA, cerca de 6 em cada 10 estavam prontos, 3 em cada 10 diziam pouco e 1 em
+    cada 8 dizia algo errado. Parte desses textos foi corrigida depois da medida.
+  - **As palavras trocadas:** em outro teste, vozes sintéticas leram 16 narrações e o menor modelo de voz do Takeo as
+    transcreveu. De 34 destaques, 4 mostravam uma palavra ou um número que ninguém disse. As regras foram ajustadas com
+    essas mesmas vozes; com a voz de uma pessoa, ainda não foi medido.
+
+  Leia cada destaque antes de publicar. Essas narrações estão em
+  `crates/takeo-core/src/autoedit/peaks/narrations.json` com as 28 das duas anteriores, e um teste falha se uma mudança
+  baixar de 80% os acertos de lugar.
 
 ## Privacidade
 

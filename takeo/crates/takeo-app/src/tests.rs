@@ -105,6 +105,18 @@ fn the_first_steps() {
             h.run_steps(3);
             look(&mut h, &format!("first-{p:?}-{name}"));
         }
+        // What goes with the captions is said there.
+        h.state_mut().onboarding.go(Page::Voice);
+        h.run_steps(3);
+        let (none, lost) = match lang {
+            Lang::PtBr => ("Não quero legendas", "sem destaques animados"),
+            _ => ("I don't want captions", "no animated highlights"),
+        };
+        assert!(h.query_by_label_contains(lost).is_none());
+        h.get_by_role_and_label(Role::Switch, none).click();
+        h.run_steps(6);
+        assert!(h.query_by_label_contains(lost).is_some());
+        look(&mut h, &format!("first-Voice-without-{name}"));
     });
 }
 

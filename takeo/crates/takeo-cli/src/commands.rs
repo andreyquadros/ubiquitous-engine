@@ -353,7 +353,7 @@ fn request(e: &Edit) -> Result<AutoRequest> {
             }
             None => {
                 eprintln!(
-                    "aviso: sem modelo de voz instalado, o vídeo sai sem legendas (veja --speech-model)"
+                    "aviso: sem modelo de voz instalado, o que ainda não foi transcrito fica sem legendas e sem destaques animados (veja --speech-model)"
                 );
                 Transcriber::Off
             }

@@ -84,9 +84,9 @@ const ENGLISH: &[(&str, &str)] = &[
     ("A câmera de “{}” não pôde ser centralizada no rosto: {}.", "The camera of “{}” could not be centred on the face: {}."),
     ("{} sugestões da IA não couberam na edição e ficaram de fora.", "{} suggestions of the AI did not fit the edit and were left out."),
     ("A IA não participou da edição: {}.", "The AI took no part in the edit: {}."),
-    ("Sem legendas: o modelo de voz ainda não foi baixado. Baixe-o nas configurações e refaça a edição.", "No captions: the voice model has not been downloaded yet. Download it in the settings and run the edit again."),
-    ("Sem legendas: a transcrição falhou ({}).", "No captions: the transcription failed ({})."),
-    ("Sem legendas: a transcrição na nuvem falhou ({}).", "No captions: the cloud transcription failed ({})."),
+    ("Sem legendas nem destaques animados no que ainda não foi transcrito: o modelo de voz ainda não foi baixado. Baixe-o nas configurações e refaça a edição.", "No captions or animated highlights in what is not transcribed yet: the voice model has not been downloaded yet. Download it in the settings and run the edit again."),
+    ("Sem legendas nem destaques animados no que ainda não foi transcrito: a transcrição falhou ({}).", "No captions or animated highlights in what is not transcribed yet: the transcription failed ({})."),
+    ("Sem legendas nem destaques animados no que ainda não foi transcrito: a transcrição na nuvem falhou ({}).", "No captions or animated highlights in what is not transcribed yet: the cloud transcription failed ({})."),
     ("o projeto não tem nenhuma gravação para editar", "the project has no recording to edit"),
     // ------------------------------------------------------------------------------------------ edits
     ("não existe: {}", "does not exist: {}"),
@@ -640,8 +640,8 @@ mod tests {
             "could not read /x/a.mp4: format not supported: unknown audio codec"
         );
         assert_eq!(
-            en("Sem legendas: a transcrição falhou (falta de memória (code 12))."),
-            "No captions: the transcription failed (out of memory (code 12))."
+            en("Sem legendas nem destaques animados no que ainda não foi transcrito: a transcrição falhou (falta de memória (code 12))."),
+            "No captions or animated highlights in what is not transcribed yet: the transcription failed (out of memory (code 12))."
         );
         assert_eq!(
             en("valor inválido: gravação take-1: tamanho do texto fora do intervalo"),
@@ -780,8 +780,9 @@ mod tests {
                 for s in texts(&std::fs::read_to_string(&f).unwrap()) {
                     let portuguese =
                         s.contains(' ') && s.chars().any(|c| "áéíóúâêôãõçàÁÉÍÓÚÂÊÔÃÕÇÀ".contains(c));
-                    // Longer ones are instructions to the models and lists of words, as those with a `|` are.
-                    let words = s.len() > 160 || s.contains('|');
+                    // Longer ones are instructions to the models and lists of words, as those with a `|` or with
+                    // more than one ` / ` are.
+                    let words = s.len() > 160 || s.contains('|') || s.matches(" / ").count() > 1;
                     let known = names.contains(&&*s) || words || english(&s).is_some();
                     if portuguese && !known {
                         missing.push(format!("{}: {s:?}", inside.display()));
