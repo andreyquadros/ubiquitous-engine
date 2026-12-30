@@ -6,6 +6,28 @@ Cada entrega ganha uma seção no alto: frases curtas, para quem usa o Takeo, ca
 primeiro em português e depois em inglês.
 -->
 
+## 30 de dezembro de 2026
+
+- A edição automática agora anima os pontos principais do vídeo: números que contam, listas que se montam, antes e depois lado a lado e frases que entram junto com a sua voz.
+- Você pode mudar cada destaque no editor: o tipo, o texto, o ícone, a cor, o tamanho e o lugar. Para pôr um à mão, clique em “Adicionar” e depois em “Destaque”.
+- Para ficar sem eles, desligue “Destaques animados” na janela da edição automática ou em Configurações.
+- Os destaques precisam do reconhecimento de voz, que você baixa em Configurações, e funcionam em português, inglês e espanhol. Com a sua chave de IA, funcionam em qualquer idioma.
+- Se você corta uma frase ou corrige uma palavra na transcrição, o destaque feito com ela acompanha.
+- Quando você diz uma senha, um código ou o número de um documento, de um cartão ou de um telefone, em português, inglês ou espanhol, o Takeo procura não fazer destaque disso. Ele pode deixar passar algum: confira os destaques, o áudio e as legendas antes de publicar.
+- O que você desliga na edição automática, a IA também não faz mais: zooms, abertura e destaques.
+- Um projeto salvo nesta versão não abre em uma versão mais antiga do Takeo.
+
+### English
+
+- The automatic edit now animates the main points of the video: numbers that count up, lists that build themselves, before and after side by side, and sentences that come in with your voice.
+- You can change each highlight in the editor: its kind, text, icon, color, size and place. To add one yourself, click “Add” and then “Highlight”.
+- If you would rather not have them, turn off “Animated highlights” in the automatic edit window or in Settings.
+- Highlights need speech recognition, which you download in Settings, and work in Portuguese, English and Spanish. With your AI key, they work in any language.
+- When you cut a sentence or correct a word in the transcript, the highlight made from it follows.
+- When you say a password, a code or the number of a document, a card or a phone, in Portuguese, English or Spanish, Takeo tries not to make a highlight of it. It can miss one: check the highlights, the sound and the captions before you publish.
+- What you turn off in the automatic edit, the AI no longer does either: zooms, opening and highlights.
+- A project saved in this version does not open in an older version of Takeo.
+
 ## 24 de dezembro de 2026
 
 - Antes de gravar, você escolhe a câmera, o microfone e o som do computador vendo a sua imagem e o nível de cada som. O botão “Testar” grava alguns segundos e toca de volta para você ouvir.

@@ -27,6 +27,8 @@ ou para [Windows](https://github.com/andreyquadros/ubiquitous-engine/releases/do
   projeto: dá para apagar, mudar a cor ou mover depois.
 - **Edita sozinho**, sem internet e sem chave: cortes de pausas, hesitações e recomeços, zoom nos cliques, zoom que
   segue o mouse, tela cheia durante apresentações, cartão de abertura.
+- **Anima os pontos principais** do que você diz: números que contam até o valor, listas que se montam, antes e depois
+  lado a lado e frases curtas que entram palavra por palavra, junto com a sua voz.
 - **Mostra você quando você só fala**: depois de alguns segundos sem mexer no mouse nem no teclado, a câmera ocupa o
   vídeo inteiro, com o rosto no centro, e a tela volta antes da próxima ação. Slides, quadro branco, uma página que
   acabou de abrir, um vídeo tocando e frases como “reparem nesse gráfico” deixam a tela à vista.
@@ -39,6 +41,31 @@ ou para [Windows](https://github.com/andreyquadros/ubiquitous-engine/releases/do
   capítulos e animações, traduz as legendas e edita por conversa.
 - **Exporta** até 4K e 60 quadros por segundo com os codificadores de hardware do sistema, em 16:9, 9:16, 1:1 e 4:5,
   ou em GIF.
+
+## Destaques animados
+
+A edição automática lê a transcrição e escolhe os pontos principais: um resultado, uma mudança de valor, "não é isto, é
+aquilo", os passos de alguma coisa, o que você anuncia como importante ou diz com mais força. Cada um vira uma animação
+de poucas palavras, no lugar em que esconde menos a imagem. Quando nada acontece na tela, ela pode ocupar o vídeo
+inteiro.
+
+- **No editor**, cada destaque é um elemento comum: mude o tipo, o texto, o ícone e a cor, arraste, aumente ou apague.
+  Para pôr um à mão, use Adicionar > Destaque.
+- **Para ficar sem eles**, desligue "Destaques animados" na janela da edição automática ou em Configurações, ou use
+  `--no-highlights` na linha de comando.
+- **Precisam da transcrição** (baixe o reconhecimento de voz em Configurações) e de uma fala em português, inglês ou
+  espanhol. Com a sua chave, a IA escolhe os pontos em qualquer idioma e resume cada um com as próprias palavras, e o
+  Takeo confere se os números que ela escreve foram ditos.
+- **Se você corta ou corrige a fala**, o destaque feito com ela acompanha: sai do vídeo quando as palavras saem, volta
+  quando elas voltam, e muda quando você corrige uma palavra na transcrição.
+- **Senhas e documentos**: quando você diz uma senha, um código ou o número de um documento, de um cartão ou de um
+  telefone, em português, inglês ou espanhol, o Takeo procura não fazer destaque disso. Ele pode deixar passar algum, e o
+  áudio e as legendas continuam com o que foi dito: confira os três antes de publicar.
+- **Quanto acerta**, sem IA: em 16 narrações escritas por uma IA para este teste, que não são gravações de pessoas, 87%
+  dos destaques estavam em pontos que a mesma IA tinha marcado como os que um editor escolheria, 11% não faziam
+  diferença e 2% não deviam existir. Isso mede os pontos escolhidos, não como cada texto foi escrito: depois da medida, a
+  escrita de alguns foi corrigida. As narrações estão em `crates/takeo-core/src/autoedit/peaks/narrations.json`, e um
+  teste falha se uma mudança baixar os acertos de 80%.
 
 ## Privacidade
 
