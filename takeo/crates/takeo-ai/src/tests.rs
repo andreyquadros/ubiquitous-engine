@@ -8,6 +8,7 @@ use std::net::TcpListener;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use takeo_core::autoedit;
 use takeo_core::geom::Color;
 use takeo_core::model::*;
 use takeo_core::ops::OpError;
@@ -272,13 +273,17 @@ fn fake_by(p: &mut Project, op: &EditOp, by: Origin) -> Result<(), OpError> {
                 return Err(missing());
             }
             p.clips.insert(index, Clip::card(card, duration));
+            if by == Origin::Ai && index == 0 {
+                autoedit::sign_opening(&mut p.clips[0]);
+            }
         }
         EditOp::UpdateCard { id, card } => {
-            p.clips
-                .iter_mut()
-                .find(|c| c.id == id)
-                .ok_or_else(missing)?
-                .source = ClipSource::Card { card }
+            let c = p.clips.iter_mut().find(|c| c.id == id).ok_or_else(missing)?;
+            let untouched = autoedit::untouched_opening(c);
+            c.source = ClipSource::Card { card };
+            if by == Origin::Ai && untouched {
+                autoedit::sign_opening(c);
+            }
         }
         EditOp::DeleteClip { id } => p.clips.retain(|c| c.id != id),
         EditOp::PutZoom { zoom } => {
@@ -723,6 +728,47 @@ fn running_the_director_again_does_not_duplicate_alone() {
 #[test]
 fn running_the_director_again_does_not_duplicate_with_the_real_operations() {
     running_the_director_again_does_not_duplicate(ops::apply_ai);
+}
+
+#[test]
+fn an_opening_that_the_person_changed_stays() {
+    let title = |t: &str| {
+        say(plan(
+            json!([{"op": "title_card", "title": t, "subtitle": "", "kicker": ""}]),
+        ))
+    };
+    let s = Server::new(vec![title("Um"), title("Dois"), title("Três")]);
+    let ai = s.ai(Provider::Anthropic);
+    let again = |p: &Project| {
+        let d = run_by(&ai, p, &DirectorOptions::default(), ops::apply_ai).unwrap();
+        (after_by(p, &d.ops, ops::apply_ai), d.rejected.len())
+    };
+    let words = |p: &Project| match &p.clips[0].source {
+        ClipSource::Card { card } => card.title.clone(),
+        ClipSource::Take { .. } => String::new(),
+    };
+    let (mut p, _) = again(&project());
+    assert_eq!(words(&p), "Um");
+    let mut card = Card::default();
+    if let ClipSource::Card { card: c } = &p.clips[0].source {
+        card = c.clone();
+    }
+    card.title = "Do meu jeito".into();
+    let id = p.clips[0].id.clone();
+    ops::apply(&mut p, &EditOp::UpdateCard { id, card }).unwrap();
+    let (q, refused) = again(&p);
+    assert_eq!(
+        (words(&q).as_str(), q.clips.len(), refused),
+        ("Do meu jeito", 2, 1)
+    );
+    // The model is not even asked for one.
+    assert!(!s.seen()[1].json()["output_config"]
+        .to_string()
+        .contains("title_card"));
+    // Moved to another place, it is still the opening that the person wants.
+    p.clips.swap(0, 1);
+    let (q, _) = again(&p);
+    assert_eq!((words(&q).as_str(), q.clips.len()), ("", 2));
 }
 
 #[test]

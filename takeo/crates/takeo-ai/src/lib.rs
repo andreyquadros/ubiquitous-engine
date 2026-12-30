@@ -234,7 +234,8 @@ impl Ai {
     /// `takeo_core::ops::apply_ai` unless a test says otherwise.
     ///
     /// Running it again replaces the zooms, texts and chapters it had made (`Origin::Ai`), rewrites the opening
-    /// card and does not repeat its cuts, nor cut again what the person brought back.
+    /// card unless the person changed it, and does not repeat its cuts, nor cut again what the person brought
+    /// back.
     pub fn direct_with(
         &self,
         p: &Project,

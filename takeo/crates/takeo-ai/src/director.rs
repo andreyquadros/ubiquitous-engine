@@ -12,7 +12,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::AtomicBool;
-use takeo_core::autoedit::{still_stretches, AutoEditOptions, AutoEditReport, Stage, TakeAnalysis, MIN_FULL};
+use takeo_core::autoedit::{
+    opening_is_free, still_stretches, AutoEditOptions, AutoEditReport, Stage, TakeAnalysis, MIN_FULL,
+};
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::model::*;
 use takeo_core::ops::{EditOp, OpError};
@@ -347,6 +349,11 @@ pub(crate) fn direct(
     apply: Apply,
     cancel: &AtomicBool,
 ) -> Result<Direction> {
+    // The words of an opening that the person changed are theirs.
+    let o = &DirectorOptions {
+        titles: o.titles && opening_is_free(p),
+        ..o.clone()
+    };
     let snap = Snapshot::new(p, telemetry);
     if snap.sentences.is_empty() {
         return Ok(Direction {
