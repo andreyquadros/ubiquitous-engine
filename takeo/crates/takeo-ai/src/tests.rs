@@ -15,6 +15,8 @@ use takeo_core::telemetry::{Button, Click};
 use takeo_core::time::{subtract_ranges, TimeRange, Us, MS, SEC};
 use takeo_core::timeline::TimelineMap;
 
+mod highlight;
+
 const KEY: &str = "sk-segredo-123456";
 
 // -------------------------------------------------------------------------------------------- server

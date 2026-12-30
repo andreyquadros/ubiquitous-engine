@@ -16,6 +16,7 @@ use takeo_core::time::SEC;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Thing {
     Text,
+    Highlight,
     LowerThird,
     Callout,
     Arrow,
@@ -28,8 +29,9 @@ pub enum Thing {
     Pen,
     Board,
 }
-pub const THINGS: [Thing; 12] = [
+pub const THINGS: [Thing; 13] = [
     Thing::Text,
+    Thing::Highlight,
     Thing::LowerThird,
     Thing::Callout,
     Thing::Arrow,
@@ -46,6 +48,7 @@ impl Thing {
     pub fn name(self) -> &'static str {
         t(match self {
             Thing::Text => K::ElText,
+            Thing::Highlight => K::ElHighlight,
             Thing::LowerThird => K::ElLowerThird,
             Thing::Callout => K::ElCallout,
             Thing::Arrow => K::ElArrow,
@@ -76,6 +79,11 @@ impl Thing {
                 text: t(K::NewText).into(),
                 style: TextStyle::default(),
             },
+            Thing::Highlight => OverlayKind::Highlight(Highlight {
+                text: t(K::NewHighlight).into(),
+                icon: "star".into(),
+                ..Default::default()
+            }),
             Thing::LowerThird => OverlayKind::LowerThird {
                 title: t(K::NewName).into(),
                 subtitle: t(K::NewRole).into(),
@@ -145,6 +153,8 @@ impl Thing {
         };
         let (space, len) = match self {
             Thing::Text | Thing::LowerThird | Thing::Progress => (Space::Canvas, 4 * SEC),
+            // Read word by word.
+            Thing::Highlight => (Space::Canvas, 5 * SEC),
             Thing::Board => (Space::Screen, 8 * SEC),
             _ => (Space::Screen, 4 * SEC),
         };

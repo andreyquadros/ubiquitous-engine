@@ -5,6 +5,7 @@ mod camera;
 mod captions;
 mod clip;
 mod elements;
+mod highlight;
 mod look;
 mod pointer;
 pub mod portrait;

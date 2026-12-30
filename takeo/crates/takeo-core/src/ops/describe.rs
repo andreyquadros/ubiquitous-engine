@@ -152,6 +152,7 @@ fn overlay_name(k: &OverlayKind) -> String {
         OverlayKind::Motion { .. } => "Animação".into(),
         OverlayKind::Ink { .. } => "Desenho".into(),
         OverlayKind::Board { .. } => "Quadro branco".into(),
+        OverlayKind::Highlight(h) => format!("Destaque animado{}", quote(&h.text.replace('*', ""))),
     }
 }
 fn layout_name(l: &CameraLayout) -> &'static str {

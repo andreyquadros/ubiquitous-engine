@@ -2,6 +2,8 @@
 //! quotes; the code decides *when*, clamps, refuses and proves each edit on a copy. The worst plan a hostile
 //! transcript can obtain is a bad edit, one undo away.
 
+pub(crate) mod highlight;
+
 use crate::client::{Ask, Client, Effort, Turn};
 use crate::json::{self, clean, clean_lines, text, tokens};
 use crate::snapshot::{breathe, replace_words, words_of, Sentence, Snapshot};
@@ -10,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::AtomicBool;
-use takeo_core::autoedit::{still_stretches, AutoEditOptions, AutoEditReport, TakeAnalysis, MIN_FULL};
+use takeo_core::autoedit::{still_stretches, AutoEditOptions, AutoEditReport, Stage, TakeAnalysis, MIN_FULL};
 use takeo_core::geom::{Color, Rect, Vec2};
 use takeo_core::model::*;
 use takeo_core::ops::{EditOp, OpError};
@@ -96,6 +98,7 @@ enum PlanOp {
     Background {
         landscape: String,
     },
+    Highlight(highlight::Proposal),
 }
 impl PlanOp {
     /// Cuts come before what is checked against the moments that survive them, whatever the order in the answer.
@@ -105,7 +108,9 @@ impl PlanOp {
             PlanOp::CutSpeech { .. } => 1,
             PlanOp::Speed { .. } => 2,
             PlanOp::FullCamera { .. } => 3,
-            _ => 4,
+            // The main points come first, and the smaller texts around them.
+            PlanOp::Highlight(_) => 4,
+            _ => 5,
         }
     }
 }
@@ -187,6 +192,9 @@ fn schema(o: &DirectorOptions, cameras: bool) -> Value {
                 ("title", string("6 words or fewer.")),
             ],
         ));
+    }
+    if o.highlights {
+        ops.push(highlight::schema());
     }
     if o.overlays {
         ops.push(op(
@@ -288,11 +296,18 @@ fn system_prompt(o: &DirectorOptions, cameras: bool) -> String {
              sentence.\n",
         );
     }
+    if o.highlights {
+        s.push_str(highlight::PROMPT);
+    }
     if o.overlays {
-        s.push_str(
-            "- lower_third: when a person or a new topic is introduced; rare.\n- callout: only where the speaker \
-             names a result, a step or a term worth remembering, at most one every 10 seconds.\n",
-        );
+        s.push_str("- lower_third: when a person or a new topic is introduced; rare.\n");
+        s.push_str(if o.highlights {
+            "- callout: a label for something on the screen that is easy to miss, with the click that points at it; \
+             rare.\n"
+        } else {
+            "- callout: only where the speaker names a result, a step or a term worth remembering, at most one every \
+             10 seconds.\n"
+        });
     }
     if o.zooms {
         s.push_str(
@@ -419,6 +434,8 @@ fn no(why: impl Into<String>) -> Refusal {
 enum Family {
     Zooms,
     Overlays,
+    /// These take the place of the ones that the local edit chose too.
+    Highlights,
     Chapters,
 }
 
@@ -437,6 +454,12 @@ struct Board<'a> {
     fixes: BTreeMap<String, Vec<(std::ops::Range<usize>, String)>>,
     ops: Vec<EditOp>,
     title_done: bool,
+    /// The highlights that stay when the plan has none.
+    kept: Vec<Overlay>,
+    /// What is on the screen, looked at when the first highlight comes.
+    stage: Option<Stage>,
+    /// Looked for when the first highlight comes.
+    secrets: Option<highlight::Secrets>,
 }
 
 impl<'a> Board<'a> {
@@ -466,18 +489,20 @@ impl<'a> Board<'a> {
             );
             doc.zooms.retain(|z| !ai(z.origin));
         }
+        let highlight = |o: &Overlay| matches!(o.kind, OverlayKind::Highlight(_));
         if options.overlays {
-            old.insert(
-                Family::Overlays,
-                gone(
-                    p.overlays
-                        .iter()
-                        .filter(|z| ai(z.origin))
-                        .map(|z| &z.id)
-                        .collect(),
-                ),
-            );
-            doc.overlays.retain(|z| !ai(z.origin));
+            let theirs = |o: &Overlay| ai(o.origin) && !highlight(o);
+            let ids = p.overlays.iter().filter(|o| theirs(o)).map(|o| &o.id);
+            old.insert(Family::Overlays, gone(ids.collect()));
+            doc.overlays.retain(|o| !theirs(o));
+        }
+        let mut kept = vec![];
+        if options.highlights {
+            let theirs = |o: &Overlay| o.origin != Origin::Manual && highlight(o);
+            let ids = p.overlays.iter().filter(|o| theirs(o)).map(|o| &o.id);
+            old.insert(Family::Highlights, gone(ids.collect()));
+            kept = p.overlays.iter().filter(|o| theirs(o)).cloned().collect();
+            doc.overlays.retain(|o| !theirs(o));
         }
         if options.chapters {
             old.insert(
@@ -505,6 +530,9 @@ impl<'a> Board<'a> {
             fixes: BTreeMap::new(),
             ops: vec![],
             title_done: false,
+            kept,
+            stage: None,
+            secrets: None,
         }
     }
 
@@ -552,6 +580,7 @@ impl<'a> Board<'a> {
         check(&map)?;
         self.doc = trial;
         self.map = map;
+        self.stage = None;
         self.ops.extend(ops);
         Ok(())
     }
@@ -584,6 +613,7 @@ impl<'a> Board<'a> {
             PlanOp::TitleCard { .. } => o.titles,
             PlanOp::Chapter { .. } => o.chapters,
             PlanOp::LowerThird { .. } | PlanOp::Callout { .. } => o.overlays,
+            PlanOp::Highlight(_) => o.highlights,
             PlanOp::Zoom { .. } => o.zooms,
             PlanOp::Background { .. } => may_restyle(o),
             PlanOp::FullCamera { .. } | PlanOp::FixText { .. } => true,
@@ -688,6 +718,7 @@ impl<'a> Board<'a> {
                     },
                 )
             }
+            PlanOp::Highlight(h) => self.highlight(h),
             PlanOp::Callout {
                 sentence,
                 click,
@@ -981,6 +1012,20 @@ impl<'a> Board<'a> {
             .any(|o| (o - at).abs() < TEXT_EVERY)
         {
             return Err(no("too close to another text"));
+        }
+        let highlights = self
+            .doc
+            .overlays
+            .iter()
+            .filter(|o| matches!(o.kind, OverlayKind::Highlight(_)));
+        let mut there = highlights.flat_map(|o| self.map.shown(o)).collect::<Vec<_>>();
+        if !self.fresh.contains_key(&Family::Highlights) {
+            // Where they are now: what the plan cut before them moved them, and with their words they go away.
+            there.extend(self.kept.iter().flat_map(|o| self.map.shown(o)));
+        }
+        let near = TimeRange::new(at - SEC, at + span.range().len() + SEC);
+        if there.iter().any(|h| h.overlaps(&near)) {
+            return Err(no("too close to a highlight"));
         }
         let overlay = Overlay {
             span,

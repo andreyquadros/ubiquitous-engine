@@ -65,6 +65,7 @@ lado dele.
   --no-zoom            Sem zoom automático
   --no-cards           Sem cartão de abertura
   --no-talk-camera     Sem cortar para a câmera em tela cheia enquanto você só fala
+  --no-highlights      Sem destaques animados nos pontos principais da fala
   --music              Com música de fundo
   --export <arquivo>   Exporta em seguida
   --overwrite          Substitui o arquivo de --export, se ele já existir";
@@ -133,6 +134,7 @@ pub struct Edit {
     pub no_zoom: bool,
     pub no_cards: bool,
     pub no_talk_camera: bool,
+    pub no_highlights: bool,
     pub music: bool,
     pub export: Option<PathBuf>,
     pub overwrite: bool,
@@ -279,6 +281,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
                     Long("no-zoom") => c.no_zoom = true,
                     Long("no-cards") => c.no_cards = true,
                     Long("no-talk-camera") => c.no_talk_camera = true,
+                    Long("no-highlights") => c.no_highlights = true,
                     Long("music") => c.music = true,
                     Long("export") => c.export = Some(path(p)?),
                     Long("overwrite") => c.overwrite = true,
@@ -425,11 +428,15 @@ mod tests {
             panic!()
         };
         assert_eq!((e.ai, e.transcribe), (Some(Provider::OpenAi), Transcribe::Cloud));
-        assert!(!e.no_talk_camera);
+        assert!(!e.no_talk_camera && !e.no_highlights);
         let Ok(Command::Edit(e)) = run("edit v.mp4 --no-talk-camera") else {
             panic!()
         };
-        assert!(e.no_talk_camera && !e.no_zoom);
+        assert!(e.no_talk_camera && !e.no_zoom && !e.no_highlights);
+        let Ok(Command::Edit(e)) = run("edit v.mp4 --no-highlights") else {
+            panic!()
+        };
+        assert!(e.no_highlights && !e.no_captions);
         assert!(run("edit v.mp4 --transcribe cloud").is_err());
         assert!(run("edit v.mp4 --ai nenhuma").unwrap_err().contains("aceita"));
     }

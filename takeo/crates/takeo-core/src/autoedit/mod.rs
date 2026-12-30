@@ -4,12 +4,15 @@
 //! Order matters: words and pauses are cut first, then the timeline is measured, and only then the zooms and the
 //! camera are placed, because how long something stays on screen is what the viewer perceives.
 
+mod peaks;
 mod speech;
 mod talk;
 #[cfg(test)]
 mod tests;
 mod zoom;
 
+pub(crate) use peaks::reword;
+pub use peaks::{numbers_were_said, tell_secrets, tells_a_secret, NoRoom, Stage};
 pub(crate) use speech::ends_sentence;
 pub use speech::levels_from_pcm;
 pub use talk::{still_stretches, uncover};
@@ -50,6 +53,8 @@ pub struct AutoEditOptions {
     pub talk_after: Us,
     /// The recording takes the whole canvas while a slide show or a player covered the display.
     pub full_screen: bool,
+    /// The main points of what is said, as animated words, numbers and lists.
+    pub highlights: bool,
     pub music: bool,
 }
 impl Default for AutoEditOptions {
@@ -70,6 +75,7 @@ impl Default for AutoEditOptions {
             talk_full: true,
             talk_after: 8 * SEC,
             full_screen: true,
+            highlights: true,
             music: false,
         }
     }
@@ -115,6 +121,9 @@ pub struct AutoEditReport {
     /// Moments at which the camera takes the whole picture.
     #[serde(default)]
     pub camera: usize,
+    /// Main points that became an animation.
+    #[serde(default)]
+    pub highlights: usize,
     /// What was deliberately left undone and why, ready to show.
     #[serde(default)]
     pub warnings: Vec<String>,
@@ -179,13 +188,22 @@ fn edit(
     let full = full_spans(project, analyses, opts);
     let aside = steps_aside(project, &map, &runs, &plans, (&layouts, &zooms, &full), opts);
     layouts.extend(once_filmed(project, &map, aside));
+    let highlights = peaks::highlights(project, &map, &runs, (&plans, analyses), &layouts, opts);
+    report.highlights = highlights.len();
+    let drawn = [drawings(project, analyses), highlights].concat();
     let music = music_bed(project, &map, opts);
     report.edited = runs.iter().map(|r| r.out.len()).sum();
     report.zooms = zooms.len();
 
     replace_auto(&mut project.camera_spans, layouts, |s| (&mut s.id, s.origin));
     replace_auto(&mut project.full_spans, full, |s| (&mut s.id, s.origin));
-    let drawn = drawings(project, analyses);
+    if !opts.highlights {
+        // Whoever switches them off wants none that nobody made by hand, and the AI is told not to look at them.
+        let highlight = |o: &Overlay| matches!(o.kind, OverlayKind::Highlight(_));
+        project
+            .overlays
+            .retain(|o| o.origin == Origin::Manual || !highlight(o));
+    }
     replace_auto(&mut project.overlays, drawn, |o| (&mut o.id, o.origin));
     replace_auto(&mut project.zooms, zooms, |z| (&mut z.id, z.origin));
     replace_auto(&mut project.music, music, |m| (&mut m.id, m.origin));

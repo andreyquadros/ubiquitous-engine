@@ -9,6 +9,8 @@ use crate::said::said;
 use egui::TextureId;
 use egui_wgpu::RenderState;
 use parking_lot::{Condvar, Mutex};
+#[cfg(test)]
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use takeo_core::model::Project;
@@ -58,6 +60,11 @@ struct Shared {
     want: Mutex<Wanted>,
     wake: Condvar,
     out: Mutex<Out>,
+    /// How many things were asked for, and how many of them the last picture already has.
+    #[cfg(test)]
+    asked: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    answered: std::sync::atomic::AtomicU64,
 }
 
 /// What the preview says of itself at this moment.
@@ -94,6 +101,10 @@ impl Preview {
             want: Mutex::new(Wanted::default()),
             wake: Condvar::new(),
             out: Mutex::new(Out::default()),
+            #[cfg(test)]
+            asked: Default::default(),
+            #[cfg(test)]
+            answered: Default::default(),
         });
         let gpu = Gpu {
             device: rs.device.clone(),
@@ -119,7 +130,12 @@ impl Preview {
     }
 
     fn want(&self, f: impl FnOnce(&mut Wanted)) {
-        f(&mut self.shared.want.lock());
+        {
+            let mut w = self.shared.want.lock();
+            f(&mut w);
+            #[cfg(test)]
+            self.shared.asked.fetch_add(1, Relaxed);
+        }
         self.shared.wake.notify_one();
     }
     pub fn set_project(&self, p: Arc<Project>) {
@@ -148,6 +164,11 @@ impl Preview {
         self.take();
         #[cfg(test)]
         let drawn = self.shared.out.lock().drawn;
+        #[cfg(test)]
+        let late = {
+            let _want = self.shared.want.lock();
+            self.shared.asked.load(Relaxed) != self.shared.answered.load(Relaxed)
+        };
         let (status, position, playing, frame) = {
             let o = self.shared.out.lock();
             let status = match (&o.error, &self.shown) {
@@ -176,6 +197,8 @@ impl Preview {
             frame,
             #[cfg(test)]
             drawn,
+            #[cfg(test)]
+            late,
         }
     }
     pub fn warnings(&self) -> Vec<String> {
@@ -233,6 +256,9 @@ pub struct Now {
     pub frame: Option<Arc<Frame>>,
     #[cfg(test)]
     pub drawn: u64,
+    /// Something was asked for that is not in the picture yet.
+    #[cfg(test)]
+    pub late: bool,
 }
 
 fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: ProjectDir, p: Arc<Project>) {
@@ -253,6 +279,8 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
     let mut sought = 0;
     loop {
         let playing = play.playing();
+        #[cfg(test)]
+        let asked_so_far;
         let (want, waits) = {
             let mut w = s.want.lock();
             // Nobody took the last picture, as when the window is hidden. What is asked still counts: without the pause
@@ -266,6 +294,10 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
                     Duration::from_millis(500)
                 };
                 s.wake.wait_for(&mut w, nap);
+            }
+            #[cfg(test)]
+            {
+                asked_so_far = s.asked.load(Relaxed);
             }
             (std::mem::take(&mut *w), waits())
         };
@@ -295,6 +327,10 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
         let playing = play.playing();
         due |= size != [0, 0] && (asked || playing || play.needs_repaint());
         if waits || !due {
+            #[cfg(test)]
+            if !due {
+                s.answered.store(asked_so_far, Relaxed);
+            }
             let mut o = s.out.lock();
             if o.playing != playing {
                 o.playing = playing;
@@ -333,6 +369,8 @@ fn run(s: &Shared, ctx: &egui::Context, engine: Arc<dyn Engine>, gpu: Gpu, dir: 
                 o.playing = playing;
             }
         }
+        #[cfg(test)]
+        s.answered.store(asked_so_far, Relaxed);
         repaint();
         if playing {
             // Up to 60 pictures a second; more would only heat the machine.

@@ -46,6 +46,8 @@ pub(super) struct TakePlan {
     pub sentence_ends: Vec<Us>,
     /// Words that stay, disjoint; empty without a transcript.
     pub words: Vec<TimeRange>,
+    /// The same words, as they were written.
+    pub said: Vec<Spoken>,
     /// From the end of a sentence to the start of the next. Without a transcript, wherever the voice stops.
     pub pauses: Vec<TimeRange>,
     /// There is something to look at or to hear although nobody touches anything.
@@ -82,6 +84,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         speech: vec![],
         sentence_ends: vec![],
         words: vec![],
+        said: vec![],
         pauses: vec![],
         to_see: vec![],
         activity,
@@ -289,6 +292,7 @@ pub(super) fn plan(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> TakePl
         overlaps_any(&keep, island) || overlaps_any(&untouched, island) || plan.activity.is_busy(island)
     });
     plan.speech = keep;
+    plan.said = said.into_iter().cloned().collect();
     plan
 }
 
@@ -516,9 +520,10 @@ fn only_voice(v: Vec<TimeRange>, t: &Telemetry, duration: Us) -> Vec<TimeRange> 
 
 // -------------------------------------------------------------------------------------------- the words
 
+#[derive(Debug, Clone)]
 pub(super) struct Spoken {
     pub at: TimeRange,
-    text: String,
+    pub text: String,
     /// Lower case, letters and digits only.
     pub key: String,
     pub ends: bool,
@@ -526,27 +531,37 @@ pub(super) struct Spoken {
 
 fn spoken_words(take: &Take, duration: Us) -> Vec<Spoken> {
     let Some(t) = &take.transcript else { return vec![] };
-    let mut v: Vec<Spoken> = t
-        .words
-        .iter()
-        .filter_map(|w| {
-            let at = plausible(w, duration)?;
-            let key: String = w
-                .text
-                .chars()
-                .filter(|c| c.is_alphanumeric())
-                .flat_map(char::to_lowercase)
-                .collect();
-            (!key.is_empty()).then(|| Spoken {
-                at,
-                key,
-                ends: ends_sentence(&w.text),
-                text: w.text.trim().to_string(),
-            })
-        })
-        .collect();
+    let mut v: Vec<Spoken> = vec![];
+    for w in &t.words {
+        let (key, text) = (key_of(&w.text), w.text.trim());
+        if key.is_empty() {
+            // "20 %" is one word, and so is "50 €". Nothing else without a letter is one.
+            let sign = text.starts_with(['%', '€', '$', '£']);
+            let number = |t: &&mut Spoken| t.text.ends_with(|c: char| c.is_ascii_digit());
+            if let Some(last) = v.last_mut().filter(number).filter(|_| sign) {
+                last.text += text;
+                last.ends |= ends_sentence(text);
+            }
+            continue;
+        }
+        let Some(at) = plausible(w, duration) else {
+            continue;
+        };
+        v.push(Spoken {
+            at,
+            key,
+            ends: ends_sentence(text),
+            text: text.to_string(),
+        });
+    }
     v.sort_by_key(|w| w.at.start);
     v
+}
+pub(super) fn key_of(word: &str) -> String {
+    word.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 /// Recognisers stretch a word over the pause that follows it: capped by a generous speaking rate.
 fn plausible(w: &Word, duration: Us) -> Option<TimeRange> {
@@ -573,7 +588,9 @@ fn words_to_drop(words: &[Spoken], lang: &str, o: &AutoEditOptions) -> Vec<Optio
             let isolated = [before, after].iter().all(|g| *g >= 150 * MS && *g < Us::MAX);
             // Whoever speaks slowly pauses around every word, so the pauses alone prove nothing: the transcript
             // must also have set the word apart from the sentence.
-            let apart = w.text.ends_with(',') && i.checked_sub(1).is_some_and(|j| is_pausing(&words[j].text));
+            // And after a colon it is told: "el secreto es: bueno, bonito y barato".
+            let set = |j: usize| is_pausing(&words[j].text) && !words[j].text.ends_with(':');
+            let apart = w.text.ends_with(',') && i.checked_sub(1).is_some_and(set);
             let soft = isolated && apart && is_soft_filler(&w.key, lang);
             let hard = is_hesitation(&w.key, lang) && !w.text.ends_with('?') && w.at.len() >= MIN_WORD_CUT;
             if soft || hard {
@@ -644,6 +661,22 @@ fn is_double(key: &str, lang: &str) -> bool {
     };
     list.contains(&key)
 }
+/// What says no to the words after it.
+fn denies(key: &str, lang: &str) -> bool {
+    let list: &[&str] = match lang {
+        "en" => &[
+            "not", "never", "no", "dont", "doesnt", "didnt", "isnt", "arent", "wasnt", "werent", "cant",
+            "wont", "shouldnt", "wouldnt", "couldnt",
+        ],
+        "pt" => &["não", "nunca", "nem", "jamais", "sem"],
+        "es" => &["no", "nunca", "ni", "jamás", "sin"],
+        "fr" => &["pas", "jamais", "sans"],
+        "de" => &["nicht", "nie", "kein", "keine", "keinen", "ohne"],
+        "it" => &["non", "mai", "senza"],
+        _ => &[],
+    };
+    list.contains(&key)
+}
 /// Part of a number, a code or a spelled name, where repeating is the content. The articles spelled like "one"
 /// are in it: losing the cut of a stutter is nothing next to teaching a wrong number.
 fn is_dictated(key: &str, lang: &str) -> bool {
@@ -701,6 +734,10 @@ fn mark_retakes(words: &[Spoken], lang: &str, drop: &mut [Option<CutReason>]) {
     while k < live.len() {
         let restart = |n: usize| -> bool {
             if k + 2 * n > live.len() {
+                return false;
+            }
+            // "Não é um plano ruim, é um plano ruim pra você" would say the opposite.
+            if n >= 3 && k > 0 && denies(&word(k - 1).key, lang) {
                 return false;
             }
             let (last, next) = (word(k + n - 1), word(k + n));

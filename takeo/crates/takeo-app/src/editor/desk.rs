@@ -319,13 +319,17 @@ impl Desk {
             ..Default::default()
         };
         let sel = Sel::Overlay(overlay.id.clone());
+        // The entrance hides it at its first instant: show it already in place, with every word there.
+        let there = match overlay.kind {
+            OverlayKind::Highlight(_) => 1500 * MS,
+            _ => 600 * MS,
+        };
         if self.put(EditOp::PutOverlay {
             overlay: Box::new(overlay),
         }) {
             self.select(sel);
-            // The entrance hides it at its first instant: show it already in place.
             if !self.playing {
-                self.show((r.start + 600 * MS).min(r.end - 1));
+                self.show((r.start + there).min(r.end - 1));
             }
         }
     }
@@ -517,7 +521,7 @@ pub fn place(p: &Project, map: &TimelineMap, sel: &Sel, r: TimeRange) -> Option<
         }
         Sel::Overlay(id) => {
             let mut o = find(&p.overlays, |e| e.id == *id)?;
-            o.span = respan(map, &o.span, r);
+            o.take_to(respan(map, &o.span, r));
             EditOp::PutOverlay { overlay: Box::new(o) }
         }
         Sel::Camera(id) => {
@@ -591,6 +595,60 @@ mod tests {
                 (18, 20, 15, CutReason::Manual)
             ]
         );
+    }
+    #[test]
+    fn a_highlight_that_is_moved_still_knows_when_it_is_said() {
+        let mut p = project();
+        p.clips[0].speeds = vec![SpeedSpan {
+            range: TimeRange::new(11 * SEC, 13 * SEC),
+            speed: 2.0,
+            origin: Origin::Manual,
+        }];
+        let beats = vec![300 * MS, 900 * MS, 1700 * MS];
+        for take in [true, false] {
+            let map = TimelineMap::new(&p);
+            let span = match take {
+                true => Span::take_point("a", 12 * SEC, 4 * SEC),
+                false => Span::timeline(SEC, 5 * SEC),
+            };
+            p.overlays = vec![Overlay {
+                id: "h".into(),
+                span: span.clone(),
+                kind: OverlayKind::Highlight(Highlight {
+                    beats: beats.clone(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }];
+            let was = map.resolve(&span)[0];
+            // When each part comes, on the recording.
+            let put = |r: TimeRange| {
+                let Some(EditOp::PutOverlay { overlay }) = place(&p, &map, &Sel::Overlay("h".into()), r)
+                else {
+                    panic!()
+                };
+                let OverlayKind::Highlight(h) = &overlay.kind else {
+                    panic!()
+                };
+                let from = overlay.span.start;
+                (from, h.beats.iter().map(|b| b + from).collect::<Vec<_>>())
+            };
+            let said: Vec<Us> = beats.iter().map(|b| b + span.start).collect();
+            for (a, b) in [
+                (-1500, 0),
+                (-1, 0),
+                (0, 0),
+                (700, 0),
+                (3000, 0),
+                (-300, -300),
+                (900, 900),
+                (0, 1000),
+            ] {
+                let (from, all) = put(TimeRange::new(was.start + a * MS, was.end + b * MS));
+                assert_eq!(all, said, "{a} {b}");
+                assert_eq!(from != span.start, a != 0, "{a} {b}");
+            }
+        }
     }
     #[test]
     fn restoring_a_seam_brings_back_exactly_that() {

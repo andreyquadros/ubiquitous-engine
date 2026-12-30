@@ -135,6 +135,7 @@ fn shoot(r: &mut Renderer, src: &mut Source, w: u32, h: u32, layers: Vec<Draw>) 
                 width: w,
                 height: h,
                 layers,
+                ..Default::default()
             },
             src,
         )
@@ -369,6 +370,7 @@ fn video_round_trips_within_one_code() {
             width: w,
             height: h,
             layers: vec![Draw::Video(Video::new(vref("a"), rect))],
+            ..Default::default()
         };
         assert!(r.render_nv12(&frame, &mut src, 7).expect("rendered").is_none());
         let out = r.flush_nv12().expect("flushed").remove(0);
@@ -789,6 +791,7 @@ fn a_landscape_given_up_while_it_opens_is_no_reason_to_go_on_drawing() {
             width: 1000,
             height: 600,
             layers: vec![Draw::Image(picture)],
+            ..Default::default()
         };
         r.render(&frame, &mut Source::default()).expect("rendered");
     };
@@ -1537,6 +1540,7 @@ fn nv12_ring_is_three_deep_and_keeps_the_order() {
             width: 64,
             height: 36,
             layers: vec![fill(64, 36, gray(i * 30))],
+            ..Default::default()
         };
         let got = r.render_nv12(&f, &mut src, i64::from(i) * 100).expect("rendered");
         assert_eq!(got.is_some(), i >= 2, "frame {i}");
@@ -1567,6 +1571,7 @@ fn impossible_sizes_are_errors() {
         width,
         height,
         layers: vec![],
+        ..Default::default()
     };
     for (w, h) in [(101, 100), (100, 101)] {
         let e = r.render_nv12(&f(w, h), &mut src, 0).expect_err("odd");
@@ -1586,6 +1591,7 @@ fn the_texture_can_be_sampled_and_is_stable() {
         width: w,
         height: 10,
         layers: vec![],
+        ..Default::default()
     };
     let a = r.render(&f(20), &mut src).expect("rendered").1.clone();
     use wgpu::TextureUsages as U;
@@ -1609,6 +1615,7 @@ fn a_lost_device_is_an_error_for_every_renderer_on_it() {
         width: 16,
         height: 16,
         layers: vec![],
+        ..Default::default()
     };
     a.render_rgba(&f, &mut Source::default()).expect("works before");
     gpu.device.destroy();
@@ -1629,6 +1636,7 @@ fn two_renderers_wait_for_one_device_at_the_same_time() {
         width: 16,
         height: 16,
         layers: vec![],
+        ..Default::default()
     };
     std::thread::scope(|s| {
         for _ in 0..4 {
@@ -1797,6 +1805,7 @@ fn hostile_numbers_never_break_a_frame() {
                     width: 32,
                     height: 32,
                     layers,
+                    ..Default::default()
                 };
                 if let Err(e) = r.render_rgba(&f, &mut src) {
                     panic!("{v} {rect:?}: {e}\n{:#?}", f.layers);

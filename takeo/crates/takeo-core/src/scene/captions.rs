@@ -153,13 +153,13 @@ pub fn clear(r: &mut Rect, position: CaptionPosition, others: &[Rect], cv: &Canv
     }
 }
 
-/// Places taken by the captions shown during `t`, for the key badges to stay clear of them.
-pub fn areas(ctx: &SceneContext, during: TimeRange, cv: &Canvas) -> Vec<Rect> {
+/// Places taken by the first `most` captions shown during `t`, for others to stay clear of them.
+pub fn areas(ctx: &SceneContext, during: TimeRange, cv: &Canvas, most: usize) -> Vec<Rect> {
     let from = ctx.cues.partition_point(|c| c.end <= during.start);
     ctx.cues[from..]
         .iter()
         .take_while(|c| c.start < during.end)
-        .take(4)
+        .take(most)
         .map(|c| place(ctx, c, &text_of(ctx, c), cv).area)
         .collect()
 }

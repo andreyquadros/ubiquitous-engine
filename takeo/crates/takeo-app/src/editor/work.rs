@@ -198,6 +198,7 @@ impl Work {
                 camera_layouts: false,
                 full_screen: false,
                 music: false,
+                highlights: false,
                 ..Default::default()
             };
             auto_edit(&mut copy, &analyses, &only);

@@ -161,6 +161,7 @@ fn draw(gpu: Gpu) -> anyhow::Result<Nv12Frame> {
             fill: Paint::Solid(Color::WHITE),
             ..Default::default()
         })],
+        ..Default::default()
     };
     let mut out = r.render_nv12(&frame, &mut NoVideo, 0)?;
     if out.is_none() {

@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         width: 2560,
         height: 1440,
         layers: app_window(),
+        ..Default::default()
     };
     let mut src = Recording(Arc::new(empty(2, 2)));
     r.render_nv12(&app, &mut src, 0)?;
@@ -77,6 +78,7 @@ fn canvas(layers: Vec<Draw>) -> Frame {
         width: W as u32,
         height: H as u32,
         layers,
+        ..Default::default()
     }
 }
 fn save(path: &Path, w: u32, h: u32, data: Vec<u8>) -> Result<(), Box<dyn std::error::Error>> {

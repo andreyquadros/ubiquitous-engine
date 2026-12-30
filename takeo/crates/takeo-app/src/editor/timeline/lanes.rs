@@ -102,19 +102,31 @@ pub fn overlay_icon(k: &OverlayKind) -> &'static str {
         OverlayKind::Ink { .. } => ic::PEN_NIB,
         OverlayKind::Board { .. } => ic::CHALKBOARD,
         OverlayKind::Motion { .. } => ic::SPARKLE,
+        OverlayKind::Highlight(_) => ic::MEGAPHONE,
     }
 }
 /// What the person wrote on it, or what it is.
 pub fn overlay_label(k: &OverlayKind) -> String {
     let own = match k {
-        OverlayKind::Text { text, .. } | OverlayKind::Callout { text, .. } => text.trim(),
-        OverlayKind::LowerThird { title, .. } => title.trim(),
-        _ => "",
+        OverlayKind::Text { text, .. } | OverlayKind::Callout { text, .. } => text.replace('\n', " "),
+        OverlayKind::LowerThird { title, .. } => title.clone(),
+        // Its lines are different things, and the `*` only give a colour.
+        OverlayKind::Highlight(h) => {
+            let said = [&h.text, &h.kicker, &h.detail].map(|s| s.replace('*', ""));
+            let lines = |s: String| {
+                let l: Vec<&str> = s.split('\n').map(str::trim).filter(|l| !l.is_empty()).collect();
+                l.join(" · ")
+            };
+            said.map(lines)
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or_default()
+        }
+        _ => String::new(),
     };
-    if own.is_empty() {
-        overlay_name(k).to_owned()
-    } else {
-        own.replace('\n', " ")
+    match own.trim() {
+        "" => overlay_name(k).to_owned(),
+        own => own.to_owned(),
     }
 }
 /// Of a moment. Most are short, and the whole name of a camera that takes the screen would not fit.
@@ -158,9 +170,8 @@ fn pack(mut items: Vec<Item>, kind: Kind) -> Vec<Lane> {
 impl Lanes {
     pub fn new(doc: &Doc) -> Self {
         let (p, map) = (doc.p(), doc.map());
-        let item = |sel: Sel, span: &Span, icon, label: String| {
-            map.resolve(span)
-                .into_iter()
+        let item = |sel: Sel, at: Vec<TimeRange>, icon, label: String| {
+            at.into_iter()
                 .map(|range| Item {
                     sel: sel.clone(),
                     range,
@@ -175,7 +186,7 @@ impl Lanes {
             .flat_map(|o| {
                 item(
                     Sel::Overlay(o.id.clone()),
-                    &o.span,
+                    map.shown(o),
                     overlay_icon(&o.kind),
                     overlay_label(&o.kind),
                 )
@@ -191,7 +202,7 @@ impl Lanes {
                 };
                 item(
                     Sel::Zoom(z.id.clone()),
-                    &z.span,
+                    map.resolve(&z.span),
                     icon,
                     format!("{}×", number(z.scale as f64, 1)),
                 )
@@ -203,7 +214,7 @@ impl Lanes {
             .flat_map(|f| {
                 item(
                     Sel::Full(f.id.clone()),
-                    &f.span,
+                    map.resolve(&f.span),
                     ic::CORNERS_OUT,
                     t(if f.camera {
                         K::FullWithCamera
@@ -220,7 +231,7 @@ impl Lanes {
             .flat_map(|c| {
                 item(
                     Sel::Camera(c.id.clone()),
-                    &c.span,
+                    map.resolve(&c.span),
                     ic::USER_RECTANGLE,
                     layout_label(&c.layout).into(),
                 )
@@ -276,7 +287,7 @@ impl Lanes {
             .flat_map(|m| {
                 item(
                     Sel::Music(m.id.clone()),
-                    &m.span,
+                    map.resolve(&m.span),
                     ic::MUSIC_NOTES,
                     music_label(&m.path),
                 )

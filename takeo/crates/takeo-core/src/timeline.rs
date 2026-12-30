@@ -3,8 +3,8 @@
 //! The map is rebuilt from the clips whenever they change and is the only place that knows about speed and
 //! cuts: everything else asks it.
 
-use crate::model::{Anchor, Clip, MusicTrack, Project, Span};
-use crate::time::{merge_ranges, subtract_ranges, TimeRange, Us, MS};
+use crate::model::{Anchor, Clip, Highlight, MusicTrack, Origin, Overlay, OverlayKind, Project, Span};
+use crate::time::{merge_ranges, subtract_ranges, TimeRange, Us, MS, SEC};
 
 /// A stretch played without interruption at one speed. A clip with cuts gives several.
 #[derive(Debug, Clone, PartialEq)]
@@ -128,6 +128,58 @@ impl TimelineMap {
             ),
         }
     }
+    /// When each part of a highlight is said, in the finished video, while it is on the screen during `r`. `None` when
+    /// it was taken to another moment, or its end cut short: there it has a pace of its own.
+    pub fn said(&self, o: &Overlay, h: &Highlight, r: TimeRange) -> Option<Vec<Us>> {
+        /// For longer than this it would be an empty panel.
+        const EMPTY: Us = 1200 * MS;
+        if h.beats.iter().all(|b| *b < 0) {
+            return None;
+        }
+        let at = |b: &Us| match &o.span.anchor {
+            Anchor::Timeline => r.start.saturating_add(*b),
+            Anchor::Take { take } | Anchor::TakePoint { take } => {
+                let src = o.span.start.saturating_add(*b);
+                self.source_to_timeline_or_next(take, src).unwrap_or(r.start)
+            }
+        };
+        let all: Vec<Us> = h.beats.iter().map(at).collect();
+        let (first, last) = (all.iter().min()?, all.iter().max()?);
+        (*first <= r.start + EMPTY && *last <= r.end + SEC).then_some(all)
+    }
+    /// Where an element shows up. A highlight that was made of what is said is not shown once a part of it was cut, or it
+    /// would come up over the next subject. It is back with the words. One that a person changed goes with the last of
+    /// them, and stays when it was made, or taken, away from any word.
+    pub fn shown(&self, o: &Overlay) -> Vec<TimeRange> {
+        /// Of a word: enough to tell that it is there.
+        const PART: Us = 50 * MS;
+        /// When the times of the words are not known: it comes in a moment before the first one.
+        const FIRST: Us = 350 * MS;
+        let (OverlayKind::Highlight(h), Anchor::Take { take } | Anchor::TakePoint { take }) =
+            (&o.kind, &o.span.anchor)
+        else {
+            return self.resolve(&o.span);
+        };
+        let said = |b: &Us| {
+            let at = o.span.start.saturating_add(*b);
+            let part = TimeRange::new(at, at.saturating_add(PART));
+            let there = |s: &Segment| s.take.as_deref() == Some(take) && s.src.overlaps(&part);
+            self.segments.iter().any(there)
+        };
+        let shown = self.resolve(&o.span);
+        let all = shown.first().zip(shown.last());
+        let there = match all.map(|(a, b)| TimeRange::new(a.start, b.end)) {
+            None => false,
+            Some(r) if o.origin == Origin::Manual => self.said(o, h, r).is_none() || h.beats.iter().any(said),
+            Some(_) if h.beats.is_empty() => said(&FIRST),
+            Some(_) => h.beats.iter().all(said),
+        };
+        if there {
+            shown
+        } else {
+            vec![]
+        }
+    }
     /// Anchors a timeline range to what is on screen under it, when both ends fall in the same take.
     pub fn anchor(&self, r: TimeRange) -> Span {
         let (a, b) = (self.at(r.start), self.at((r.end - 1).max(r.start)));
@@ -199,8 +251,7 @@ fn kept(c: &Clip) -> Vec<(TimeRange, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Card, Cut, CutReason, Origin, SpeedSpan, Take};
-    use crate::time::SEC;
+    use crate::model::{Card, Cut, CutReason, SpeedSpan, Take};
 
     fn project() -> Project {
         let take = Take {
@@ -255,6 +306,109 @@ mod tests {
             vec![TimeRange::new(6 * SEC, 9 * SEC)]
         );
         assert!(m.resolve(&Span::timeline(11 * SEC, 12 * SEC)).is_empty());
+    }
+    /// Of three words, said 0.3 s, 0.8 s and 1.3 s after it begins, in a take of 20 s that nobody cut.
+    fn highlight(at: Us, origin: Origin) -> Overlay {
+        let beats = vec![300 * MS, 800 * MS, 1300 * MS];
+        Overlay {
+            span: Span::take_point("a", at, 3 * SEC),
+            kind: OverlayKind::Highlight(Highlight {
+                text: "Salve antes de".into(),
+                beats,
+                ..Default::default()
+            }),
+            origin,
+            ..Default::default()
+        }
+    }
+    fn uncut() -> Project {
+        let mut p = project();
+        p.clips = vec![Clip::take("a", 0, 20 * SEC)];
+        p
+    }
+    #[test]
+    fn a_highlight_comes_with_the_voice_while_it_is_there() {
+        let m = TimelineMap::new(&uncut());
+        let said = |o: &Overlay| {
+            let OverlayKind::Highlight(h) = &o.kind else {
+                panic!()
+            };
+            m.said(o, h, m.shown(o)[0])
+        };
+        let words = Some(vec![10_300 * MS, 10_800 * MS, 11_300 * MS]);
+        let taken = |from: Us, to: Us| {
+            let mut o = highlight(10 * SEC, Origin::Manual);
+            o.take_to(Span::take_point("a", from, to - from));
+            said(&o)
+        };
+        assert_eq!(taken(10 * SEC, 13 * SEC), words);
+        // A little to each side, longer and shorter.
+        for (from, to) in [
+            (9100, 12100),
+            (9100, 13000),
+            (10_700, 13_700),
+            (10_700, 13_000),
+            (9500, 10_300),
+        ] {
+            assert_eq!(taken(from * MS, to * MS), words, "{from} {to}");
+        }
+        // Nobody says it there, or it would be empty for too long, or the last words would never be read.
+        for (from, to) in [
+            (14_000, 17_000),
+            (11_400, 14_400),
+            (8000, 13_000),
+            (2000, 5000),
+            (9600, 10_200),
+        ] {
+            assert_eq!(taken(from * MS, to * MS), None, "{from} {to}");
+        }
+        // Somewhere that is not in the recording there is nothing to follow.
+        let mut o = highlight(10 * SEC, Origin::Manual);
+        o.take_to(Span::timeline(10 * SEC, 13 * SEC));
+        assert_eq!(said(&o), None);
+        // On the timeline the times are from where it begins.
+        let mut o = highlight(0, Origin::Manual);
+        o.span = Span::timeline(5 * SEC, 8 * SEC);
+        assert_eq!(said(&o), Some(vec![5300 * MS, 5800 * MS, 6300 * MS]));
+    }
+    #[test]
+    fn a_highlight_goes_with_its_words() {
+        let shown = |o: &Overlay, from: Us, to: Us| {
+            let mut p = uncut();
+            p.clips[0].cuts = vec![Cut::new(from * MS, to * MS, CutReason::Manual)];
+            !TimelineMap::new(&p).shown(o).is_empty()
+        };
+        let [auto, ai, hand] = [Origin::Auto, Origin::Ai, Origin::Manual].map(|o| highlight(10 * SEC, o));
+        // Pauses around it, and the end of a word.
+        for (from, to) in [(5000, 10_250), (11_600, 15_000), (10_400, 10_750)] {
+            for o in [&auto, &ai, &hand] {
+                assert!(shown(o, from, to), "{from} {to}");
+            }
+        }
+        // One of the words, or the first, or the last: what somebody wrote by hand is still theirs.
+        for (from, to) in [(10_700, 11_200), (5000, 10_600), (11_200, 15_000)] {
+            for (o, stays) in [(&auto, false), (&ai, false), (&hand, true)] {
+                assert_eq!(shown(o, from, to), stays, "{from} {to} {:?}", o.origin);
+            }
+        }
+        // All of them, with what is around or without it.
+        for (from, to) in [(10_200, 11_700), (5000, 15_000)] {
+            for o in [&auto, &ai, &hand] {
+                assert!(!shown(o, from, to), "{from} {to} {:?}", o.origin);
+            }
+        }
+        // Taken where nobody says it, it has nothing to do with them.
+        let mut far = hand.clone();
+        far.take_to(Span::take_point("a", 15 * SEC, 3 * SEC));
+        assert!(shown(&far, 5000, 14_000));
+        // Without times, what counts is where it begins.
+        let mut plain = auto.clone();
+        if let OverlayKind::Highlight(h) = &mut plain.kind {
+            h.beats.clear();
+        }
+        assert!(shown(&plain, 10_500, 15_000) && !shown(&plain, 10_200, 10_600));
+        plain.origin = Origin::Manual;
+        assert!(shown(&plain, 10_200, 10_600));
     }
     #[test]
     fn slivers_between_cuts_do_not_flash() {

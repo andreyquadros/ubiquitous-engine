@@ -26,6 +26,7 @@ use takeo_core::time::TimeRange;
 use takeo_engine::{AutoOutcome, CameraMoments, ExportProgress, Stage};
 
 mod camera;
+mod highlight;
 
 // ------------------------------------------------------------------------------------------ stand-in
 
@@ -311,6 +312,7 @@ impl Engine for Fake {
                 sped_up: 3,
                 zooms: 9,
                 camera: 4,
+                highlights: 5,
                 warnings: vec![MUTED.into()],
             },
             summary: "Dei um título a cada parte e destaquei o botão de exportar.".into(),
@@ -550,8 +552,8 @@ impl Rig {
                 preview::Status::Loading => false,
                 preview::Status::Failed(_) => true,
                 preview::Status::Ready => {
-                    let still =
-                        now.playing || now.drawn == drawn && now.position == self.h.state().e.desk.playhead;
+                    let there = now.position == self.h.state().e.desk.playhead;
+                    let still = now.playing || !now.late && now.drawn == drawn && there;
                     drawn = now.drawn;
                     still
                 }
@@ -816,6 +818,24 @@ impl Rig {
     }
     fn picture(&self) -> egui::Rect {
         self.h.get_by_label(t(K::Preview)).rect()
+    }
+    fn places(&mut self) -> geometry::Places {
+        let now = self.h.state_mut().e.preview.poll().frame.unwrap();
+        geometry::Places::of(&now, self.p().takes.first())
+    }
+    /// Writes over all that a field had.
+    fn write(&mut self, field: &str, text: &str) {
+        use egui::accesskit::Role;
+        let one = self.h.query_by_role_and_label(Role::TextInput, field);
+        let field = one.unwrap_or_else(|| self.h.get_by_role_and_label(Role::MultilineTextInput, field));
+        field.click();
+        self.settle();
+        self.key(Modifiers::COMMAND, Key::A);
+        match text {
+            "" => self.h.key_press(Key::Backspace),
+            text => self.h.event(egui::Event::Text(text.into())),
+        }
+        self.settle();
     }
 }
 fn at(r: egui::Rect, x: f32, y: f32) -> Pos2 {

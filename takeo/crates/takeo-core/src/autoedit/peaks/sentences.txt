@@ -1,0 +1,1025 @@
+# Sentences, and what the automatic edit puts on the screen when somebody says each one in the middle of a lesson.
+#
+# = is shown however it is said, ! only when it is said with force, and - never. Then come the small line, the text and
+# the detail, with a / between the lines of a list or of a comparison.
+
+# What turns a sentence around is never left out of what is shown of it.
+pt: Nunca misture estas três coisas: água sanitária, vinagre e álcool.
+= Nunca misture estas três coisas | Água sanitária / Vinagre / Álcool |
+pt: Evite três coisas: açúcar, fritura e refrigerante.
+= Evite três coisas | Açúcar / Fritura / Refrigerante |
+pt: Você nunca deve fazer três coisas: abrir anexo, clicar em link e passar seus dados.
+= Você nunca deve fazer três coisas | Abrir anexo / Clicar em link / Passar seus dados |
+pt: São três regras: não correr, não gritar e não empurrar.
+= Três regras | Não correr / Não gritar / Não empurrar |
+pt: Temos três opções: sem açúcar, sem glúten e sem lactose.
+= Três opções | Sem açúcar / Sem glúten / Sem lactose |
+pt: Os 3 erros mais comuns são não medir, não anotar e não revisar.
+= 3 erros mais comuns | Não medir / Não anotar / Não revisar |
+pt: O segredo não é trabalhar mais horas por dia.
+- nothing
+pt: Cuidado pra não apagar a pasta errada.
+= Cuidado | Não apagar a pasta *errada* |
+pt: A dica é não abrir o arquivo direto do email.
+= Dica | Não abrir o *arquivo* direto do email |
+pt: Por favor, não apague essa pasta.
+!  | Por *favor*, não apague essa pasta |
+pt: Nem sempre o mais caro é o melhor.
+!  | Nem sempre o mais caro é o *melhor* |
+pt: Quem não tem 100 mil reais guardados não deveria largar o emprego.
+- nothing
+en: Never mix these three things: bleach, vinegar and alcohol.
+= Never mix these three things | Bleach / Vinegar / Alcohol |
+en: There are three rules: don't run, don't shout and don't push.
+= Three rules | Don't run / Don't shout / Don't push |
+en: Be careful not to delete the original file.
+= Careful | Not to delete the original *file* |
+en: The trick is to not stir it.
+= The secret | To not *stir* it |
+en: What works isn't luck.
+=  | What works isn't *luck* |
+en: The secret to a good pizza isn't the flour.
+- nothing
+en: You should never pay more than 20 dollars for this.
+= You should never pay more than | $20 |
+es: Nunca hagan tres cosas: abrir archivos, dar clic en enlaces y compartir sus datos.
+= Nunca hagan tres cosas | Abrir archivos / Dar clic en enlaces / Compartir sus datos |
+es: Son tres reglas: no correr, no gritar y no empujar.
+= Tres reglas | No correr / No gritar / No empujar |
+es: Por favor no abran ese archivo.
+!  | Por favor no abran ese *archivo* |
+es: Tengan cuidado de no tocar la placa caliente.
+= Cuidado | No tocar la placa *caliente* |
+
+# The words beside a number that say how much of it there is.
+pt: Menos de 10% das pessoas terminam o curso.
+= Menos de | 10% | das pessoas terminam o curso
+pt: Nem 10% das pessoas leem o contrato.
+= Nem | 10% | das pessoas leem o contrato
+pt: Até 40% dos erros vêm da digitação.
+= Até | 40% | dos erros vêm da digitação
+pt: Esse plano custa 30% a menos.
+= Esse plano custa | 30% | a menos
+pt: A cada 5 minutos o sistema salva sozinho.
+! A cada | 5 minutos | o sistema salva sozinho
+pt: Custa 50 reais sem o frete.
+= Custa | R$ 50 | sem o frete
+en: Fewer than 10% of students finish the course.
+= Fewer than | 10% | of students finish the course
+en: Women earn 20% less.
+= Women earn | 20% | less
+en: It takes no more than 5 minutes.
+= It takes no more than | 5 minutes |
+es: Menos del 10% de la gente termina el curso.
+= Menos del | 10% | de la gente termina el curso
+
+# Numbers said in several words, and the scale that both halves share.
+pt: Esse curso custa dois mil e quinhentos reais.
+= Esse curso custa | R$ 2.500 |
+pt: Esse curso custa 2 mil e 500 reais.
+= Esse curso custa | R$ 2.500 |
+pt: A gente vendeu três mil e duzentos ingressos.
+! A gente vendeu | 3.200 ingressos |
+pt: O faturamento subiu de 80 para 120 mil reais.
+= O faturamento | R$ 80 mil / R$ 120 mil |
+pt: O custo caiu de 1,2 milhão para 800 mil reais.
+= O custo | R$ 1,2 milhão / R$ 800 mil |
+pt: O custo caiu de 10 mil pra 8 mil reais.
+= O custo | R$ 10 mil / R$ 8 mil |
+pt: O tempo de resposta caiu de 3,5 segundos para 200 milissegundos.
+= O tempo de resposta | 3,5 segundos / 200 milissegundos |
+en: This course costs two thousand five hundred dollars.
+= This course costs | $2,500 |
+en: Revenue went from 5 thousand to 12 thousand dollars a month.
+= Revenue | $5,000 / $12,000 | a month
+en: Revenue went from 80 to 120 thousand dollars.
+= Revenue | $80,000 / $120,000 |
+en: We cut costs from 1.2 million to 800 thousand dollars.
+= We cut costs | $1.2 million / $800,000 |
+en: It costs 49 dollars and 99 cents.
+= It costs | $49.99 |
+es: Este curso cuesta dos mil quinientos pesos.
+= Este curso cuesta | 2.500 pesos |
+es: Pasamos de 5 mil a 12 mil seguidores.
+=  | 5 mil / 12 mil | seguidores
+es: Cuesta 1,500 pesos, pero vale cada centavo.
+= Cuesta | 1,500 pesos |
+
+# A part of a whole.
+pt: De cada 100 reais que entram, 30 reais vão pra imposto.
+=  | R$ 30 de cada R$ 100 | vão pra imposto
+pt: Quatro em cada dez brasileiros têm dívida.
+=  | 4 em cada 10 brasileiros | têm dívida
+pt: De cada 1.000 pessoas, 5 conseguem.
+=  | 5 de cada 1.000 pessoas | conseguem
+en: About 3 out of 4 people quit in the first month.
+=  | 3 out of 4 people | quit in the first month
+es: De cada 100 personas, 5 lo logran.
+=  | 5 de cada 100 personas | lo logran
+
+# Below zero.
+pt: O crescimento foi de -5%.
+= O crescimento foi de | -5% |
+pt: O saldo é de -300 reais.
+! O saldo é de | -R$ 300 |
+en: It's -5 degrees outside.
+!  | It's *-5* degrees outside |
+
+# Two numbers of which the second is not what the first one became.
+pt: A gente tinha 30 inscritos, agora entraram mais 20.
+- nothing
+pt: Eu coloquei 2 colheres de sal e agora 3 colheres de açúcar.
+- nothing
+pt: Ele não ganha 5 mil por mês, ele ganha 5 mil por semana.
+!  | Ele não ganha 5 mil por mês, ele ganha *5 mil por semana* |
+pt: Hoje a gente tem 40 alunos, e eu queria 50.
+!  | Hoje a gente tem 40 alunos, e eu queria *50* |
+en: We had 30 people signed up and now 20 more joined.
+!  | We had 30 people signed up and now 20 more *joined* |
+en: It cost 100 dollars and now there's a 20 dollar fee.
+!  | $20 | fee
+en: I had 200 grams of flour and now 100 grams of sugar.
+- nothing
+es: Tenía 200 gramos de harina y ahora 100 gramos de azúcar.
+!  | Tenía 200 gramos de harina y ahora 100 gramos de *azúcar* |
+
+# And two of which it is.
+pt: O dólar caiu 3%, de 5,80 pra 5,62.
+= O dólar caiu 3% | 5,80 / 5,62 |
+pt: De janeiro pra cá a conta de luz subiu de 180 pra 320 reais.
+=  | R$ 180 / R$ 320 |
+pt: Em 2019 eram 12 funcionários, hoje são 80.
+=  | 12 / 80 | funcionários
+es: Antes tardaba 3 horas y ahora tardo 20 minutos.
+=  | 3 horas / 20 minutos |
+
+# The verb does not make money of what is counted.
+pt: Isso custou 40 vidas.
+= Isso custou | 40 vidas |
+pt: A prova cobra 40 questões.
+! A prova cobra | 40 questões |
+pt: Cobrou 3 vezes a mesma coisa.
+= Cobrou | 3 vezes | a mesma coisa
+
+# It is not told as something that is so.
+pt: É mito que 90% das empresas quebram no primeiro ano.
+- nothing
+pt: Muita gente acha que 90% do cérebro não é usado.
+!  | Muita gente acha que 90% do cérebro não é *usado* |
+pt: Se cair 10%, você perde tudo.
+!  | Se cair 10%, você *perde* tudo |
+pt: É de graça se você indicar 3 amigos.
+!  | De graça se você indicar 3 *amigos* |
+en: It's a myth that we only use 10% of the brain.
+!  | It's a myth that we only use 10% of the *brain* |
+en: It's not true that 90% of startups fail.
+!  | It's not true that *90%* of startups fail |
+es: Es mentira que el 90% de las empresas quiebra.
+- nothing
+
+# Both are true.
+pt: O sistema não é bonito, é verdade, mas funciona.
+- nothing
+en: The course isn't cheap, it's true, but it's worth it.
+- nothing
+es: El curso no es barato, es verdad, pero vale la pena.
+- nothing
+
+# Taken back as soon as it is said.
+pt: O segredo é dormir 4 horas por noite, só que não.
+- nothing
+pt: Você precisa de 10 mil reais pra começar, certo? Errado.
+- nothing
+pt: Você precisa de 10 mil reais pra começar, né? Não precisa.
+- nothing
+pt: O segredo é ter dinheiro, dizem.
+- nothing
+pt: Ele custa 50 reais, quer dizer, 60 reais.
+=  | R$ 60 |
+pt: Aumentou 30 por cento, não, 13 por cento.
+=  | 13% |
+en: The secret is to never sleep, just kidding.
+- nothing
+en: You need 10 thousand dollars to start, right? Wrong.
+- nothing
+en: It went up 30 percent, sorry, 13 percent.
+!  | 13% |
+es: El secreto es no dormir nunca, es broma.
+- nothing
+es: Lo más importante es el precio, ¿verdad? No.
+- nothing
+es: Cuesta 50 pesos, digo, 60 pesos.
+=  | 60 pesos |
+
+# Of somebody, or it opens something.
+pt: Não esqueça de me chamar no 69 99999-1234.
+- nothing
+pt: Liga pra mim no 3535 1234.
+- nothing
+pt: O segredo do cofre é 48 29 13.
+- nothing
+pt: O número do processo é 7001234 89.
+- nothing
+en: Call me at 555 0134 2233.
+- nothing
+en: The door code is 4 8 2 9.
+- nothing
+en: The key is under the mat.
+- nothing
+es: La clave del wifi es girasol azul.
+- nothing
+es: La clave es girasol azul.
+- nothing
+
+# And this opens nothing.
+pt: O segredo do bolo é a manteiga gelada.
+= O segredo | A manteiga *gelada* |
+es: La clave es la constancia.
+= La clave | La *constancia* |
+
+# The parts of a list are written as they were said. A question keeps the word that asks it.
+en: When you escalate there are three things they need, so what was the customer trying to do, what happened instead, and what have you already tried.
+= Three things they need | What was the customer trying to do / What happened instead / What have you already tried |
+pt: Anota três coisas: o que aconteceu, o que você fez e o que você quer.
+= Anota três coisas | O que aconteceu / O que você fez / O que você quer |
+es: Hay tres preguntas: qué pasó, quién lo vio y cuándo fue.
+= Tres preguntas | Qué pasó / Quién lo vio / Cuándo fue |
+# "Um curso só" is not any course, and who it is for is not a part.
+pt: Resumindo, quem trabalha e quer começar hoje, é um curso só, questão todo dia, caderno de erro e revisão com data marcada.
+= Resumindo | Um curso só / Questão todo dia / Caderno de erro / Revisão com data marcada |
+en: So, to wrap things up, one question at a time, a single course, and a notebook with your mistakes.
+= To wrap things up | One question at a time / A single course / A notebook with your mistakes |
+# "Uma e meia" is one thing.
+pt: Duas coisas: leite e meia xícara de açúcar.
+= Duas coisas | Leite / Meia xícara de açúcar |
+pt: Se você põe 2 colheres, essa semana põe uma e meia, na outra põe uma, e o seu paladar se acostuma.
+- nothing
+en: You need two things: an hour and a half and a good chair.
+= You need two things | An hour and a half / A good chair |
+en: So that was 11 minutes and now it's maybe 40 seconds and half of that was me talking.
+=  | 11 minutes / 40 seconds |
+# What is said after "o resto", "acabou" or "e aí sim" is not a part.
+pt: Então é isso, foto boa, preço com conta e a caixa medida, o resto a gente vai ajeitando.
+=  | Foto boa / Preço com conta / A caixa medida |
+pt: Resumindo, soma os gastos, divide pelos trabalhos, põe o seu salário, e aí sim você tem um preço.
+= Resumindo | Soma os gastos / Divide pelos trabalhos / Põe o seu salário |
+en: It works like this, mix it, rest it, bake it, that's it, you have bread.
+=  | Mix it / Rest it / Bake it |
+# "Tem A, que é…, tem B, de… a…, e tem C": only what there is.
+pt: A Era Vargas tem três fases, tem o governo provisório, que vai de 30 a 34, tem o governo constitucional, de 34 a 37, e tem o Estado Novo, que vai de 37 até 45.
+= A Era Vargas tem três fases | Governo provisório / Governo constitucional / Estado Novo |
+en: There are two ways people do this, you've probably heard of it, there's the avalanche, which is you pay the highest interest first, and then there's the snowball, which is you pay the smallest one first.
+= Two ways people do this | Avalanche / Snowball |
+es: Hay tres tipos: hay los que hacen, hay los que miran y hay los que preguntan.
+= Tres tipos | Los que hacen / Los que miran / Los que preguntan |
+# What is said of a part is not another one.
+pt: Traz três coisas: o RG, que é o documento de identidade, o CPF, que muita gente esquece, e o comprovante de endereço.
+= Traz três coisas | RG / CPF / Comprovante de endereço |
+en: You need three things: the key, which is in the drawer, the code, which I sent you, and the badge.
+= You need three things | Key / Code / Badge |
+pt: Aprendi três coisas: que o cliente não lê, que preço baixo não segura ninguém e que contrato é pra amigo também.
+= Aprendi três coisas | O cliente não lê / Preço baixo não segura ninguém / Contrato é pra amigo também |
+# Names go without their articles, and sentences with them.
+pt: Fica assim: o RG, um comprovante de endereço e o último holerite.
+= Fica assim | RG / Comprovante de endereço / Último holerite |
+pt: São três mudanças: o pão sai da mesa, o arroz vira integral e o suco vira fruta.
+= Três mudanças | O pão sai da mesa / O arroz vira integral / O suco vira fruta |
+pt: Existem 3 tipos de pessoas: as que fazem, as que olham e as que perguntam o que aconteceu.
+= 3 tipos de pessoas | As que fazem / As que olham / As que perguntam o que aconteceu |
+en: There are 3 things you need, and that's your hours, your services and your calendar.
+= 3 things you need | Your hours / Your services / Your calendar |
+en: There are three things: it's fast, it's cheap, and it's small.
+= Three things | Fast / Cheap / Small |
+pt: Três coisas, que são água, luz e gás.
+= Três coisas | Água / Luz / Gás |
+# "Olha a data" tells what to do, and "só compra quando" says when.
+pt: Resumindo, pede com 45 dias, começa na segunda, olha a data limite e só compra passagem quando ficar verde.
+= Resumindo | Pede com 45 dias / Começa na segunda / Olha a data limite / Só compra passagem quando ficar verde |
+pt: O mais importante é, olha, o prazo de entrega.
+= O mais importante | O prazo de *entrega* |
+pt: Só que o mais importante é a ordem.
+= O mais importante | A *ordem* |
+# In their order, in one breath.
+pt: São três coisas: a primeira é o preço, a segunda é o prazo e a terceira é a garantia.
+= Três coisas | O preço / O prazo / A garantia |
+pt: Primeiro lava a mão, segundo seca bem e terceiro põe a luva.
+=  | Lava a mão / Seca bem / Põe a luva |
+en: Two rules: the first is to listen and the second is to write it down.
+= Two rules | To listen / To write it down |
+# These ask nothing.
+pt: O que interessa é essa coluninha do lado, que é o que sobrou, porque quanto vendeu todo mundo sabe, agora quanto sobrou, aí é que são elas.
+= O que importa | Essa coluninha do lado, que é o que *sobrou* |
+
+# A formula is written down.
+pt: Aí a fórmula é essa, energia é igual a potência vezes o tempo, acabou, é uma multiplicação.
+= A fórmula | Energia é igual a potência vezes o *tempo* |
+en: The formula is price minus cost.
+= The formula | Price minus *cost* |
+es: La fórmula es base por altura entre dos.
+= La fórmula | Base por *altura* entre dos |
+pt: São duas coisas: o pH da água e a temperatura.
+= Duas coisas | pH da água / Temperatura |
+
+# What is announced and then rated comes after that.
+en: So if you only remember one thing from today, and yes, I do get the irony, it's that memory is not a recording.
+= Just one thing | Memory is not a *recording* |
+pt: Se for pra guardar uma coisa só, e eu sei que é chato, é que contrato protege os dois.
+= Uma coisa só | Contrato protege os *dois* |
+pt: O problema é o cliente, é que ele não lê o contrato.
+= O problema | O *cliente*, é que ele não lê o contrato |
+pt: Resumindo a ópera, pra baixar a conta só tem 2 jeitos.
+! Resumindo | Pra baixar a conta só tem 2 *jeitos* |
+
+# "Não tem conversa" says nothing of what there is.
+pt: Pneu careca não tem conversa, tem o TWI, que é um ressaltinho no meio do pneu.
+- nothing
+pt: Fiado não tem, tá, acabou, tem até a plaquinha ali.
+- nothing
+pt: O curso não tem prova, tem projeto.
+= O curso | Prova / Projeto |
+
+# So many of every so many.
+pt: 8 em cada 10 pessoas vão ter uma dor nas costas daquelas fortes em algum momento da vida, 8 em cada 10.
+=  | 8 em cada 10 pessoas |
+pt: De cada 10 filhotes morrem 9.
+=  | 9 de cada 10 filhotes | morrem
+es: De cada 10 clientes vuelven 3.
+=  | 3 de cada 10 clientes | vuelven
+
+# The line over a number begins where something is said.
+pt: Você não discute, você troca, porque um pão pra mim não custa nem 1 real, e o cliente volta.
+= Um pão pra mim não custa nem | R$ 1 |
+pt: A gente fez a conta e viu que o custo por peça era de 40 reais.
+! O custo por peça era de | R$ 40 |
+en: I looked it up and accounts that have the reminders on get 38% fewer no shows.
+! Accounts that have the reminders on get | 38% | fewer no shows
+pt: Mesmo assim em novembro de 30 ele tá lá, sentado na cadeira de presidente.
+- nothing
+
+# From one price to another.
+pt: 250 menos 75 dá 175, então o ventilador que era R$ 250 sai por R$ 175.
+= O ventilador | R$ 250 / R$ 175 |
+pt: O plano básico sai por 29 e 90, o profissional sai por 59 e 90.
+- nothing
+pt: Em 5 meses esses mil reais viraram 2 mil.
+=  | R$ 1.000 / R$ 2.000 |
+pt: O suporte a gente recebia em torno de 410 chamados por mês, e agora em novembro foram 150.
+= O suporte | 410 / 150 | chamados por mês
+
+# "Isso", which one? It has to be said with force to be worth it.
+pt: Isso não é investimento, é aposta.
+!  | Isso não é investimento, é *aposta* |
+pt: Comprar parcelado não é investimento, é aposta.
+= Comprar parcelado | Investimento / Aposta |
+
+# Where something begins: not in the middle of "o pedido que atrasa", nor with what was said before of another thing.
+pt: São três regras: a loja fecha cedo, o pedido que atrasa vai amanhã, e o frete é grátis.
+= Três regras | A loja fecha cedo / O pedido que atrasa vai amanhã / O frete é grátis |
+pt: A pessoa que paga à vista ganha desconto, e o frete é grátis.
+=  | O frete é *grátis* |
+pt: E isso é melhor do que pagar duas vezes.
+! Isso é melhor do que pagar | 2 vezes |
+pt: E quem tem uma coisa que todo mundo quer e mais ninguém vende cobra quanto quiser, é igual água em show.
+- nothing
+pt: Aí sim o frete é grátis.
+=  | O frete é *grátis* |
+es: Es de las cosas que más les va a cambiar el cuerpo, y es gratis.
+- nothing
+pt: Me perguntaram se pode cobrar, não pode, a primeira via é de graça.
+!  | A primeira via é de *graça* |
+pt: De 10 sacos que você compra, uns cinco é como se você tivesse largado lá na estrada.
+- nothing
+pt: Tem que afundar uns 5 centímetros, 5, que é bastante, é mais do que vocês tão imaginando.
+! Tem que afundar uns | 5 centímetros |
+pt: E isso é ruim, porque tem uma fase que a gente chama de janela de socialização, que fecha com 14 semanas.
+! O nome disso | Janela de *socialização* |
+pt: A regra é simples: quem abre fecha.
+= A regra | Quem abre *fecha* |
+pt: O segredo é simples, dormir cedo.
+= O segredo | Dormir *cedo* |
+
+# The parts of a list, whatever goes around them.
+pt: São três regras: a loja fecha às seis, o pedido que chega depois das cinco horas vai amanhã, e o frete é grátis.
+= Três regras | A loja fecha às seis / O pedido que chega depois das cinco horas vai amanhã / O frete é grátis |
+pt: Pra resumir, uma prova só, um caderno e muita calma.
+= Pra resumir | Uma prova só / Um caderno / Muita calma |
+pt: São três coisas: soma tudo, divide por dois, e aí sim cobra.
+= Três coisas | Soma tudo / Divide por dois / Cobra |
+pt: São três coisas: soma tudo, divide por dois e cobra, aí sim a conta fecha.
+= Três coisas | Soma tudo / Divide por dois / Cobra |
+pt: Primeiro separa os dados, depois calcula o total, aí sim manda pro cliente.
+=  | Separa os dados / Calcula o total / Manda pro cliente |
+pt: São três coisas: lê tudo, mas com calma, confere o nome e assina.
+= Três coisas | Lê tudo / Confere o nome / Assina |
+es: Antes de firmar, tres cosas, te lo lees entero, pero en casa, no allí de pie, miras quién es el dueño, y no pagas nada.
+= Tres cosas | Te lo lees entero / Miras quién es el dueño / No pagas nada |
+pt: São duas opções: uma é parcelar e a outra é pagar à vista.
+= Duas opções | Parcelar / Pagar à vista |
+en: There are two options: one is to cancel and the other is to pay now.
+= Two options | Cancel / Pay now |
+en: In short, the rule is simple, write it down, check it twice, and send it.
+= In short | Write it down / Check it twice / Send it |
+pt: Eu tenho 2 filhos, um de 6 e uma de 9.
+!  | Eu tenho 2 filhos, um de 6 e uma de *9* |
+pt: Comprei três livros, li um deles em uma semana, achei o outro bem ruim e deixei na gaveta.
+! Comprei | 3 livros |
+pt: Primeiro eu fui lá na loja e segundo eu não comprei nada.
+- nothing
+
+# What goes over a number, and beside it.
+pt: O pão francês quentinho da manhã pra mim não custa nem 1 real.
+= Pra mim não custa nem | R$ 1 |
+pt: A gente fez a conta e viu que o custo por peça era de 40 reais.
+! O custo por peça era de | R$ 40 |
+pt: O negócio é que o custo por peça era de 40 reais.
+! O custo por peça era de | R$ 40 |
+pt: A diferença entre um e outro é de 1.200 reais.
+= A diferença entre um e outro é de | R$ 1.200 |
+pt: A gente tinha 2 lojas e hoje vende 15 mil peças.
+! Hoje vende | 15 mil peças |
+pt: Foi 89 e 90 de frete num negócio de 60 reais.
+!  | Foi 89 e 90 de frete num negócio de 60 *reais* |
+pt: O frete ficou mais caro que o produto, foi 89 e 90 de frete num negócio de 60 reais.
+! Foi 89 e 90 de frete num negócio de | R$ 60 |
+pt: Esse lanche reforçado que eu vendo todo dia com ovo custa 8 reais.
+- nothing
+en: The average of all the people in that diner is over 900 thousand dollars.
+- nothing
+pt: O preço da farinha e do açúcar lá no centro é de 40 reais.
+- nothing
+pt: A turma dos 20 fica por 40 minutos.
+! A turma dos | 20 | fica por 40 minutos
+pt: Levando 2 camisetas de 50 reais, sai por 80.
+!  | Levando 2 camisetas de 50 reais, sai por *80* |
+es: De cada 10 clientes se convierten 3.
+=  | 3 de cada 10 clientes | se convierten
+pt: De cada 100 visitas viram 3 vendas.
+=  | 3 de cada 100 visitas | viram vendas
+pt: De cada 100 visitas do site no celular em dia de semana viram 3 vendas no fim do mês.
+- nothing
+pt: De cada 100 visitas do site no celular viram 3 vendas.
+=  | 3 de cada 100 visitas | do site no celular viram vendas
+pt: Não custa nada perguntar, de cada 10 uns 3 levam.
+=  | 3 de cada 10 | levam
+pt: De cada 100 pessoas que entram 3 compram.
+=  | 3 de cada 100 pessoas | compram
+pt: De cada 10 pães desses, uns 3 levam açúcar.
+=  | 3 de cada 10 pães | levam açúcar
+es: En abril de 45 terminó todo.
+- nothing
+pt: Só meio por cento das pessoas usam isso.
+!  | Só meio por cento das pessoas *usam* isso |
+
+# Of how much there was: what matters is the other number.
+pt: De 900 reais por mês.
+=  | R$ 900 | por mês
+pt: De 900 reais, não sobrou nada.
+!  | De 900 reais, não sobrou *nada* |
+pt: De 30 dias, a gente baixou pra uma semana.
+!  | De 30 dias, a gente baixou pra uma *semana* |
+pt: De 900 reais, sobrou 100.
+!  | De 900 reais, sobrou *100* |
+en: Of the 10 people I asked, 3 said yes.
+!  | Of the 10 people I asked, *3* said yes |
+pt: Dos 50 produtos mais vendidos, 23 ficaram em falta em algum momento do trimestre.
+=  | 23 dos 50 produtos | ficaram em falta em algum momento do trimestre
+pt: 23 dos 50 produtos ficaram em falta.
+=  | 23 dos 50 produtos | ficaram em falta
+pt: No fim, 112 dos 140 representantes usam o aplicativo todo dia.
+=  | 112 dos 140 representantes | usam o aplicativo todo dia
+en: Only 3 of the 10 people were late.
+=  | 3 of the 10 people | were late
+pt: Dos 50 produtos que eu tenho na loja, tirei foto de cada um deles com calma e só o 23 ficou torto.
+- nothing
+pt: 1 dos 3 motivos é a pressa.
+!  | 1 dos 3 motivos é a *pressa* |
+pt: Fica com os 3 melhores, marcas que você já conhece bem.
+! Fica com os | 3 melhores |
+pt: Um dos 3 motivos é a pressa.
+!  | Um dos 3 motivos é a *pressa* |
+pt: Dos 50 produtos mais vendidos da loja inteira, faltaram 23.
+=  | 23 dos 50 produtos | faltaram
+pt: A gente olhou e 23 dos 50 produtos que mais vendem ficaram em falta.
+=  | 23 dos 50 produtos | que mais vendem ficaram em falta
+pt: No Brasil, 3 dos 10 maiores bancos usam isso.
+=  | 3 dos 10 maiores bancos | usam isso
+en: We talked to 40 happy customers this month.
+! We talked to | 40 happy customers | this month
+pt: Dos 20 alunos, 3 passaram.
+=  | 3 dos 20 alunos | passaram
+es: De los 20 alumnos, solo 3 aprobaron el examen.
+=  | 3 de los 20 alumnos | aprobaron el examen
+en: Of the 10 people in the room, 3 were late.
+=  | 3 of the 10 people | were late
+pt: Dos 50 clientes, 23 pedidos atrasaram.
+!  | Dos 50 clientes, 23 pedidos *atrasaram* |
+
+# Whoever says it does not know if it is so.
+pt: A gente esquece 90% do que lê em uma semana, eu não sei se é verdade.
+- nothing
+pt: A gente esquece 90% do que lê em uma semana, mas não sei de onde saiu.
+- nothing
+en: People forget 90% of what they read in a week, I don't know if that's true.
+- nothing
+es: La gente olvida el 90% de lo que lee en una semana, no sé si es cierto.
+- nothing
+
+# What each of the two is of goes beside it when it is not the same for both.
+pt: Eu tinha 10 mil reais de dívida e hoje eu tenho 50 mil reais guardados.
+=  | R$ 10 mil de dívida / R$ 50 mil guardados |
+pt: Antes 30 por cento reclamava, hoje 95 por cento elogia.
+=  | 30% reclamava / 95% elogia |
+pt: Antes custava 100 reais com frete, hoje custa 80 reais sem o frete.
+=  | R$ 100 com frete / R$ 80 sem o frete |
+pt: Eu ganhava 12 mil por ano e hoje eu ganho 8 mil por mês.
+=  | 12 mil por ano / 8 mil por mês |
+pt: Antes eu fazia 3 vídeos por semana, agora eu faço 1 por dia.
+=  | 3 por semana / 1 por dia | vídeos
+
+# The second is not what the first one became, or nobody knows how much it is.
+pt: Eu devia 30 mil reais e hoje eu tenho 100 mil reais investidos.
+! Hoje eu tenho | R$ 100 mil | investidos
+pt: Eu perdia 3 clientes por mês e agora eu ganho 10 clientes por mês.
+- nothing
+pt: A entrega era em 10 dias e agora é em 2, às vezes 3.
+- nothing
+pt: Era 1 real, virou 2, virou 5, e hoje é 8 reais o pastel.
+- nothing
+pt: Antes eu trabalhava 12 horas e ganhava 2 mil, hoje eu trabalho 4 horas e ganho 10 mil.
+- nothing
+en: The price didn't drop from 100 to 80, it's still 100.
+- nothing
+
+# More of the same clause: what there is besides the number is not of it.
+pt: Essa casa tem 3 quartos, sala, cozinha e garagem coberta, tá.
+! Essa casa tem | 3 quartos |
+pt: A receita leva três ovos, uma xícara de açúcar, duas de farinha e raspas de limão.
+! A receita leva | 3 ovos |
+pt: A casa tem três quartos, sala, cozinha e quintal.
+! A casa tem | 3 quartos |
+pt: São três regras aqui na piscina: não pode correr, gritar e empurrar.
+!  | 3 regras | aqui na piscina
+pt: Dá 15 reais de entrada e uma parcela de 200 reais.
+!  | R$ 15 | de entrada
+
+# Of how many, and for each how many.
+pt: De cada 10 clientes que experimentam, menos de 3 voltam pra comprar de novo.
+= Menos de | 3 de cada 10 clientes | voltam pra comprar de novo
+pt: De cada 10 pessoas, 2 a 3 têm esse problema e nem sabem.
+- nothing
+pt: Das 8 fotos que eu tirei, a 6 ficou tremida.
+!  | Das 8 fotos que eu tirei, a 6 ficou *tremida* |
+pt: Dos 5 modelos que eu testei, o 3 quebrou no primeiro dia.
+- nothing
+pt: A cada 1000 visualizações o YouTube te paga 2 dólares, às vezes nem isso.
+= O YouTube te paga | 2 dólares | a cada 1000 visualizações
+pt: A cada 100 quilômetros ele gasta 8 litros, que é bem pouco.
+= Ele gasta | 8 litros | a cada 100 quilômetros
+pt: De 100 currículos que chegam, a gente chama 5 pra entrevista e contrata 1.
+=  | 5 de 100 currículos | a gente chama pra entrevista
+pt: De cada 100 reais que entram eu guardo 20, sempre foi assim.
+=  | 20 de cada R$ 100 | eu guardo
+pt: Pra cada 1 real que eu coloco em anúncio voltam 4 reais.
+- nothing
+pt: Três das cinco lojas fecharam: a do centro, a da praia e a do shopping.
+- nothing
+
+# It was said that it is not so.
+pt: Não foram 200 pessoas, foram 20 pessoas que apareceram no evento.
+= Foram | 200 pessoas / 20 pessoas | que apareceram no evento
+en: The refund window isn't 30 days, it's 14 days from delivery.
+= The refund window | 30 days / 14 days | from delivery
+pt: Você não paga 100 reais, você paga 80 reais se vier de segunda a quinta.
+= Paga | R$ 100 / R$ 80 | se vier de segunda a quinta
+
+# What is said right after a number takes it back, or nobody knows who says it.
+pt: Eu li numa matéria que 80 por cento das empresas fecham em 2 anos, só que ninguém sabe de onde saiu esse número.
+- nothing
+pt: Caiu de 40 pra 12 por cento, dizem eles, mas ninguém mostrou o relatório.
+- nothing
+es: Es un 30 por ciento, creo, luego lo confirmo.
+- nothing
+pt: Em teoria você economiza 30 por cento, na prática eu não vi diferença nenhuma.
+- nothing
+pt: O cara te promete 5 por cento ao mês, e isso, gente, é golpe.
+- nothing
+pt: A embalagem fala 500 gramas, mas vem 430, eu pesei.
+- nothing
+pt: É 30 por cento, eu acho, mas depois eu confirmo pra vocês.
+- nothing
+pt: A fila caiu de 40 pra 12, mas foi só naquela semana, depois voltou tudo.
+- nothing
+pt: Vamos supor, né, que o produto custa 50 reais e você vende por 120.
+- nothing
+pt: Imagina a seguinte situação. Você ganha 5 mil reais por mês e gasta 4 mil.
+- nothing
+pt: Aí ele virou pra mim e falou, olha, me dá 50 reais que eu resolvo.
+- nothing
+
+# And this is a part of what is said.
+pt: O desconto é de 50 por cento, só que é na segunda unidade.
+= O desconto é de | 50% | só que é na segunda unidade
+pt: A garantia é de 10 anos, mas só no motor.
+! A garantia é de | 10 anos | mas só no motor
+pt: O carro custa 45 mil reais, isso sem o documento.
+= O carro custa | R$ 45 mil | isso sem o documento
+en: You get 100 percent of your money back as long as you ask within 7 days.
+- nothing
+
+# Whose it is, and until where it goes.
+pt: O frete fica 15 reais pra São Paulo e 40 reais pro resto do Brasil.
+! O frete fica | R$ 15 | pra São Paulo
+pt: O peso dele foi de 80 quilos pra 72 quilos e meio.
+= O peso dele | 80 quilos / 72 quilos e meio |
+pt: Mais ou menos 10 por cento dos clientes reclamam do frete.
+! Mais ou menos | 10% | dos clientes reclamam do frete
+pt: Demora de 3 a 5 dias úteis pra chegar na sua casa.
+!  | Demora de *3 a 5 dias úteis* pra chegar na sua casa |
+en: Our page used to load in 6 seconds, now it loads in under 1 second.
+= Our page | 6 seconds / under 1 second |
+pt: A casa tem 3 quartos grandes e o aluguel é 1800 reais.
+! O aluguel é | R$ 1800 |
+pt: A gente foi de zero a 100 mil reais em 8 meses.
+= A gente foi de zero a | R$ 100 mil | em 8 meses
+pt: O carregador vai de 0 a 50 por cento em 20 minutos.
+! O carregador vai de 0 a | 50% | em 20 minutos
+pt: 90 por cento dos clientes, e isso eu falo por experiência, compram de novo.
+- nothing
+pt: Ela perdeu 15 mil reais num golpe que começou com uma mensagem de um número desconhecido.
+= Ela perdeu | R$ 15 mil | num golpe
+pt: Em 40 por cento dos casos o problema é só o cabo, acredite se quiser.
+= Em | 40% | dos casos o problema é só o cabo
+pt: 20 por cento dos produtos que você tem na loja trazem 80 por cento do seu dinheiro.
+- nothing
+en: I'd rather pay 100 dollars now than pay 500 dollars later.
+- nothing
+en: Everyone between 18 and 25 pays just 10 dollars.
+= Everyone between 18 and 25 pays just | $10 |
+pt: Pra criança de 3 a 6 anos eu recomendo no máximo 1 hora de tela por dia.
+= Eu recomendo no máximo | 1 hora | de tela por dia
+es: Pagan solo 10 euros los que tienen de 18 a 25 años.
+= Pagan solo | 10 euros | los que tienen de 18 a 25 años
+pt: Mais da metade, uns 60 por cento, nem abre o e-mail.
+!  | Mais da metade, uns 60 por cento, nem abre o *e-mail* |
+pt: Passou de 8 pra 80, literalmente, o número de pedidos por semana.
+!  | 8 / 80 |
+pt: O imposto, que era de 6 por cento, vai pra 11 e pouco no ano que vem.
+- nothing
+pt: A reunião é dia 15 de março, às 19 horas, no auditório da escola.
+- nothing
+pt: Eu divido assim: metade pras contas, trinta por cento pra mim e o resto eu guardo.
+=  | 30% | pra mim
+pt: São de duas a três aulas por semana: leitura, escrita e conversa.
+- nothing
+en: I went from making 2000 a month to making 9000 a month in a year and a half.
+!  | 9000 | a month in a year and a half
+en: The first lesson is free, the second is ten dollars, and the third is twenty.
+=  | The first lesson is *free* |
+es: Antes costaba 200 euros y ahora cuesta 150, pero solo hoy.
+=  | 200 / 150 | euros, pero solo hoy
+
+# One price for all of them.
+pt: Você leva o boné, a caneca e a camiseta por cem reais.
+- nothing
+pt: Gasolina, pedágio e almoço deram 300 reais.
+- nothing
+pt: No meu salão, corte e barba saem por 75 reais.
+! Corte e barba saem por | R$ 75 |
+
+# What a phrase says stays whole: when it is free and for whom, and which of them.
+pt: O corte e a barba saem por setenta e cinco reais e o café é de graça.
+=  | O café é de *graça* |
+pt: O curso tem trinta e seis aulas e a primeira é de graça.
+=  | O curso tem trinta e seis aulas e a primeira é de *graça* |
+es: El plan profesional cuesta cuarenta y nueve con noventa al mes y el básico es gratis.
+!  | El básico es *gratis* |
+pt: O teste é grátis por sete dias e depois são noventa e sete reais por mês.
+=  | O teste é grátis por sete *dias* |
+pt: O frete é grátis só pra quem compra acima de cento e cinquenta reais.
+=  | O frete é grátis só pra quem compra acima de cento e cinquenta *reais* |
+pt: O frete é grátis pra quem é cliente há mais de um ano e meio.
+=  | O frete é grátis pra quem é *cliente* há mais de um ano e meio |
+pt: Pagar cento e vinte por mês é melhor do que mil e duzentos de uma vez.
+- nothing
+pt: O frete é grátis, porém o prazo de entrega é de quinze a vinte dias úteis pra região Norte.
+=  | O frete é *grátis* |
+pt: Se for a sua primeira compra, o frete é grátis.
+=  | Se for a sua primeira compra, o frete é *grátis* |
+pt: Nas compras acima de cem reais, a entrega é grátis.
+!  | Nas compras acima de cem reais, a *entrega* é grátis |
+pt: Fora o frete, o livro é grátis.
+=  | Fora o *frete*, o livro é grátis |
+es: Si eres principiante, el plan mensual es mejor que el anual.
+!  | Si eres *principiante*, el plan mensual es mejor que el anual |
+pt: Depois do sal, o mais importante é a pimenta.
+!  | Depois do sal, o mais importante é a *pimenta* |
+pt: Pra ele, o mais importante é aparecer, pra mim é entregar.
+!  | Pra ele, o mais importante é aparecer, pra mim é *entregar* |
+pt: Não é um plano ruim, é um plano ruim pra você.
+=  | Não é um plano ruim, é *um plano ruim pra você* |
+pt: O mais importante não é só o preço, é também o prazo.
+=  | O mais importante não é só o preço, é *também o prazo* |
+pt: A ideia não é te vender nada, é te mostrar como funciona.
+=  | A ideia não é te vender nada, é *te mostrar como funciona* |
+pt: A instalação é gratuita pra quem comprar a máquina de lavar e a secadora juntas.
+- nothing
+pt: O frete é grátis, mas atenção, isso não vale pra produto importado nem pra pedido internacional.
+- nothing
+pt: Dois vídeos por semana é melhor do que um por dia, se você não tem equipe.
+- nothing
+pt: Acima de duzentos reais, o frete é grátis.
+=  | Acima de duzentos reais, o frete é *grátis* |
+
+# "É esse", which one? What comes after that is something else.
+pt: O segredo é esse, tá bom? Um beijo e até a próxima.
+- nothing
+pt: O mais importante é isso. O resto a gente ajeita depois.
+- nothing
+pt: Cuidado com isso. Eu já volto nesse assunto.
+- nothing
+pt: Cuidado com isso. Quando a luz verde acender, pode soltar.
+!  | Quando a luz verde acender, pode *soltar* |
+pt: O mais importante é ele, não eu.
+- nothing
+pt: O problema é esse. Agora eu vou te mostrar a solução.
+- nothing
+pt: A regra é simples, mas ninguém segue.
+- nothing
+pt: A regra é simples, vou explicar.
+- nothing
+pt: O segredo é muito simples. É só não abrir o forno.
+= O segredo | Não abrir o *forno* |
+es: La regla es sencilla, pero nadie la cumple.
+- nothing
+pt: O segredo é, bom, na verdade são dois.
+- nothing
+en: The most important part is well, I'll show you in a minute.
+- nothing
+pt: O mais importante é a foto, Marina.
+= O mais importante | A *foto* |
+pt: O segredo é simples, qualquer um faz.
+- nothing
+
+# Somebody else says it, or nobody believes it.
+pt: Na teoria, o frete é grátis.
+- nothing
+pt: Na cabeça do meu sócio, o mais importante é crescer rápido.
+- nothing
+pt: Muita gente me fala que o segredo é não lavar o arroz.
+- nothing
+en: Apart from the price, the most important thing is the delivery time.
+- nothing
+pt: Não é caro, é um investimento, diz o vendedor, e você cai.
+- nothing
+pt: Vídeo curto é melhor do que vídeo longo, certo? Nem sempre.
+- nothing
+en: Shipping is free, right? Not anymore.
+- nothing
+pt: Não é na terça, é na quarta, aliás, na quinta.
+- nothing
+pt: É mentira que o frete é grátis.
+- nothing
+pt: Ah tá, então o segredo é ser rico.
+- nothing
+pt: O mais importante é a embalagem, talvez, não sei.
+- nothing
+pt: O cliente chega e fala, nossa, o frete é grátis, que legal, e compra.
+- nothing
+pt: A pergunta que mais chega aqui é se o frete é grátis.
+- nothing
+pt: Não é melhor comprar pronto, é o que todo mundo me pergunta.
+- nothing
+pt: O médico disse que não é grave, é só uma virose.
+- nothing
+
+# What it is, whatever is said on the way to it.
+en: It's not my first one, it's my third, and all of them broke.
+=  | It's not my first one, it's *my third* |
+pt: O mais importante é você, não o produto, entendeu?
+= O mais importante | Você, não o *produto* |
+pt: A regra é: olha pros dois lados antes de atravessar.
+= A regra | Olha pros dois lados antes de *atravessar* |
+en: The rule is right hand first, left hand second.
+= The rule | Right hand first, left hand *second* |
+pt: O segredo, e aí é que tá a pegadinha, é não fazer nada.
+= O segredo | Não fazer *nada* |
+pt: O segredo, se é que existe um, é a repetição.
+= O segredo | A *repetição* |
+en: The secret is, and not many people know this, taking the pan off the heat before it boils.
+= The secret | Taking the pan off the *heat* before it boils |
+pt: O mais importante é, vou até repetir, não desligar da tomada durante a atualização.
+= O mais importante | Não desligar da tomada *durante* a atualização |
+pt: O mais importante é a segurança, então se você não tem óculos de proteção, para o vídeo agora e vai comprar.
+= O mais importante | A *segurança* |
+pt: O mais importante é que você seja sincero com o cliente.
+= O mais importante | Que você seja sincero com o *cliente* |
+pt: O segredo é guardar um pouquinho todo mês, nem que seja vinte, trinta ou cinquenta reais, o que der.
+= O segredo | Guardar um *pouquinho* todo mês |
+pt: A dica é a seguinte, se o arquivo não abrir, renomeia ele e tenta de novo.
+= Dica | Se o arquivo não abrir, renomeia ele e tenta de *novo* |
+pt: O problema é que o cliente não lê o contrato.
+= O problema | O cliente não lê o *contrato* |
+pt: Resumindo: eu perdi o voo, a mala e a paciência.
+! Resumindo | Eu perdi o voo, a mala e a *paciência* |
+pt: Resumindo, eu não recomendo pra gamer, designer e quem edita vídeo.
+! Resumindo | Eu não recomendo pra gamer, designer e quem edita *vídeo* |
+
+# The same words saying another thing.
+pt: Cuidado com o cliente é tudo, gente.
+!  | Cuidado com o *cliente* é tudo |
+en: Careful planning saves you a lot of money later.
+!  | Careful planning saves you a lot of *money* later |
+pt: Cuidado com a pressa e com a preguiça.
+!  | Cuidado com a pressa e com a *preguiça* |
+pt: O ponto é batido às oito da manhã.
+- nothing
+pt: A dica é da minha amiga Paula.
+- nothing
+en: The secret is never shown again after you close this window.
+- nothing
+en: The problem is sent straight to our support team.
+- nothing
+pt: A regra é a mesma do vídeo passado.
+- nothing
+pt: O segundo é melhor do que o primeiro.
+- nothing
+pt: Bom atendimento vale mais do que preço baixo.
+!  | Bom atendimento vale mais do que preço *baixo* |
+
+# What goes over a list is what announces it, and without a part of it the list would say the opposite.
+pt: Resumindo, não funciona com iPhone, iPad e Mac.
+! Resumindo | Não funciona com iPhone, *iPad* e Mac |
+pt: O shampoo é livre de três coisas: parabeno, sulfato e corante.
+= O shampoo é livre de três coisas | Parabeno / Sulfato / Corante |
+pt: O golpista sempre promete três coisas: lucro rápido, risco zero e retorno garantido.
+= O golpista sempre promete três coisas | Lucro rápido / Risco zero / Retorno garantido |
+pt: São três jeitos de perder dinheiro com isso: comprar na alta, vender no susto e pegar empréstimo pra investir.
+= Três jeitos de perder dinheiro com isso | Comprar na alta / Vender no susto / Pegar empréstimo pra investir |
+pt: Três coisas que acabam com qualquer bolo: abrir o forno, bater demais a massa e usar ovo gelado.
+= Três coisas que acabam com qualquer bolo | Abrir o forno / Bater demais a massa / Usar ovo gelado |
+pt: O médico me proibiu três coisas: café, sal e, claro, a minha cervejinha.
+= O médico me proibiu três coisas | Café / Sal / A minha cervejinha |
+en: There are three things I stopped doing: checking email at night, saying yes to every call, and working weekends.
+= Three things I stopped doing | Checking email at night / Saying yes to every call / Working weekends |
+pt: Três coisas são de graça nessa plataforma: o cadastro, a loja e o suporte.
+= Três coisas são de graça nessa plataforma | Cadastro / Loja / Suporte |
+pt: Três coisas que não podem faltar na mala: remédio, carregador e documento.
+= Três coisas que não podem faltar na mala | Remédio / Carregador / Documento |
+
+# How many there are now, and how many there really are.
+pt: Todo mundo fala que são três coisas, talento, sorte e dinheiro, mas pra mim é só insistência.
+- nothing
+pt: Antes a gente tinha três planos, bronze, prata e ouro, agora é um só, com tudo dentro.
+- nothing
+pt: Em vez de três telas, agora são duas telas: a de venda e a de estoque.
+= Duas telas | Venda / Estoque |
+pt: São três passos, quer dizer, quatro: abrir, conferir, assinar e mandar de volta.
+- nothing
+pt: Se você tiver duas dessas três coisas, febre, tosse e dor no corpo, procura um médico.
+- nothing
+en: There are three tabs, but you'll only ever use two, orders and customers.
+!  | 3 tabs |
+pt: São três coisas: preço, prazo. E qualidade também, claro.
+!  | 3 coisas |
+pt: São três coisas. Não, espera, são quatro. Preço, prazo, garantia e entrega.
+- nothing
+pt: Olha, tem duas coisas boas e uma ruim: é rápido, é barato, mas quebra fácil.
+!  | 2 coisas | boas
+pt: Antes eram cinco passos, agora são dois: clicar e confirmar.
+!  | Antes eram cinco passos, agora são dois, clicar e *confirmar* |
+pt: São quatro módulos, três gravados e um ao vivo.
+!  | São quatro módulos, três gravados e um ao *vivo* |
+
+# Each part is written as it was said.
+pt: Antes de assinar você confere três coisas: se tem multa, se tem fidelidade e se o preço sobe no segundo ano.
+= Antes de assinar você confere três coisas | Se tem multa / Se tem fidelidade / Se o preço sobe no segundo ano |
+en: You get three conditions: like new, good and fair.
+= Three conditions | Like new / Good / Fair |
+pt: O galão vem em três tamanhos: um litro, dois litros e cinco litros.
+= O galão vem em três tamanhos | Um litro / Dois litros / Cinco litros |
+pt: Pra fazer um bom pão são três coisas: uma farinha boa, um pouco de sal e uma noite de descanso.
+= Pra fazer um bom pão são três coisas | Uma farinha boa / Um pouco de sal / Uma noite de descanso |
+pt: O anúncio tem que ter três coisas: cara de verdade, preço na tela e um convite.
+= O anúncio tem que ter três coisas | Cara de verdade / Preço na tela / Um convite |
+pt: Pra abrir a loja você precisa de três coisas: pessoal treinado, estoque cheio e caixa com troco.
+= Três coisas | Pessoal treinado / Estoque cheio / Caixa com troco |
+pt: O material é três coisas: de graça, de qualidade e de fácil acesso.
+= O material é três coisas | De graça / De qualidade / De fácil acesso |
+pt: Tem três jeitos de limpar esse sofá: a seco, a vapor e a mão mesmo, com pano úmido.
+= Três jeitos de limpar esse sofá | A seco / A vapor / A mão mesmo |
+pt: São duas opções, uma custa dez e a outra custa vinte.
+= Duas opções | Custa dez / Custa vinte |
+es: Son dos opciones, o pagas ahora o pagas más después, así de simple.
+= Dos opciones | Pagas ahora / Pagas más después |
+es: En resumen, son dos cuentas separadas, la tuya y la de la empresa.
+= Dos cuentas separadas | La tuya / La de la empresa |
+pt: Existem dois tipos de cliente: o que pergunta o preço e some, e o que pergunta o preço e compra.
+= Dois tipos de cliente | O que pergunta o preço e some / O que pergunta o preço e compra |
+pt: Tem dois caminhos, um curto e perigoso e o outro longo e tranquilo.
+= Dois caminhos | Curto e perigoso / Longo e tranquilo |
+pt: Sobre o frete, três informações: sai em um dia, chega em cinco e acima de cem reais é grátis.
+= Três informações | Sai em um dia / Chega em cinco / Acima de cem reais é grátis |
+pt: Resumindo, não é o preço, não é o prazo, é o atendimento.
+= Resumindo | Não é o preço / Não é o prazo / É o atendimento |
+pt: Resumindo a aula de hoje, a gente falou de margem, de giro e de fluxo de caixa.
+= Resumindo | Margem / Giro / Fluxo de caixa |
+pt: São três turmas: manhã, que já lotou, tarde e noite.
+= Três turmas | Manhã / Tarde / Noite |
+es: Son tres tallas: hombre, mujer y niño.
+= Tres tallas | Hombre / Mujer / Niño |
+en: There are three kinds of people: those who do, those who watch and those who ask.
+= Three kinds of people | Those who do / Those who watch / Those who ask |
+en: There are three rules, and I break all of them: wake up early, no coffee after noon and no screens in bed.
+= Three rules | Wake up early / No coffee after noon / No screens in bed |
+pt: Eu gravo em três lugares: no quarto, no estúdio e, quando dá, na rua.
+= Eu gravo em três lugares | No quarto / No estúdio / Quando dá, na rua |
+
+# What is said in passing between them, before them or after them.
+pt: Olha, meu dia são três blocos: de manhã eu gravo, de tarde eu edito e de noite eu durmo, ou tento.
+= Meu dia são três blocos | De manhã eu gravo / De tarde eu edito / De noite eu durmo |
+pt: Olha, a primeira coisa é a pauta, a segunda é o roteiro, e a terceira, que muita gente pula, é o ensaio.
+=  | A pauta / O roteiro / O ensaio |
+en: There are two problems, one is the price, and the other one, which is worse, is the delivery.
+= Two problems | Price / Delivery |
+pt: Você pode pagar de três formas, pix, cartão ou boleto, e o desconto é só no pix.
+= Você pode pagar de três formas | Pix / Cartão / Boleto |
+pt: Você tem duas opções: deixar como tá ou mudar tudo, e eu, no seu lugar, mudaria tudo.
+= Duas opções | Deixar como tá / Mudar tudo |
+pt: São três erros que eu vejo todo dia: não medir a parede, comprar tinta barata e, o pior de todos, pintar por cima da umidade.
+= Três erros que eu vejo todo dia | Não medir a parede / Comprar tinta barata / Pintar por cima da umidade |
+pt: São três caminhos: fazer você mesmo, contratar alguém ou, o que eu recomendo, usar o nosso sistema.
+= Três caminhos | Fazer você mesmo / Contratar alguém / Usar o nosso sistema |
+pt: Em resumo: cliente quer rapidez, quer clareza e, no fundo, quer ser bem tratado.
+= Em resumo | Cliente quer rapidez / Quer clareza / Quer ser bem tratado |
+en: Three things kill a landing page: slow images, long forms and, believe it or not, too many buttons.
+= Three things kill a landing page | Slow images / Long forms / Too many buttons |
+pt: Eu separei quatro ferramentas, e olha, nenhuma delas é paga: o Canva, o CapCut, o Notion e o Trello.
+= Eu separei quatro ferramentas | Canva / CapCut / Notion / Trello |
+pt: São três passos, anota aí: baixa, instala e configura.
+= Três passos | Baixa / Instala / Configura |
+pt: São três etapas, sendo que a última é opcional: lixar, selar e envernizar.
+= Três etapas | Lixar / Selar / Envernizar |
+pt: Você vai precisar de três coisas: um celular, qualquer um serve, um tripé e uma luz.
+= Você vai precisar de três coisas | Celular / Tripé / Luz |
+pt: São três coisas que vendem: a foto, porque sem foto ninguém clica, o preço e a descrição.
+= Três coisas que vendem | Foto / Preço / Descrição |
+pt: São três tipos de gasto: fixo, tipo aluguel, variável, tipo mercado, e o invisível, tipo aquele cafezinho.
+= Três tipos de gasto | Fixo / Variável / O invisível |
+pt: Tem três coisas acontecendo aqui: o botão mudou, a cor mudou e o texto, bom, o texto ninguém revisou.
+= Três coisas acontecendo aqui | O botão mudou / A cor mudou / O texto ninguém revisou |
+pt: A ordem é água, sal, óleo e só depois o macarrão.
+=  | Água / Sal / Óleo / Só depois o macarrão |
+pt: São cinco vogais: a, e, i, o e u.
+!  | São *cinco* vogais, a, e, i, o e u |
+en: In short, write it down, check it twice, and send it.
+= In short | Write it down / Check it twice / Send it |
+pt: Resumindo, anota aí, abre a caixa, liga na tomada e aperta o botão.
+= Resumindo | Abre a caixa / Liga na tomada / Aperta o botão |
+
+# In their order, one after the other.
+pt: Primeiro mês você paga cinquenta, depois você paga cem, aí no terceiro mês você cancela e pronto.
+- nothing
+pt: Primeira semana a gente planeja, segunda semana a gente grava, terceira semana a gente edita.
+- nothing
+pt: A primeira coisa que eu faço é abrir a janela, a segunda é beber água, e a terceira é brigar com o despertador.
+=  | Abrir a janela / Beber água / Brigar com o despertador |
+pt: O primeiro é caro, o segundo é ruim, e o terceiro é perfeito.
+- nothing
+en: First of all you want to back everything up, second, close all the other apps, and third, just, you know, be patient.
+=  | Back everything up / Close all the other apps / Be patient |
+pt: São três etapas: na primeira você manda o currículo, na segunda faz a prova e na última conversa com o gestor.
+= Três etapas | Manda o currículo / Faz a prova / Conversa com o gestor |
+pt: Pra fechar, três recados: a prova é na quinta, o trabalho vale dois pontos e não tem segunda chamada.
+= Três recados | A prova é na quinta / O trabalho vale dois pontos / Não tem segunda chamada |
+pt: Resumindo, três coisas: menos tela, mais sono e um pouco de sol.
+= Três coisas | Menos tela / Mais sono / Um pouco de sol |
+pt: Duas dicas rápidas: uma, não deixa pra última hora, e duas, leva o documento original.
+= Duas dicas rápidas | Não deixa pra última hora / Leva o documento original |
+en: Okay so three things, one, charge the battery, two, format the card, and three, don't forget the lens cap.
+= Three things | Charge the battery / Format the card / Don't forget the lens cap |
+pt: A sequência é agachamento, afundo, panturrilha e descanso.
+=  | Agachamento / Afundo / Panturrilha / Descanso |
+pt: Primeiro você define o público, depois você define a oferta, e só depois, só depois mesmo, você pensa no anúncio.
+=  | Define o público / Define a oferta / Pensa no anúncio |
+pt: Primeiro, calma, depois a gente olha o extrato, e aí a gente liga pro banco.
+- nothing
+en: First preheat the oven, then mix the dry stuff, and while that's going, melt the butter, then combine it all.
+=  | Preheat the oven / Mix the dry stuff / Combine it all |
+pt: Primeiro você clica aqui, depois você clica aqui, e por último você clica nesse outro.
+- nothing
+pt: A ordem é essa, gente, primeiro o cabo preto, depois o vermelho, nunca ao contrário.
+- nothing
+en: So three quick things, number one, mute your mic, number two, turn your camera on, and number three, have fun.
+= Three quick things | Mute your mic / Turn your camera on / Have fun |
+
+# Nobody can tell which are the parts.
+pt: São três coisas: preço, prazo e a terceira eu esqueci.
+!  | São três coisas, preço, prazo e a terceira eu *esqueci* |
+pt: São duas turmas: segunda e quarta e terça e quinta.
+!  | São duas turmas, segunda e *quarta* e terça e quinta |
+en: There are two combos: mac and cheese and fish and chips.
+!  | 2 combos |
+pt: São três tamanhos de grupo: até dez pessoas, até vinte pessoas e acima disso.
+- nothing
+pt: Vou deixar três links aqui embaixo: o do curso, o do grupo e o da planilha, que é de graça.
+- nothing

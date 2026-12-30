@@ -1,6 +1,6 @@
 //! Shortcut badges: key caps that press down each time the shortcut is used.
 
-use super::captions::{areas, clear, margins};
+use super::captions::{self, clear, margins};
 use super::draw::*;
 use super::ease;
 use super::overlays::lower_thirds;
@@ -63,18 +63,20 @@ pub fn badges(keys: &[KeyAt], ends: &[Us]) -> Vec<Badge> {
     v
 }
 
-pub fn draw(ctx: &SceneContext, t: Us, captions: bool, cv: &Canvas, out: &mut Vec<Draw>) {
+/// A badge measured and in its place, which does not depend on the instant.
+struct Placed {
+    area: Rect,
+    /// Of the keys.
+    h: f32,
+    /// Width of each one.
+    caps: Vec<f32>,
+    /// "×3"
+    count: String,
+}
+fn place(ctx: &SceneContext, b: &Badge, captions: bool, cv: &Canvas) -> Placed {
     let style = &ctx.project.keys;
-    let i = ctx.badges.partition_point(|b| b.range.start <= t);
-    let Some(b) = i.checked_sub(1).and_then(|i| ctx.badges.get(i)) else {
-        return;
-    };
-    if !style.enabled || !b.range.contains(t) {
-        return;
-    }
     // A full row of modifiers must fit a phone.
     let mut h = 0.062 * style.size * cv.s;
-    let times = b.presses.iter().filter(|p| **p <= t).count();
     let count = if b.presses.len() > 1 {
         format!("×{}", b.presses.len())
     } else {
@@ -114,10 +116,36 @@ pub fn draw(ctx: &SceneContext, t: Us, captions: bool, cv: &Canvas, out: &mut Ve
     let mut others = lower_thirds(ctx, b.range, cv);
     others.extend(ctx.bubble_over(b.range, cv));
     if captions && ctx.project.captions.enabled {
-        others.extend(areas(ctx, b.range, cv));
+        others.extend(captions::areas(ctx, b.range, cv, 4));
     }
     clear(&mut area, style.position, &others, cv);
+    Placed { area, h, caps, count }
+}
+/// Places taken by the badges shown in `during`.
+pub fn areas(ctx: &SceneContext, during: TimeRange, cv: &Canvas) -> Vec<Rect> {
+    if !ctx.project.keys.enabled {
+        return vec![];
+    }
+    let from = ctx.badges.partition_point(|b| b.range.end <= during.start);
+    ctx.badges[from..]
+        .iter()
+        .take_while(|b| b.range.start < during.end)
+        .take(8)
+        .map(|b| place(ctx, b, true, cv).area)
+        .collect()
+}
 
+pub fn draw(ctx: &SceneContext, t: Us, captions: bool, cv: &Canvas, out: &mut Vec<Draw>) {
+    let style = &ctx.project.keys;
+    let i = ctx.badges.partition_point(|b| b.range.start <= t);
+    let Some(b) = i.checked_sub(1).and_then(|i| ctx.badges.get(i)) else {
+        return;
+    };
+    if !style.enabled || !b.range.contains(t) {
+        return;
+    }
+    let Placed { area, h, caps, count } = place(ctx, b, captions, cv);
+    let times = b.presses.iter().filter(|p| **p <= t).count();
     let into = ease::part(ease::since(t, b.range.start), 0.0, 0.22);
     let left = ease::since(b.range.end, t);
     let next = ctx.badges.get(i).is_some_and(|n| n.follows);

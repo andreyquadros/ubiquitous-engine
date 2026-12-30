@@ -3,6 +3,7 @@
 
 use super::OpError;
 use crate::geom::{Color, Rect, Vec2};
+use crate::icons;
 use crate::ink::InkStroke;
 use crate::model::*;
 use crate::motion::{Key, MotionLayer, MotionScene, MotionShape};
@@ -496,7 +497,27 @@ impl Cleaner {
                 self.boxed(rect)?;
                 self.scene(scene)
             }
+            OverlayKind::Highlight(h) => self.highlight(h),
         }
+    }
+    fn highlight(&mut self, h: &mut Highlight) -> R {
+        self.text(&mut h.kicker, 60, 1, "chapéu");
+        self.text(&mut h.text, 300, 8, "texto");
+        self.text(&mut h.detail, 160, 2, "detalhe");
+        // One that does not exist is only not drawn: it is no reason to lose the words.
+        if !h.icon.is_empty() && icons::strokes(&h.icon).is_none() {
+            h.icon.clear();
+            self.note("ícone desconhecido");
+        }
+        if let Some(at) = &mut h.at {
+            self.vec2(at, 0.0, 1.0, 0.5, "posição")?;
+        }
+        self.num32(&mut h.size, 0.4, 2.5, 1.0, "tamanho")?;
+        self.limit(&mut h.beats, 300, "tempos das palavras")?;
+        for b in &mut h.beats {
+            self.int(b, -MAX_TIME, MAX_TIME, "tempo da palavra");
+        }
+        self.color_opt(&mut h.color)
     }
     fn stroke(&mut self, w: &mut f32) -> R {
         self.num32(w, 0.0005, 0.1, 0.006, "espessura")

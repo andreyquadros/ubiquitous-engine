@@ -1,13 +1,16 @@
 //! Draws moments of the demonstration projects to PNG files, to be looked at.
 //!
-//! `cargo run --release -p takeo-render --example moments -- <folder> <project|lesson> <height> <seconds>...`
+//! `cargo run --release -p takeo-render --example moments -- <folder> <project|lesson|highlights> <height> <seconds>...`
+//!
+//! `highlights` shows one animated highlight after the other, each for four seconds, and takes the shape of the video
+//! after a dash: `highlights-vertical`, `highlights-square`; `highlights-camera` with the person in the whole picture.
 
 use image::RgbaImage;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 use takeo_core::geom::{Color, Rect};
-use takeo_core::model::Align;
+use takeo_core::model::*;
 use takeo_core::scene::*;
 use takeo_core::{demo, time::secs};
 use takeo_media::Nv12Frame;
@@ -84,6 +87,81 @@ fn person() -> Vec<Draw> {
     ]
 }
 
+/// One of each look, in a panel and in the whole picture.
+fn highlights(shape: &str) -> Project {
+    use HighlightLook::*;
+    let one = |look, kicker: &str, text: &str, detail: &str, icon: &str| Highlight {
+        look,
+        kicker: kicker.into(),
+        text: text.into(),
+        detail: detail.into(),
+        icon: icon.into(),
+        ..Highlight::default()
+    };
+    let list = "Abra o painel de filtros\nEscolha a região\nExporte o relatório";
+    let all = [
+        one(
+            Phrase,
+            "O mais importante",
+            "Salve *antes* de fechar a planilha",
+            "",
+            "lightbulb",
+        ),
+        one(
+            Number,
+            "Reduzimos o custo em",
+            "38%",
+            "já no primeiro mês",
+            "trending-down",
+        ),
+        one(Number, "Economia de", "R$ 1.200 por mês", "", "wallet"),
+        one(List, "Três passos", list, "", "list-checks"),
+        one(
+            Compare,
+            "Tempo por relatório",
+            "30 minutos\n2 minutos",
+            "",
+            "timer",
+        ),
+        // Told the other way round: what is comes before what was.
+        Highlight {
+            beats: vec![secs(1.6), secs(0.2)],
+            ..one(
+                Compare,
+                "Para fechar o caixa",
+                "4 horas\n30 minutos",
+                "todo dia",
+                "clock",
+            )
+        },
+    ];
+    let mut p = demo::project();
+    p.overlays.clear();
+    p.zooms.clear();
+    p.full_spans.clear();
+    p.camera_spans.clear();
+    p.canvas.aspect = match shape {
+        "vertical" => Aspect::Vertical,
+        "square" => Aspect::Square,
+        _ => Aspect::Wide,
+    };
+    if shape == "camera" {
+        p.camera.layout = CameraLayout::Full;
+    }
+    for full in [false, true] {
+        for h in &all {
+            let start = secs(4.0) * p.overlays.len() as i64;
+            p.overlays.push(Overlay {
+                id: format!("highlight-{}", p.overlays.len()),
+                span: Span::timeline(start, start + secs(3.9)),
+                kind: OverlayKind::Highlight(Highlight { full, ..h.clone() }),
+                ..Overlay::default()
+            });
+        }
+    }
+    p
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let out = PathBuf::from(args.next().unwrap_or_else(|| "moments".into()));
@@ -98,6 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             width,
             height,
             layers,
+            ..Default::default()
         };
         r.render_nv12(&f, &mut Nothing, 0)?;
         Ok(Arc::new(r.flush_nv12()?.pop().ok_or("no frame")?))
@@ -108,6 +187,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let (project, telemetry) = match which.as_str() {
         "project" => (demo::project(), demo::telemetry()),
+        w if w.starts_with("highlights") => {
+            let shape = w.trim_start_matches("highlights").trim_start_matches('-');
+            (highlights(shape), demo::telemetry())
+        }
         _ => demo::lesson(),
     };
     let (w, h) = project.output_size(height);

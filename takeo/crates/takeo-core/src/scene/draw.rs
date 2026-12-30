@@ -1,5 +1,5 @@
 use crate::geom::{Color, Rect, Vec2};
-use crate::model::{Align, CursorSkin, FontFamily};
+use crate::model::{Align, CursorSkin, FontFamily, Id};
 use crate::telemetry::CursorShape;
 use crate::time::Us;
 
@@ -10,6 +10,17 @@ pub struct Frame {
     pub height: u32,
     /// Back to front.
     pub layers: Vec<Draw>,
+    /// The panels of the highlights, which find their own place, for whoever moves them.
+    pub panels: Vec<Panel>,
+}
+/// Where the panel of a highlight is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Panel {
+    pub id: Id,
+    pub rect: Rect,
+    /// [`Highlight::size`](crate::model::Highlight::size) with which it looks like this wherever it is taken: it may
+    /// have been made smaller to have a place.
+    pub size: f32,
 }
 
 /// A video frame the renderer needs. `t` is time inside the *file* (offsets already applied), so the media
@@ -153,6 +164,8 @@ pub struct TextBlock {
     pub shadow: Option<Shadow>,
     /// Outline of the glyphs, `(pixels, colour)`.
     pub outline: Option<(f32, Color)>,
+    /// Digits of the same width, for a number that changes: nothing beside it moves.
+    pub tabular: bool,
     pub rotation: f32,
     /// Scale around the centre of the laid-out text.
     pub scale: f32,
@@ -171,6 +184,7 @@ impl Default for TextBlock {
             background: None,
             shadow: None,
             outline: None,
+            tabular: false,
             rotation: 0.0,
             scale: 1.0,
             opacity: 1.0,

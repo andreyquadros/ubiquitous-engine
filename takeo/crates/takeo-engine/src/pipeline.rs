@@ -158,7 +158,8 @@ pub fn auto_edit(
         stop()?;
         progress(Stage::Directing, 0.0);
         let ai = Ai::new(config.clone());
-        match ai.direct_with(&p, &report, &telemetry, options, &mut ops::apply_ai, cancel) {
+        let options = allowed(options, &req.options);
+        match ai.direct_with(&p, &report, &telemetry, &options, &mut ops::apply_ai, cancel) {
             Ok(d) => {
                 for r in &d.rejected {
                     tracing::info!("the director's proposal was refused: {r}");
@@ -182,6 +183,9 @@ pub fn auto_edit(
                 report.zooms = p.zooms.iter().filter(|z| z.origin != Origin::Manual).count();
                 let full = |s: &&CameraSpan| s.origin != Origin::Manual && s.layout == CameraLayout::Full;
                 report.camera = p.camera_spans.iter().filter(full).count();
+                let ours =
+                    |o: &&Overlay| o.origin != Origin::Manual && matches!(o.kind, OverlayKind::Highlight(_));
+                report.highlights = p.overlays.iter().filter(ours).count();
             }
             Err(AiError::Cancelled) => return Err(Error::Cancelled.into()),
             Err(e) => warnings.push(format!("A IA não participou da edição: {e}.")),
@@ -342,6 +346,16 @@ fn transcribe(
     }
 }
 
+/// What the person switched off in the automatic edit is off for the model that reviews it too.
+fn allowed(director: &DirectorOptions, edit: &AutoEditOptions) -> DirectorOptions {
+    DirectorOptions {
+        titles: director.titles && edit.opening_card,
+        zooms: director.zooms && edit.zooms,
+        highlights: director.highlights && edit.highlights,
+        ..director.clone()
+    }
+}
+
 /// From the time of the sound file to take time, without what falls outside.
 fn on_take(mut t: Transcript, offset: Us, duration: Us) -> Transcript {
     t.words.retain_mut(|w| {
@@ -357,6 +371,30 @@ fn on_take(mut t: Transcript, offset: Us, duration: Us) -> Transcript {
 mod tests {
     use super::*;
     use takeo_core::time::{MS, SEC};
+
+    #[test]
+    fn the_model_does_nothing_that_was_switched_off() {
+        let all = DirectorOptions {
+            instructions: "mais dinâmico".into(),
+            ..Default::default()
+        };
+        let edit = AutoEditOptions::default();
+        assert_eq!(allowed(&all, &edit), all);
+        type Off = (fn(&mut AutoEditOptions), fn(&mut DirectorOptions));
+        let each: [Off; 3] = [
+            (|e| e.zooms = false, |d| d.zooms = false),
+            (|e| e.highlights = false, |d| d.highlights = false),
+            (|e| e.opening_card = false, |d| d.titles = false),
+        ];
+        for (off, seen) in each {
+            let (mut edit, mut wanted) = (edit.clone(), all.clone());
+            off(&mut edit);
+            seen(&mut wanted);
+            assert_eq!(allowed(&all, &edit), wanted);
+            // And what the model was not allowed to do is not allowed by the edit.
+            assert_eq!(allowed(&wanted, &AutoEditOptions::default()), wanted);
+        }
+    }
 
     #[test]
     fn words_move_from_the_microphone_to_the_take() {

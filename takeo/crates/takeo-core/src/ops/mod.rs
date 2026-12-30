@@ -279,7 +279,8 @@ fn apply_by(p: &mut Project, op: &EditOp, by: Origin) -> Result<(), OpError> {
                 .as_mut()
                 .and_then(|t| t.words.get_mut(*index))
                 .ok_or_else(|| OpError::NotFound("palavra da transcrição".into()))?;
-            w.text = word;
+            let old = std::mem::replace(&mut w.text, word);
+            crate::autoedit::reword(p, take, *index, &old);
         }
         EditOp::SetTranscript { take, transcript } => {
             let d = c.take_duration(take)?;

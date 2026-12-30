@@ -124,6 +124,8 @@ pub struct DirectorOptions {
     pub chapters: bool,
     pub tighten: bool,
     pub overlays: bool,
+    /// Motion graphics at the main points.
+    pub highlights: bool,
     pub zooms: bool,
     /// Free text: "deixe mais dinâmico, público iniciante".
     pub instructions: String,
@@ -135,6 +137,7 @@ impl Default for DirectorOptions {
             chapters: true,
             tighten: true,
             overlays: true,
+            highlights: true,
             zooms: true,
             instructions: String::new(),
         }

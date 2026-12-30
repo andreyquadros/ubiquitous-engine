@@ -182,6 +182,9 @@ const ENGLISH: &[(&str, &str)] = &[
     ("título", "title"),
     ("subtítulo", "subtitle"),
     ("chapéu", "kicker"),
+    ("texto", "text"),
+    ("detalhe", "detail"),
+    ("ícone desconhecido", "unknown icon"),
     ("descrição", "description"),
     ("tamanho do texto", "text size"),
     ("peso do texto", "text weight"),
@@ -195,6 +198,7 @@ const ENGLISH: &[(&str, &str)] = &[
     ("duração da transição", "duration of the transition"),
     ("confiança", "confidence"),
     ("tempo da palavra", "time of the word"),
+    ("tempos das palavras", "times of the words"),
     ("legendas", "captions"),
     ("legenda", "caption"),
     ("tempo da legenda", "time of the caption"),
@@ -752,7 +756,15 @@ mod tests {
             "Tela integrada",
             "Câmera {}",
         ];
-        let apart = ["describe.rs", "demo.rs", "demo", "synth", "tests.rs", "tests"];
+        let apart = [
+            "describe.rs",
+            "demo.rs",
+            "demo",
+            "synth",
+            "lexicon.rs",
+            "tests.rs",
+            "tests",
+        ];
         let mut missing = vec![];
         for name in [
             "core", "media", "capture", "render", "speech", "ai", "engine", "fetch", "update",
@@ -768,8 +780,9 @@ mod tests {
                 for s in texts(&std::fs::read_to_string(&f).unwrap()) {
                     let portuguese =
                         s.contains(' ') && s.chars().any(|c| "áéíóúâêôãõçàÁÉÍÓÚÂÊÔÃÕÇÀ".contains(c));
-                    // Longer ones are instructions to the models and lists of words.
-                    let known = names.contains(&&*s) || s.len() > 160 || english(&s).is_some();
+                    // Longer ones are instructions to the models and lists of words, as those with a `|` are.
+                    let words = s.len() > 160 || s.contains('|');
+                    let known = names.contains(&&*s) || words || english(&s).is_some();
                     if portuguese && !known {
                         missing.push(format!("{}: {s:?}", inside.display()));
                     }

@@ -2,7 +2,7 @@
 """Writes THIRD-PARTY-NOTICES.md: what Takeo reuses and the licence texts of every crate that ships in it.
 
     python3 packaging/notices.py          # writes the file
-    python3 packaging/notices.py --check  # fails when it is out of date (names and versions only)
+    python3 packaging/notices.py --check  # fails when it is out of date (the texts of the crates apart)
 """
 import collections, json, pathlib, re, subprocess, sys
 
@@ -26,6 +26,53 @@ The zoom planner outline and several motion constants come from OpenScreen
 Inter (Copyright 2016 The Inter Project Authors), Sora (Copyright 2019 The Sora Project Authors) and JetBrains Mono
 (Copyright 2020 The JetBrains Mono Project Authors), under the SIL Open Font License 1.1. The texts are in
 `crates/takeo-render/fonts`.
+
+## Icons of the animated highlights
+
+Icons from Lucide (https://lucide.dev), turned into plain lines, under the ISC License. Some of them come from the Feather
+project, under the MIT License; `crates/takeo-core/assets/icons/LICENSE` says which.
+
+```text
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+```text
+The MIT License (MIT) (for the icons that come from Feather)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Face detection
 
@@ -69,7 +116,8 @@ def main():
     rows = [f"| {n} | {v} | {p['license'] or 'see text'} |" for (n, v), p in sorted(found.items())]
     table = "## Rust crates\n\n| Crate | Version | Licence |\n|---|---|---|\n" + "\n".join(rows) + "\n"
     if "--check" in sys.argv:
-        if table not in OUT.read_text(encoding="utf-8"):
+        now = OUT.read_text(encoding="utf-8")
+        if table not in now or not now.startswith(HEAD):
             sys.exit("THIRD-PARTY-NOTICES.md is out of date: run packaging/notices.py")
         return
     texts = collections.defaultdict(list)

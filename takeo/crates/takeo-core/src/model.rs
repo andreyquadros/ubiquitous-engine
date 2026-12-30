@@ -15,8 +15,9 @@ use crate::time::{TimeRange, Us, MS, SEC};
 use serde::{Deserialize, Serialize};
 
 /// A version refuses a project with a larger number than its own. This goes up when the one before would lose something
-/// by saving it. 2: the colours and the corners of the camera, and the face in the middle of it.
-pub const SCHEMA_VERSION: u32 = 2;
+/// by saving it. 2: the colours and the corners of the camera, and the face in the middle of it. 3: the animated
+/// highlights.
+pub const SCHEMA_VERSION: u32 = 3;
 pub type Id = String;
 
 /// Short random id with a readable prefix (`zoom-1f3a9c2e`).
@@ -988,6 +989,21 @@ impl Default for Overlay {
         }
     }
 }
+impl Overlay {
+    /// Takes it to another moment. The parts of a highlight still know when their words are said, so that a little to one
+    /// side or the other they still come in with the voice.
+    pub fn take_to(&mut self, span: Span) {
+        if let OverlayKind::Highlight(h) = &mut self.kind {
+            if self.span.anchor == span.anchor {
+                let by = self.span.start - span.start;
+                h.beats.iter_mut().for_each(|b| *b = b.saturating_add(by));
+            } else {
+                h.beats.clear();
+            }
+        }
+        self.span = span;
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Space {
@@ -1066,12 +1082,69 @@ pub enum OverlayKind {
     },
     /// Free motion graphics: layers with keyframes.
     Motion { rect: Rect, scene: MotionScene },
+    /// Motion graphics made of what is being said, drawn as it is said.
+    Highlight(Highlight),
 }
 fn default_stroke() -> f32 {
     0.006
 }
 fn default_dim() -> f32 {
     0.6
+}
+/// A sentence, a number, a list or a before and after, animated with the voice.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Highlight {
+    pub look: HighlightLook,
+    /// Small line above the text.
+    pub kicker: String,
+    /// One item per line in a list; before and after, one per line, in a comparison. Words between `*` get the colour.
+    pub text: String,
+    /// Small line below the text.
+    pub detail: String,
+    /// Name of one of the `icons`; empty for none.
+    pub icon: String,
+    /// Takes the whole picture, out of focus behind it, instead of a panel beside what is shown.
+    pub full: bool,
+    /// The middle of the panel, 0..1 of the canvas. `None` is where it hides the least.
+    pub at: Option<Vec2>,
+    /// 1 is as large as they usually are.
+    pub size: f32,
+    /// `None` uses the brand's.
+    pub color: Option<Color>,
+    /// When each word is said (each line, in a list and in a comparison), from the start of the element and in the
+    /// clock of its span. What was said before that is there from the first moment. Without them the words come one
+    /// after the other.
+    pub beats: Vec<Us>,
+}
+impl Default for Highlight {
+    fn default() -> Self {
+        Self {
+            look: HighlightLook::Phrase,
+            kicker: String::new(),
+            text: String::new(),
+            detail: String::new(),
+            icon: String::new(),
+            full: false,
+            at: None,
+            size: 1.0,
+            color: None,
+            beats: vec![],
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HighlightLook {
+    /// Words that arrive one by one.
+    #[default]
+    Phrase,
+    /// A number that counts up to its value.
+    Number,
+    /// Numbered lines that build up.
+    List,
+    /// What was, struck out, and what is.
+    Compare,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -171,6 +171,19 @@ fn hesitations_go_and_words_that_look_like_them_stay() {
     assert_eq!(left(&cut("pt", words, 3.0)), "O menu, abre tipo isso.");
     let p = cut("pt", vec![w("Hum?", 0.5, 0.9), w("Sim.", 1.0, 1.4)], 1.6);
     assert_eq!(left(&p), "Hum? Sim.");
+    // and after a colon it is what was going to be told
+    let secret = |colon: &str| {
+        let mut words = talk(&[(colon, 0.2)]);
+        words.extend([
+            w("bueno,", 1.6, 2.0),
+            w("bonito", 2.6, 3.0),
+            w("y", 3.05, 3.15),
+            w("barato.", 3.2, 3.7),
+        ]);
+        left(&cut("es", words, 4.0))
+    };
+    assert_eq!(secret("El secreto es:"), "El secreto es: bueno, bonito y barato.");
+    assert_eq!(secret("Es rápido,"), "Es rápido, bonito y barato.");
 }
 #[test]
 fn restarts_go_and_rhetoric_stays() {
@@ -212,9 +225,13 @@ fn restarts_go_and_rhetoric_stays() {
         "Vamos lá, vamos lá, gente",
         "Eu te amo, eu te amo, viu",
         "Eu te amo. Eu te amo muito.",
+        // what was denied is not a first attempt
+        "Não é um plano ruim, é um plano ruim pra você",
     ] {
         assert_eq!(go("pt", &[(keep, 0.1)]), (keep.into(), 0));
     }
+    let keep = "It's not a bad plan here, a bad plan here is another thing";
+    assert_eq!(go("en", &[(keep, 0.1)]), (keep.into(), 0));
 }
 #[test]
 fn a_filler_said_during_a_click_stays() {
