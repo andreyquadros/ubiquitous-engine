@@ -1,0 +1,21 @@
+[package]
+name = "takeo-fetch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+# Only for the proxy of the system settings.
+takeo-ai.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+fs4 = "1.1"
+sha2 = "0.10"
+ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls-no-provider", "socks-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+tempfile.workspace = true
