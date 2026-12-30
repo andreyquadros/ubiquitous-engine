@@ -30,9 +30,10 @@ use lexicon::Lang;
 pub use private::{tell_secrets, tells_a_secret};
 pub use quantity::numbers_were_said;
 pub(crate) use reword::reword;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use words::{depends, say_marking, sentences, strongest, taken_back, words_of, Sentence, Tok};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use words::{depends, means, say_marking, sentences, strongest, taken_back, words_of, Sentence, Tok};
 
 /// Shown before its first word is said, and after the last one.
 const BEFORE: Us = 300 * MS;
@@ -55,6 +56,18 @@ const EVERY: Us = 9 * SEC;
 const APART: Us = 1500 * MS;
 /// What a moment must be worth.
 const LEAST: f32 = 3.6;
+/// Of the words of which a recogniser is less sure than this, two in three are not what was said. A number
+/// has to be still less sure to be wrong as often: "3" and "três" share what it is sure of.
+const SURE: f32 = 0.5;
+const SURE_NUMBER: f32 = 0.3;
+
+/// What `f` makes, or nothing if it fails: a sentence that nobody thought of costs its own highlights, and
+/// not the edit of a whole video. While Takeo is being made, a failure is a failure.
+fn or_nothing<T: Default>(f: impl FnOnce() -> T) -> T {
+    let made = catch_unwind(AssertUnwindSafe(f));
+    debug_assert!(made.is_ok(), "the highlights of a sentence could not be found");
+    made.unwrap_or_default()
+}
 
 /// A highlight that was not chosen yet.
 #[derive(Debug, Clone)]
@@ -65,6 +78,12 @@ struct Draft {
     beats: Vec<Us>,
     /// From its first word to the last one, in the video.
     said: TimeRange,
+    /// Who listens is looking at the screen meanwhile.
+    looks: bool,
+    /// When the words are said, in the video, that are in it written in another way or only drawn.
+    made_of: Vec<TimeRange>,
+    /// The small line is a name for what was said: "O segredo", after "o truque é".
+    named: bool,
 }
 impl Draft {
     /// With what the words `at` of a sentence say. Never without a "não" that is among them, nor without a
@@ -83,6 +102,24 @@ impl Draft {
             what,
             beats,
             said: TimeRange::new(s.words[at.start].out.start, s.words[at.end - 1].out.end),
+            looks: s.looks,
+            made_of: vec![],
+            named: false,
+        }
+    }
+    /// The words `r` of `s` are in it in another way: "trinta e oito por cento" is "38%", and a "não" crosses
+    /// out one of the halves.
+    fn made_of(mut self, s: &Sentence, r: &Range<usize>) -> Self {
+        if let [a, .., b] | [a @ b] = &s.words[r.clone()] {
+            self.made_of.push(TimeRange::new(a.out.start, b.out.end));
+        }
+        self
+    }
+    /// Its small line is a name for what the words `cue` of `s` announce.
+    fn named(self, s: &Sentence, cue: &Range<usize>) -> Self {
+        Self {
+            named: true,
+            ..self.made_of(s, cue)
         }
     }
 }
@@ -100,7 +137,7 @@ fn phrase(score: f32, s: &Sentence, at: Range<usize>, kicker: &str, icon: &str, 
         kicker: kicker.into(),
         text: say_marking(words, strongest(words, lang)),
         icon: if icon.is_empty() {
-            icons::about(words)
+            icons::about(words, lang)
         } else {
             icon
         }
@@ -120,17 +157,27 @@ fn drafts(words: &[Tok], plan: &TakePlan, lang: &Lang, opens: bool) -> Vec<Draft
     let mut v = vec![];
     for (i, s) in all.iter().enumerate() {
         let next = all.get(i + 1);
-        find::announced(s, next, lang, &mut v);
-        find::contrast(s, next, lang, &mut v);
-        numbers::numbers(s, lang, &mut v);
-        lists::lists(s, next, lang, &mut v);
-        lists::sequence(s, lang, &mut v);
-        lists::asked(s, lang, &mut v);
-        find::denied(s, lang, &mut v);
-        find::repeated(s, lang, &mut v);
-        find::forceful(s, lang, &mut v);
+        let last = i.checked_sub(1).map(|i| &all[i]);
+        v.append(&mut or_nothing(|| {
+            let mut v = vec![];
+            find::announced(s, next, lang, &mut v);
+            find::contrast(s, next, lang, &mut v);
+            numbers::numbers(s, last, lang, &mut v);
+            lists::lists(s, [last, next], lang, &mut v);
+            lists::sequence(s, [last, next], lang, &mut v);
+            lists::asked(s, lang, &mut v);
+            find::denied(s, lang, &mut v);
+            find::repeated(s, lang, &mut v);
+            find::forceful(s, lang, &mut v);
+            v
+        }));
     }
-    lists::steps(&all, lang, &mut v);
+    v.append(&mut or_nothing(|| {
+        let mut v = vec![];
+        lists::steps(&all, lang, &mut v);
+        lists::sequences(&all, lang, &mut v);
+        v
+    }));
     // First comes who it is and what it is about.
     if let (true, Some(greeting), Some(start)) = (opens, all.get(1), all.get(4)) {
         for d in &mut v {
@@ -146,8 +193,136 @@ fn drafts(words: &[Tok], plan: &TakePlan, lang: &Lang, opens: bool) -> Vec<Draft
     }
     let mut never = private::secrets(&all);
     never.extend(taken_back(words, lang));
-    v.retain(|d| !never.iter().any(|r| r.overlaps(&d.said)));
+    v.retain(|d| !never.iter().any(|r| r.overlaps(&d.said)) && !find::teases(&d.what, lang));
+    let mut gone: Vec<(TimeRange, f32)> = vec![];
+    v.retain_mut(|d| {
+        let well = heard_well(d, words, lang);
+        if !well {
+            gone.push((d.said, d.score));
+        }
+        well
+    });
+    // Nor is what is left of it shown: "there are three ways to pay, there's the card".
+    v.retain(|d| {
+        !gone
+            .iter()
+            .any(|(at, score)| at.overlaps(&d.said) && *score > d.score)
+    });
     v
+}
+/// Whether the recogniser is sure of every word that a highlight shows: "acacha medida" is not to be read in
+/// big letters. A small line that was not heard well takes the whole of it away: "~economiza | 90 reais | em
+/// taxas" and "10 mil reais | em ~dívidas" say something else without theirs. Only two lines go alone, for
+/// what is left says the same: the name of what took two times, and in how much time something grew or fell.
+fn heard_well(d: &mut Draft, words: &[Tok], lang: &Lang) -> bool {
+    /// The line above may be of the sentence before.
+    const BACK: Us = 12 * SEC;
+    /// Short words that say which way round it is.
+    const WAYS: &str = "mais|menos|antes|depois|more|less|before|after|más|después";
+    /// Between the words of an amount: "dois mil | e quinhentos", "meio milhão | de reais".
+    const JOINS: &str = "de|do|of|por|per|a|the|o";
+    let from = words.partition_point(|t| t.out.start < d.said.start - BACK);
+    let to = words.partition_point(|t| t.out.start < d.said.end);
+    let near = words.get(from..to).unwrap_or_default();
+    let counts = |t: &Tok| t.is_number() || lang.counts(&t.key);
+    let way = |t: &Tok| lang.is(&t.key, lang.turns) || lang.is(&t.key, WAYS);
+    let sure = |t: &Tok| t.sure >= if counts(t) { SURE_NUMBER } else { SURE };
+    let capitals = |t: &Tok| t.text.chars().count() > 1 && t.text.chars().all(char::is_uppercase);
+    let says = |t: &Tok| means(t, lang) || way(t) || capitals(t);
+    // What is said twice only has to be heard once. But another "30", "não" or "mais" is of something else, and
+    // a small word is everywhere: "our sales increased" was once "our A all is increased".
+    let again = |t: &Tok| {
+        let one = says(t) && !counts(t) && !way(t);
+        one && near.iter().any(|o| o.key == t.key && sure(o))
+    };
+    // "Mil" is there as "2.500", and "mil", "2.500" and "2 mil" share what it is sure of.
+    let numbers = matches!(d.what.look, HighlightLook::Number | HighlightLook::Compare);
+    let joins = |t: &Tok| [JOINS, lang.and].iter().any(|l| lang.is(&t.key, l)) || t.key.chars().count() < 2;
+    let lost = |t: &Tok| match numbers && !lang.is(&t.key, lang.turns) {
+        true => t.sure < SURE_NUMBER && (counts(t) || !joins(t)),
+        false => says(t) && !sure(t),
+    };
+    let part = |t: &Tok| d.made_of.iter().any(|r| r.overlaps(&t.out));
+    if near.iter().any(|t| part(t) && lost(t)) {
+        return false;
+    }
+    let inside = |t: &Tok| d.said.start <= t.out.start;
+    let here = near.iter().filter(|t| inside(t)).map(|t| t.key.as_str());
+    let here: HashSet<&str> = here.collect();
+    let missed = |t: &Tok| !sure(t) && !again(t);
+    let keys = |line: &str| -> Vec<String> {
+        let k = line.split_whitespace().map(|w| Tok::written(w).key);
+        k.filter(|k| !k.is_empty()).collect()
+    };
+    // Whether a line has a word that was not heard. `beside`: it may have been said before what it is beside.
+    let doubted = |line: &str, beside: bool| {
+        let k = keys(line);
+        let as_said = |w: &[Tok]| w.iter().map(|t| &t.key).eq(&k) && (beside || inside(&w[0]));
+        if let Some(i) = near.windows(k.len().max(1)).rposition(as_said) {
+            return near[i..i + k.len()].iter().any(missed);
+        }
+        // Written in another way than it was said. The "30" boxes of the sentence before are not those of "30%".
+        let before = |t: &Tok| beside && !here.contains(t.key.as_str()) && says(t);
+        let of = |t: &Tok| k.contains(&t.key) && (inside(t) || before(t));
+        near.iter().any(|t| of(t) && missed(t))
+    };
+    let above = !d.named && doubted(&d.what.kicker, true);
+    let below = doubted(&d.what.detail, true);
+    if d.what.text.lines().any(|x| doubted(x, false)) {
+        return false;
+    }
+    let (title, look) = (keys(&d.what.kicker), d.what.look);
+    // "O tempo de entrebra | 30 dias, 2 dias". Two prices without "o ~concorrente" or "a ~dívida", and what is
+    // denied without "o ~erro", would say something else.
+    let time = |x: &str| match &keys(x)[..] {
+        [n, unit] => n.chars().all(|c| c.is_ascii_digit()) && lang.is(unit, lang.time),
+        _ => false,
+    };
+    let times = || look == HighlightLook::Compare && d.what.text.lines().all(time);
+    if above && !(is_name(&title, lang) && times()) {
+        return false;
+    }
+    // "As vendas cresceram | 38% | entre esses meses". What did not grow so much in three months did in a year.
+    let changes = |k: &String| lang.is(k, lang.rises) || lang.is(k, lang.falls);
+    let grew = || {
+        let last = title.iter().rev().find(|k| !lang.is_weak(k));
+        last.is_some_and(changes) && !title.iter().any(|k| lang.is(k, lang.turns))
+    };
+    let sure_of = |k: &String| near.iter().rev().find(|t| t.key == *k).is_some_and(sure);
+    let in_time = || in_time(&keys(&d.what.detail), lang).is_some_and(sure_of);
+    if below && !(look == HighlightLook::Number && !above && grew() && in_time()) {
+        return false;
+    }
+    if above {
+        d.what.kicker.clear();
+    }
+    if below {
+        d.what.detail.clear();
+    }
+    true
+}
+/// Whether a line is only a name, such as "o tempo de entrega", and nothing that somebody does or refuses.
+fn is_name(line: &[String], lang: &Lang) -> bool {
+    const THE: &str = "o|a|os|as|meu|minha|nosso|nossa|the|my|our|el|la|los|las|mi|nuestro|nuestra";
+    const OF: &str = "de|do|da|of|del";
+    match line {
+        [the, _] => lang.is(the, THE),
+        // "The delivery time"
+        [the, _, _] => lang.is(the, "the|my|our"),
+        [the, _, of, _] => lang.is(the, THE) && lang.is(of, OF),
+        _ => false,
+    }
+}
+/// The months of "em três meses", and of what that is taken for: "entre esses meses". Not of "por mês", "a cada
+/// 3 meses" nor "em até 30 dias".
+fn in_time<'a>(line: &'a [String], lang: &Lang) -> Option<&'a String> {
+    const IN: &str = "em|entre|esses|estes|in|these|en|estos|esos";
+    const UNITS: &str = "dias|semanas|meses|anos|days|weeks|months|years|días|años";
+    let [small @ .., n, unit] = line else {
+        return None;
+    };
+    let n = lang.is(n, IN) || lang.counts(n) || n.chars().all(|c| c.is_ascii_digit());
+    (n && small.iter().all(|k| lang.is(k, IN)) && lang.is(unit, UNITS)).then_some(unit)
 }
 
 // ------------------------------------------------------------------------------------------- the place
@@ -289,6 +464,11 @@ impl Stage {
             Room::Panel
         }
     }
+    /// Whether a panel can be beside what is on the screen then.
+    fn beside(&self, at: TimeRange) -> bool {
+        let run = self.runs.iter().find(|r| r.out.contains(at.start));
+        run.is_some_and(|r| self.room(r, at) != Room::Whole)
+    }
     /// When a highlight is seen whose words are said during `said`, and whether it takes the whole picture.
     /// `parts` is when the first thing that is written comes in, and the last one. `others` are the ones that
     /// there are already.
@@ -304,7 +484,8 @@ impl Stage {
             .iter()
             .find(|r| r.out.contains(said.start))
             .ok_or(NoRoom::Time)?;
-        // What is before a cut belongs to what was said there: when the pause comes back, so does the distance.
+        // What is before a cut belongs to what was said there: when the pause comes back, so does the
+        // distance.
         let cut = self.cuts.partition_point(|c| *c <= said.start);
         let cut = cut.checked_sub(1).map_or(0, |i| self.cuts[i]);
         let start = (said.start - BEFORE).max(parts.0 - WAITS);
@@ -371,9 +552,15 @@ fn choose<'a>(
         }
         let part = |b: Option<&Us>| b.and_then(|b| r.to_timeline(*b)).unwrap_or(d.said.start);
         let parts = (part(d.beats.iter().min()), part(d.beats.iter().max()));
-        let Ok((at, full)) = stage.show(d.said, parts, d.what.look, &others) else {
+        let Ok((at, mut full)) = stage.show(d.said, parts, d.what.look, &others) else {
             continue;
         };
+        if full && d.looks {
+            if !stage.beside(at) {
+                continue;
+            }
+            full = false;
+        }
         // A part of the recording that is there twice shows its highlights where it is first shown.
         let first = map.source_to_timeline_or_next(r.take, r.to_source(at.start));
         if first.is_none_or(|t| (t - at.start).abs() > BEFORE) {
@@ -412,8 +599,11 @@ pub(super) fn highlights(
             .mic
             .as_ref()
             .map_or(0, |m| m.offset.clamp(-take.duration, take.duration));
-        let words = words_of(r, &plan.said, levels.map(|l| (l, offset)));
-        all.extend(drafts(&words, plan, lang, i == 0).into_iter().map(|d| (r, d)));
+        let of_run = or_nothing(|| {
+            let words = words_of(r, &plan.said, levels.map(|l| (l, offset)), lang);
+            drafts(&words, plan, lang, i == 0)
+        });
+        all.extend(of_run.into_iter().map(|d| (r, d)));
     }
     // The ones of the person and of the AI model stay.
     let theirs = p.overlays.iter().filter(|x| x.origin != Origin::Auto);

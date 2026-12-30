@@ -13,11 +13,16 @@ const SECRET: &str =
     "senha|senhas|password|passwords|passcode|passphrase|contraseña|contraseñas|pin|cvv|cvc|login";
 /// Followed by a long number, it is the one of somebody.
 const NAMES: &str = "cpf|cnpj|rg|cnh|ssn|dni|nie|nif|nit|rfc|curp|cuit|rut|documento|document|passaporte|\
-                     passport|pasaporte|security|matrícula|matricula|protocolo|cartão|card|tarjeta|conta|\
+                     passport|pasaporte|license|licence|licencia|habilitação|security|matrícula|matricula|protocolo|cartão|card|tarjeta|conta|\
                      account|cuenta|agência|agencia|iban|pix|chave|key|clave|código|code|codigo|token|otp|\
-                     id|telefone|phone|teléfono|celular|móvil|whatsapp|zap|cep|zip|cofre|safe|cadeado|\
+                     id|identidade|identidad|identity|cédula|cedula|carteira|carnet|carné|cuil|ine|\
+                     ramal|telefone|phone|teléfono|celular|móvil|whatsapp|zap|cep|zip|cofre|safe|cadeado|\
                      candado|padlock|alarme|alarma|alarm|combinação|combinación|combination";
 const IS: &str = "é|is|es|foi|era|was|fue|será|são|son|are";
+const ENDS: &str = "termina|terminam|terminado|terminada|acaba|ends|ending|terminan";
+/// Seven digits after one of these are a phone.
+const CALLS: &str = "call|text|ring|liga|ligue|liguem|ligar|chama|chame|llama|llame|llamen|llámame|llámanos|\
+                     llamar";
 /// These open something when it is said what: "la clave del wifi", "o código do portão".
 const KEYS: &str = "clave|claves|chave|key|código|codigo|code|combinação|combinación|combination";
 const DOORS: &str = "wifi|cuenta|conta|account|correo|email|gmail|red|rede|network|usuario|usuário|user|\
@@ -53,6 +58,18 @@ const UNITS: &str = "reais|real|dólares|dólar|dollars|dollar|bucks|euros|euro|
                      vezes|times|veces|linhas|lines|líneas|pessoas|people|personas|clientes|customers|\
                      usuários|users|usuarios|caracteres|characters|dígitos|digits|bits|bytes|kb|mb|gb|ms|\
                      pixels|px";
+/// A number as large as the one of a document, said in one go.
+const BIG: &str = "mil|milhão|milhões|thousand|million|millón|millones";
+const WORDS: &str =
+    "mil|milhão|milhões|thousand|million|millón|millones|e|y|and|um|uno|un|one|dois|dos|two|três|tres|three|\
+     quatro|cuatro|four|cinco|five|seis|six|sete|siete|seven|oito|ocho|eight|nove|nueve|nine|dez|diez|ten|\
+     onze|once|eleven|doze|doce|twelve|treze|trece|thirteen|catorze|quatorze|catorce|fourteen|quinze|quince|\
+     fifteen|dezesseis|dieciséis|sixteen|dezessete|diecisiete|seventeen|dezoito|dieciocho|eighteen|dezenove|\
+     diecinueve|nineteen|vinte|veinte|twenty|trinta|treinta|thirty|quarenta|cuarenta|forty|cinquenta|\
+     cincuenta|fifty|sessenta|sesenta|sixty|setenta|seventy|oitenta|ochenta|eighty|noventa|ninety|cem|cento|\
+     cien|ciento|hundred|duzentos|doscientos|trezentos|trescientos|quatrocentos|cuatrocientos|quinhentos|\
+     quinientos|seiscentos|seiscientos|setecentos|setecientos|oitocentos|ochocientos|novecentos|novecientos|\
+     veintiuno|veintidós|veintitrés|veinticuatro|veinticinco|veintiséis|veintisiete|veintiocho|veintinueve";
 /// How the digits of a number are said one by one.
 const DIGITS: &str =
     "zero|cero|oh|um|uno|one|dois|dos|two|três|tres|three|quatro|cuatro|four|cinco|five|seis|six|meia|sete|\
@@ -117,10 +134,17 @@ fn told(w: &[&Tok]) -> bool {
     let named = |at: usize| {
         let first = at.saturating_sub(NEAR);
         let mut i = at;
-        while i > first && at - i < 3 && is(&w[i - 1].key, SMALL) {
+        // "Meu passaporte é FZ 123456", "mi RFC es GOMA 800101 AB1"
+        let letters = |t: &Tok| t.text.chars().count() <= 4 && t.text.chars().all(char::is_uppercase);
+        let small = |t: &Tok| is(&t.key, SMALL) || letters(t) && !is(&t.key, NAMES) && !is(&t.key, IS);
+        while i > first && at - i < 3 && small(w[i - 1]) {
             i -= 1;
         }
-        i > 0 && (is(&w[i - 1].key, NAMES) || is(&w[i - 1].key, IS) && any(first..i, NAMES))
+        // "Tem o número FZ 123456", "termina com 4821", "ends in 4821"
+        let before = |n: usize, list: &str| i >= n && is(&w[i - n].key, list);
+        let ends = before(1, "em|com|en|in|with|con") && before(2, ENDS);
+        let verb = before(1, IS) || ends || i < at && before(1, "tem|has|tiene");
+        before(1, NAMES) || verb && any(first..i, NAMES)
     };
     for (at, digits) in codes(w) {
         let before = at.start.saturating_sub(NEAR)..at.start;
@@ -130,12 +154,27 @@ fn told(w: &[&Tok]) -> bool {
         // "482 190 é o código"
         let then = w.get(at.end).is_some_and(|t| is(&t.key, IS));
         let after = at.end..(at.end + 4).min(w.len());
-        let least = if any(before, CHECKS) { 3 } else { 4 };
+        let least = if any(before.clone(), CHECKS) { 3 } else { 4 };
+        let phone = digits >= 7 && any(before.clone(), CALLS);
         if digits >= least && named(at.start)
+            || phone
             || digits >= 3 && then && (any(after.clone(), NAMES) || any(after, SECRET))
         {
             return true;
         }
+    }
+    // "Mi DNI es treinta y dos millones ciento cuarenta mil…", "o CPF é 123 milhões 456 mil 789"
+    let whole = |i: usize| {
+        let of = |t: &&&Tok| is(&t.key, WORDS) || t.is_number();
+        let n = w[i..].iter().take_while(of).count();
+        let big = w[i..i + n].iter().any(|t| is(&t.key, BIG));
+        let counts = w
+            .get(i + n)
+            .is_some_and(|t| is(&t.key, UNITS) || is(&t.key, "de"));
+        n > 2 && big && !counts
+    };
+    if (1..w.len()).any(|i| whole(i) && named(i)) {
+        return true;
     }
     // "O código é B7K9X2", "the token ghp12ab34cd"
     let coded = |t: &Tok, least: usize| {

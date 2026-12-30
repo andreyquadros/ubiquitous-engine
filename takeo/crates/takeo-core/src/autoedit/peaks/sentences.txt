@@ -79,7 +79,7 @@ pt: Esse curso custa dois mil e quinhentos reais.
 pt: Esse curso custa 2 mil e 500 reais.
 = Esse curso custa | R$ 2.500 |
 pt: A gente vendeu três mil e duzentos ingressos.
-! A gente vendeu | 3.200 ingressos |
+= A gente vendeu | 3.200 ingressos |
 pt: O faturamento subiu de 80 para 120 mil reais.
 = O faturamento | R$ 80 mil / R$ 120 mil |
 pt: O custo caiu de 1,2 milhão para 800 mil reais.
@@ -195,7 +195,7 @@ pt: Você precisa de 10 mil reais pra começar, né? Não precisa.
 pt: O segredo é ter dinheiro, dizem.
 - nothing
 pt: Ele custa 50 reais, quer dizer, 60 reais.
-=  | R$ 60 |
+!  | R$ 60 |
 pt: Aumentou 30 por cento, não, 13 por cento.
 =  | 13% |
 en: The secret is to never sleep, just kidding.
@@ -264,7 +264,7 @@ pt: Então é isso, foto boa, preço com conta e a caixa medida, o resto a gente
 pt: Resumindo, soma os gastos, divide pelos trabalhos, põe o seu salário, e aí sim você tem um preço.
 = Resumindo | Soma os gastos / Divide pelos trabalhos / Põe o seu salário |
 en: It works like this, mix it, rest it, bake it, that's it, you have bread.
-=  | Mix it / Rest it / Bake it |
+- nothing
 # "Tem A, que é…, tem B, de… a…, e tem C": only what there is.
 pt: A Era Vargas tem três fases, tem o governo provisório, que vai de 30 a 34, tem o governo constitucional, de 34 a 37, e tem o Estado Novo, que vai de 37 até 45.
 = A Era Vargas tem três fases | Governo provisório / Governo constitucional / Estado Novo |
@@ -305,7 +305,7 @@ pt: São três coisas: a primeira é o preço, a segunda é o prazo e a terceira
 pt: Primeiro lava a mão, segundo seca bem e terceiro põe a luva.
 =  | Lava a mão / Seca bem / Põe a luva |
 en: Two rules: the first is to listen and the second is to write it down.
-= Two rules | To listen / To write it down |
+= Two rules | Listen / Write it down |
 # These ask nothing.
 pt: O que interessa é essa coluninha do lado, que é o que sobrou, porque quanto vendeu todo mundo sabe, agora quanto sobrou, aí é que são elas.
 = O que importa | Essa coluninha do lado, que é o que *sobrou* |
@@ -340,7 +340,7 @@ pt: O curso não tem prova, tem projeto.
 
 # So many of every so many.
 pt: 8 em cada 10 pessoas vão ter uma dor nas costas daquelas fortes em algum momento da vida, 8 em cada 10.
-=  | 8 em cada 10 pessoas |
+=  | 8 em cada 10 pessoas | vão ter uma dor nas costas daquelas fortes em algum momento da vida
 pt: De cada 10 filhotes morrem 9.
 =  | 9 de cada 10 filhotes | morrem
 es: De cada 10 clientes vuelven 3.
@@ -480,7 +480,7 @@ pt: De 30 dias, a gente baixou pra uma semana.
 pt: De 900 reais, sobrou 100.
 !  | De 900 reais, sobrou *100* |
 en: Of the 10 people I asked, 3 said yes.
-!  | Of the 10 people I asked, *3* said yes |
+=  | 3 of the 10 people | said yes
 pt: Dos 50 produtos mais vendidos, 23 ficaram em falta em algum momento do trimestre.
 =  | 23 dos 50 produtos | ficaram em falta em algum momento do trimestre
 pt: 23 dos 50 produtos ficaram em falta.
@@ -1018,8 +1018,1492 @@ pt: São três coisas: preço, prazo e a terceira eu esqueci.
 pt: São duas turmas: segunda e quarta e terça e quinta.
 !  | São duas turmas, segunda e *quarta* e terça e quinta |
 en: There are two combos: mac and cheese and fish and chips.
-!  | 2 combos |
+- nothing
 pt: São três tamanhos de grupo: até dez pessoas, até vinte pessoas e acima disso.
 - nothing
 pt: Vou deixar três links aqui embaixo: o do curso, o do grupo e o da planilha, que é de graça.
 - nothing
+
+# A number alone says of what it is: in what was said before it, in the question, or the other time it is said.
+pt: A obra, com os equipamento, o tanque, a prensa, as prateleira, deu R$ 31 mil, e somando com exame, taxa, rótulo, essas coisas, fechou em 38.
+= A obra | R$ 31 mil |
+pt: E só de delivery, gente, que eu jurava que dava uns 200 reais, deu R$ 740.
+= Só de delivery | R$ 740 |
+pt: Aí a gente colocou tudo aqui dentro, tudo, até o gás, e sabe quanto que sobrava? 85 centavos.
+= Quanto sobrava? | 85 centavos |
+pt: Daqueles 62 mil sabe quanto que tinha sobrado? 900 reais.
+= Quanto tinha sobrado? | R$ 900 |
+pt: Quanto custa? R$ 50.
+= Quanto custa? | R$ 50 |
+pt: O Rogério, na hora de pagar, deu R$ 50.
+! Na hora de pagar | R$ 50 |
+pt: Na segunda vez, deu 90 reais.
+= Na segunda vez | R$ 90 |
+pt: Com a planilha, leva 5 minutos.
+!  | Com a planilha, leva 5 *minutos* |
+pt: Você paga a multa, que é 50 reais.
+= Você paga a multa | R$ 50 |
+pt: A taxa, que custa 90 reais, vale um ano.
+= A taxa custa | R$ 90 |
+pt: Vocês podem vender um terço, que dá 10 dias, então você descansa 20 e recebe os outros 10 em dinheiro.
+! Vocês podem vender um terço | 10 dias |
+pt: No total foram 23 dias com ela parada, 23 dias, por causa de uma pecinha desse tamanho.
+= No total foram | 23 dias | com ela parada
+pt: Se der umas 4 horas de sol por dia, 4 horas, já dá pra plantar quase tudo de folha e de tempero.
+!  | 4 horas | de sol por dia
+pt: E com isso o pedido demorava em média 26 horas pra chegar no estoque, 26 horas, é mais de um dia entre o cliente pedir e alguém começar a separar.
+! Com isso o pedido demorava em média | 26 horas | pra chegar no estoque
+pt: Parece muita coisa, mas se você dividir pelos dias dá 23 por dia, 23 questões, isso eu fazia no ônibus.
+=  | 23 questões | por dia
+pt: Nas pessoas de 50 anos, 60% tinha esse mesmo abaulamento no disco.
+! Nas pessoas de 50 anos | 60% | tinha esse mesmo abaulamento no disco
+pt: Quando eu fui ver, 70% do que eu vendia era pra um cliente só.
+=  | 70% | do que eu vendia era pra um cliente só
+pt: E olha, é muita gente, tá, tem uma pesquisa aí que mais de 70% dos brasileiros têm algum problema com o sono, 70%.
+= Mais de | 70% | dos brasileiros têm algum problema com o sono
+pt: São 200 por mês, então dá 2.400 por ano.
+!  | 2.400 | por ano
+pt: Troca o óleo todo mês, se você faz entrega é mil, 1.500 no máximo.
+!  | 1.500 | no máximo
+en: And how much was left? 85 cents.
+= How much was left? | 85 cents |
+en: The kitchen, with the counter and the sink and all of that, was $4,000.
+= The kitchen | $4,000 |
+en: With the new tool, it takes 5 minutes.
+! With the new tool, it takes | 5 minutes |
+en: It's 200 a month, so that's 2,400 a year.
+!  | It's 200 a month, so that's 2,400 a *year* |
+es: La cocina, con la mesa, el fregadero y todo eso, costó 4000 euros.
+= La cocina costó | 4000 euros |
+es: ¿Y saben cuánto quedaba? 85 céntimos.
+= ¿Cuánto quedaba? | 85 céntimos |
+
+# How many of them.
+pt: Então a gente fez 118 entregas no mês, tá, e dessas 118 a gente teve que voltar na casa do cliente em 37.
+= A gente teve que voltar na casa do cliente | 37 das 118 entregas |
+pt: Das 118 entregas, a gente teve que voltar em 37.
+=  | 37 das 118 entregas | a gente teve que voltar
+pt: A gente fez 118 entregas e teve que voltar em 37 delas.
+= Teve que voltar | 37 das 118 entregas |
+pt: A gente mandou 200 e-mails, e desses 200 só 12 responderam.
+=  | 12 dos 200 e-mails | responderam
+pt: Eu fiz 10 bolos e vendi 8 deles no primeiro dia.
+= Vendi | 8 dos 10 bolos | no primeiro dia
+pt: Tem 3 salas, e em 2 delas o ar não funciona.
+=  | 2 das 3 salas | o ar não funciona
+pt: Eu tenho 5 filhos e 2 delas são médicas.
+!  | Eu tenho 5 filhos e 2 *delas* são médicas |
+pt: E olha, isso não é frescura, tá, 8 em cada 10 pessoas vão ter uma dor nas costas daquelas fortes em algum momento da vida, 8 em cada 10.
+=  | 8 em cada 10 pessoas | vão ter uma dor nas costas daquelas fortes em algum momento da vida
+en: We sent 200 emails, and out of those 200 only 12 answered.
+=  | 12 of the 200 emails | answered
+en: We sent 200 emails, and only 12 of them answered.
+=  | 12 of the 200 emails | answered
+en: 40 armed guards were at the door.
+!  | 40 armed guards | were at the door
+es: Mandamos 200 correos, y de esos 200 solo 12 contestaron.
+=  | 12 de los 200 correos | contestaron
+es: Plantamos 30 árboles y 4 de ellos murieron.
+=  | 4 de los 30 árboles | murieron
+
+# Two numbers that nobody counted are one, and not two parts of something.
+pt: O problema não é sentar torto, o problema é ficar 4, 5 horas sem levantar, na mesma posição.
+=  | O problema não é sentar torto, é ficar *4, 5 horas sem levantar* |
+pt: O segredo é treinar 3, 4 vezes por semana.
+= O segredo | Treinar 3, *4* vezes por semana |
+pt: Se você tiver uns 4, 5 vasos, coloca numa bandeja, molha tudo junto e deixa escorrer.
+- nothing
+pt: Ah, e quanto custa, uma limitada normal você tem a taxa da junta, tem o certificado digital, tem o contador, põe aí uns R$ 1.200, R$ 1.500, mas isso varia muito de cidade pra cidade.
+- nothing
+pt: A cada 1000 visualizações o YouTube paga uns 2 dólares, 3 dólares.
+- nothing
+en: It's not about working 12, 14 hours, it's about sleeping 8.
+=  | It's not about working 12, 14 hours, it's *about sleeping 8* |
+
+# On what a number depends, and until where it goes.
+pt: Daí se você passar um pouquinho, até 20%, você paga uma diferença e no ano que vem vira microempresa.
+- nothing
+pt: O desconto é bom, até 20%, e vale pra loja toda.
+= Até | 20% |
+pt: Se for usar QR code, no mínimo 3 centímetros, e testa com o teu celular antes de mandar.
+= Se for usar QR code, no mínimo | 3 centímetros |
+pt: Se você atrasar, você perde 20% do desconto.
+= Se você atrasar, você perde | 20% | do desconto
+pt: Se o cadastro tiver certinho, dá 3 minutos, eu marquei no relógio.
+! Se o cadastro tiver certinho | 3 minutos |
+pt: A reforma ficou em 12 mil reais, mas isso varia muito de casa pra casa.
+= A reforma ficou em | R$ 12 mil | mas isso varia muito de casa pra casa
+pt: Se você converte 2% e passa a converter 3%, você cresceu 50%, não foi 1%.
+! Se você converte 2% e passa a converter 3%, você cresceu | 50% |
+en: If you go over a little, up to 20%, you pay the difference.
+- nothing
+en: The repair is around $300, but it depends on the car.
+! The repair is around | $300 | but it depends on the car
+es: El arreglo cuesta 300 euros, pero depende mucho del coche.
+= El arreglo cuesta | 300 euros | pero depende mucho del coche
+
+# From one to the other in the words of who speaks.
+pt: Aqueles 190 por dia viraram uns 35, e mesmo esses 35 a gente dá pra uma casa de idosos.
+=  | 190 / 35 | por dia
+pt: A segunda é prazo, é, a gente vai parar de prometer 3 dias, acabou 3 dias, agora é 5 dias úteis, pra todo mundo, sem exceção.
+=  | 3 dias / 5 dias úteis |
+pt: Tem dor que não é pra ficar vendo vídeo, é pra ir no médico.
+= Tem dor | Pra ficar vendo vídeo / Pra ir no médico |
+en: It's not 5 days, it's 5 business days, there's a difference.
+=  | It's not 5 days, it's *5 business days* |
+
+# Twice as much, and half of it.
+pt: As vendas dobraram.
+=  | As vendas *dobraram* |
+pt: Em três meses, o tempo de espera caiu pela metade.
+=  | Em três meses, o tempo de espera caiu pela *metade* |
+pt: A gente testou com 30 ateliês, de setembro pra cá, e o tanto de peça que a pessoa esquece de ir buscar caiu pela metade.
+=  | O tanto de peça que a pessoa esquece de ir buscar caiu pela *metade* |
+pt: Aí eu dobrei a blusa e guardei.
+!  | Eu dobrei a blusa e *guardei* |
+pt: Ela dobrou a toalha com cuidado.
+- nothing
+en: In two weeks the waiting time doubled.
+=  | In two weeks the waiting time *doubled* |
+en: The number of people who forget to pick up their clothes dropped by half.
+= The number of people who forget to pick up their clothes | Dropped by *half* |
+es: Las ventas se duplicaron.
+=  | Las ventas se *duplicaron* |
+
+# A summary with each of its parts, or nothing.
+pt: Então é isso, resumindo, conta separada, um valor fixo pra você todo mês, olho no limite do MEI, escolher a atividade com calma, guardar o dinheiro do imposto e, se tiver sócio, papel assinado.
+= Resumindo | Conta separada / Um valor fixo pra você todo mês / Olho no limite do MEI / Escolher a atividade com calma / Guardar o dinheiro do imposto / Se tiver sócio, papel assinado |
+pt: Então, juntando tudo, 3 treinos por semana, aumenta devagar, descansa, come antes de ter fome, e vai num ritmo que dá pra conversar.
+= Juntando tudo | 3 treinos por semana / Aumenta devagar / Descansa / Come antes de ter fome / Vai num ritmo que dá pra conversar |
+pt: Então a ideia do sistema, resumindo bem resumido, é digitar uma vez só, o que o vendedor digitou no balcão já baixa do estoque.
+! Resumindo | *Digitar* uma vez só |
+en: So putting it all together, 3 workouts a week, go up slowly, rest, and eat before you are hungry.
+= Putting it all together | 3 workouts a week / Go up slowly / Rest / Eat before you are hungry |
+es: Entonces, ya para cerrar, una frase, tres partes, poquito texto y ensayar 3 veces, con que hagan eso, ya van a estar mejor que la mitad del salón.
+= Para cerrar | Una frase / Tres partes / Poquito texto / Ensayar 3 veces |
+es: Resumiendo, aceite cada 15.000 o cada año, la correa con factura y si no, se cambia, las ruedas a los 3 milímetros, y si sale una luz roja, paráis.
+= Resumiendo | Aceite cada 15.000 o cada año / La correa con factura y si no, se cambia / Las ruedas a los 3 milímetros / Si sale una luz roja, paráis |
+
+# How many they are is said on the way, and each part is told in a few words.
+pt: A boa notícia é que pra começar são só 4 comandos, tá, é o insert que coloca, o select que busca, o update que altera e o delete que apaga.
+= 4 comandos | O insert que coloca / O select que busca / O update que altera / O delete que apaga |
+pt: O que a gente mudou foram três coisas, a gente cortou produto, a gente começou a assar menos e mais vezes, e eu passei a ter um salário.
+= O que a gente mudou foram três coisas | A gente cortou produto / A gente começou a assar menos e mais vezes / Eu passei a ter um salário |
+pt: Quem colocou quanto, quem faz o quê, quanto cada um tira por mês e o que que acontece se um quiser sair, tudo isso escrito, porque no começo todo mundo se ama.
+=  | Quem colocou quanto / Quem faz o quê / Quanto cada um tira por mês / O que acontece se um quiser sair |
+pt: Aí quem vendia a comida pra ele era o patrão, quem comprava a borracha dele era o patrão, e quem fazia a conta no caderninho, quem que era, o patrão.
+- nothing
+pt: Se você tiver duas ideias então são dois slides, um pra cada, ninguém cobra por slide.
+- nothing
+en: It's just three buttons, record, pause and stop.
+= Three buttons | Record / Pause / Stop |
+es: Si tienes tres errores son tres puntos menos, dos faltas y un aviso.
+- nothing
+
+# What was announced comes in the next sentence, and ends where another one begins.
+pt: Se você for guardar uma coisa só desse vídeo guarda essa. A matrícula só tá feita quando aparecer confirmada.
+= Uma coisa só | A *matrícula* só tá feita quando aparecer confirmada |
+pt: Se você for fazer uma coisa só, faz essa, é levantar de 40 em 40 minutos.
+= Uma coisa só | Levantar de 40 em 40 *minutos* |
+pt: O que me salvou foi parar de pensar nos 100, eu pensava só até aquela placa, aí chegava na placa, agora só até a árvore.
+= O que ajudou | Parar de pensar nos *100* |
+pt: Atenção, até aqui eu não ganhei nada, eu só empatei.
+! Atenção | Até aqui eu não ganhei nada, eu só *empatei* |
+pt: O segredo é você dormir cedo.
+= O segredo | Dormir *cedo* |
+pt: O segredo é como um bom casamento, você tem que ouvir.
+!  | O segredo é como um bom *casamento* |
+pt: O segredo é como você fala com o cliente.
+= O segredo | Como você *fala* com o cliente |
+en: The secret is like a good marriage, you gotta listen.
+- nothing
+en: Be careful, she said, and I dropped it anyway.
+!  | Be careful, she said, and I *dropped* it anyway |
+es: Y cuidado con esto, no los pone él solo, eso hay que meterlo a mano.
+= Cuidado | No los pone él solo, eso hay que meterlo a *mano* |
+
+# Said to who edits the video, or of whom the idea was.
+pt: Pode cortar, Marquinho.
+- nothing
+pt: Corta essa parte, Bruno.
+- nothing
+pt: Corta isso, por favor, depois eu gravo de novo.
+- nothing
+pt: Corta essa gordura toda.
+!  | Corta essa *gordura* toda |
+pt: Esse vídeo não é ideia minha, é da Marta.
+- nothing
+en: You can cut that out, Mike.
+- nothing
+en: This was not my idea, it was Mike's.
+- nothing
+es: Eso lo cortas, Andrés.
+- nothing
+pt: E tudo isso, e isso eu fiz questão, funciona sem internet.
+- nothing
+en: I don't really know what that is in, like, real life terms, but it's a lot.
+- nothing
+
+# What is said while the next word comes leaves no comma behind.
+en: You need to, you know, back up your files every week.
+!  | You need to back up your files every *week* |
+en: I went to, uh, the bank.
+!  | I went to the *bank* |
+en: You put it on, like, the front page.
+!  | You put it on the front *page* |
+en: You should call the, uh, the support team first.
+!  | You should call the support *team* first |
+en: You need to, to back up your files every week.
+!  | You need to back up your files every *week* |
+en: You have to, to be honest, wait for a week.
+- nothing
+pt: Você precisa de, tipo, paciência.
+!  | Você precisa de *paciência* |
+pt: Eu fui em, hum, no banco hoje cedo.
+!  | Eu fui no banco hoje *cedo* |
+pt: Hoje é um, um saco em cada 10.
+!  | Hoje é um saco em cada *10* |
+pt: Isso aqui custa uns, sei lá, 200 reais.
+! Isso aqui custa uns | R$ 200 |
+pt: O mais importante é, vamos dizer assim, não se enrolar.
+= O mais importante | Não se *enrolar* |
+pt: São duas opções, uma é esperar, a outra é, sei lá, esperar mais um pouco.
+= Duas opções | Esperar / Esperar mais um pouco |
+pt: E o que pouca gente sabe é que ele só pode pedir uma, uma só, ou é fiador ou é calção.
+! O que pouca gente sabe | Ele só pode pedir uma, ou é *fiador* ou é calção |
+pt: Ele para, para pensar no preço.
+- nothing
+pt: A gente entrega em, no máximo, 3 dias.
+! No máximo | 3 dias |
+es: Hay que ir a, este, al banco primero.
+!  | Hay que ir al banco *primero* |
+es: El secreto de, eh, del negocio es vender cada día.
+= El secreto | *Vender* cada día |
+
+# What only a slip of the tongue would change.
+pt: São duas reuniões hoje: uma às dez e meia e outra às três.
+= Duas reuniões hoje | Às dez e meia / Às três |
+pt: Resumindo: quem compra, quando compra e quanto paga.
+=  | Quem compra / Quando compra / Quanto paga |
+pt: Resumindo: olha a data limite, confere o saldo e só compra depois.
+= Resumindo | Olha a data limite / Confere o saldo / Só compra depois |
+
+# Before or after, and only that says what it is.
+pt: Você pode cancelar até 2 horas antes.
+! Você pode cancelar até | 2 horas | antes
+pt: Chega 15 minutos antes.
+! Chega | 15 minutos | antes
+pt: O resultado sai 5 dias depois.
+! O resultado sai | 5 dias | depois
+en: You can cancel up to 2 hours before.
+= You can cancel up to | 2 hours | before
+en: The results come out 5 days later.
+! The results come out | 5 days | later
+es: Puedes cancelar hasta 2 horas antes.
+= Puedes cancelar hasta | 2 horas | antes
+
+# What it is for comes first, and what it takes is told.
+pt: Pra formar 1 centímetro de solo, 1 centímetro, isso aqui, ó, a grossura do meu dedo, a natureza leva uns 400 anos.
+! A natureza leva uns | 400 anos |
+pt: Pra economizar 500 reais por mês, eu troquei de plano.
+= Pra economizar | R$ 500 | por mês
+en: To make 1 pound of honey, bees visit 2 million flowers.
+! Bees visit | 2 million flowers |
+
+# Only a part of a sum, and a number that is corrected in the next sentence.
+pt: Não é só o preço, é R$ 100 de frete, mais 20 de taxa.
+!  | R$ 100 | de frete, mais 20 de taxa
+pt: E faz a soma antes, porque o aluguel não é só o aluguel, né, é R$ 1.500 de aluguel, aí tem 420 de condomínio, 110 de IPTU, uns 30 do seguro incêndio, quando você vê já foi pra 2.060.
+!  | R$ 1.500 | de aluguel
+pt: Foram 40 dias de obra. 45, na verdade.
+- nothing
+pt: O curso dura 40 horas. 45 minutos por aula.
+! O curso dura | 40 horas |
+en: It took 40 days to arrive. 45, she says it was 45.
+- nothing
+
+# That something comes, and not what.
+pt: Tem uma coisa que ninguém explica.
+- nothing
+en: There's one thing nobody tells you about this.
+- nothing
+en: There's something wrong with the server.
+!  | There's something wrong with the *server* |
+es: Hay una cosa que casi nadie sabe.
+- nothing
+
+# A list with a remark before it, and one that is only numbered.
+pt: Aí são quatro partes, só isso, quem vai te pagar, o que que você fez, quanto que foi e conferir.
+= Quatro partes | Quem vai te pagar / O que você fez / Quanto que foi / Conferir |
+pt: Cada tarefa tem três status: pronto, em andamento e atrasado.
+!  | Cada tarefa tem três *status*, pronto, em andamento e atrasado |
+pt: São 2 coisas. 1, abrir a conta. 2, depositar.
+!  | São 2 *coisas* |
+
+# The small line says what was said, and not more.
+pt: O que pouca gente sabe é que o primeiro mês é por nossa conta.
+= O que pouca gente sabe | O primeiro mês é por nossa *conta* |
+pt: O que ninguém te conta é que o frete é por sua conta.
+= O que ninguém conta | O frete é por sua *conta* |
+pt: O que mais ajudou a gente foi dividir a folha no meio.
+= O que ajudou | Dividir a *folha* no meio |
+en: What few people know is that the bank charges a fee.
+= What few people know | The bank *charges* a fee |
+en: What nobody tells you is that the bank charges a fee.
+= What nobody tells you | The bank *charges* a fee |
+en: What saved me was a simple checklist.
+= What helped | A *simple* checklist |
+es: Lo que poca gente sabe es que el banco cobra una comisión.
+= Lo que poca gente sabe | El banco cobra una *comisión* |
+es: Lo que me salvó fue una lista sencilla.
+= Lo que ayudó | Una lista *sencilla* |
+
+# What it depends on is told before it, and is shown with it.
+pt: Se você cobra 50 e gasta 40, seu lucro é 10, não é 50.
+! Se você cobra 50 e gasta 40, seu lucro é | 10 |
+pt: Se atrasar um dia, a multa é de 10%.
+= Se atrasar um dia, a multa é de | 10% |
+pt: Se o cliente pagar no pix até o quinto dia útil do mês que vem, ele ganha 5% de desconto.
+- nothing
+en: If you pay early, you save 15%.
+= If you pay early, you save | 15% |
+es: Si pagas antes, ahorras un 15%.
+= Si pagas antes, ahorras un | 15% |
+
+# Which of them it is, and what is said of it has to be worth reading alone.
+pt: O primeiro é bom. O segundo é melhor ainda.
+- nothing
+pt: A gente testou dois microfones. O primeiro é bom. O segundo é muito melhor, gente.
+! A gente testou | 2 microfones |
+pt: O primeiro é médico. O segundo é advogado.
+- nothing
+en: I tested two microphones. The first is okay. The second is amazing.
+!  | I tested two *microphones* |
+en: The first one is okay. The second one is great.
+- nothing
+en: The first is don't be afraid. The second is don't rush the work.
+= First | Don't be *afraid* |
+en: The first is not to be afraid. The second is not to rush.
+= First | Not to be *afraid* |
+es: El primero es bueno. El segundo es mejor.
+- nothing
+
+# Steps told in the words of who does them.
+pt: Primeiro passo então. A gente abre o painel de pedidos. Segundo passo, escolhe a região da entrega.
+= Segundo passo | Escolhe a *região* da entrega |
+pt: Primeiro passo, o que eu faço é lixar a parede, bem de leve. Segundo passo, passar o selador.
+= Primeiro passo | O que eu faço é lixar a parede, bem de *leve* |
+pt: Primeira coisa, o que eu fiz foi cortar o cartão, e doeu. Segunda coisa, renegociar a dívida.
+= Segunda coisa | Renegociar a *dívida* |
+pt: Primeiro erro, o que eu cometi foi comprar sem medir, e deu errado. Segundo erro, não guardar a nota.
+= Primeiro erro | O que eu cometi foi comprar sem medir, e deu *errado* |
+pt: Primeiro motivo, o que mais pesa é o preço, sem dúvida. Segundo motivo, o prazo.
+= Segundo motivo | O *prazo* |
+pt: Primeiro, o que você precisa fazer é medir a parede, com calma. Segundo, marca o furo.
+= Primeiro | O que você precisa fazer é *medir* a parede, com calma |
+pt: Primeiro, com a trena, você mede a parede. Segundo, com o lápis, você marca o furo.
+= Segundo | Com o lápis, você marca o *furo* |
+pt: Primeira dica: antes de comprar, você pesquisa o preço. Segunda dica: depois de comprar, você guarda a nota.
+= Segunda dica | Depois de comprar, você guarda a *nota* |
+pt: Primeira regra: o que você não mede, você não controla. Segunda regra: o que você não anota, você esquece.
+= Segunda regra | O que você não anota, você *esquece* |
+pt: Primeiro, porém, também, o que eu mais gosto é o preço baixo. Segundo, o prazo de entrega.
+= Segundo | O prazo de *entrega* |
+en: First tip: okay. Second tip: keep the receipt.
+= Second tip | Keep the *receipt* |
+es: Primer paso, lo que hago es lijar la pared, muy suave. Segundo paso, pasar la pintura.
+= Primer paso | Lo que hago es lijar la pared, muy *suave* |
+es: Primero, lo que tienes que hacer es medir la pared, con una cinta métrica. Segundo, marcas los agujeros.
+= Primero | Lo que *tienes* que hacer es medir la pared |
+es: Primera regla, el que paga, manda. Segunda regla, el que manda, responde.
+= Primera regla | El que paga, *manda* |
+
+# "Remember this" says nothing by itself, and what comes next may be something else.
+pt: O cliente compra de quem responde. Se for lembrar só de uma coisa, lembra disso. Aqui do lado tem o menu de opções.
+- nothing
+pt: O cliente compra de quem responde. Se for lembrar só de uma coisa, lembra disso. O próximo passo é abrir o painel.
+- nothing
+pt: O cliente compra de quem responde. Se você for lembrar só de uma coisa, lembra disso. Agora eu vou mostrar a tela.
+- nothing
+pt: Se você for lembrar só de uma coisa, lembra disso. Quem mede não erra.
+= Uma coisa só | Quem mede não *erra* |
+en: A backup nobody tested is not a backup. If you only remember one thing, remember that. Here on the left you have the menu.
+- nothing
+en: If you only remember one thing, remember this. Backups fail when nobody tests them.
+= Just one thing | Backups fail when nobody *tests* them |
+en: People buy from people who answer. If you remember one thing, remember this. Okay, so now let's open the app.
+!  | People buy from people who *answer* |
+
+# What doubled, and that it did.
+pt: As vendas dobraram em seis meses.
+=  | As vendas dobraram em *seis* meses |
+pt: As vendas dobraram no mês passado.
+=  | As vendas dobraram no mês *passado* |
+pt: Em seis meses as vendas dobraram.
+=  | Em seis meses as vendas *dobraram* |
+pt: As vendas não dobraram, infelizmente.
+!  | As vendas não dobraram, *infelizmente* |
+pt: Eu queria poder dizer que as vendas dobraram.
+!  | Eu queria poder dizer que as vendas *dobraram* |
+pt: O arquivo duplicou na pasta.
+- nothing
+pt: O cano dobrou e parou de passar água.
+- nothing
+pt: O carro dobrou à direita e sumiu.
+- nothing
+pt: O pão dobrou de tamanho.
+=  | O pão dobrou de *tamanho* |
+en: Sales doubled last year.
+!  | Sales doubled last *year* |
+en: Sales have not doubled.
+!  | Sales have not *doubled* |
+en: So the company doubled down on video.
+- nothing
+en: The road doubled back on itself.
+- nothing
+en: I wish I could say that the number of people who come in doubled.
+- nothing
+es: Las ventas se duplicaron en tres meses.
+=  | Las ventas se duplicaron en tres *meses* |
+es: Las ventas no se duplicaron.
+!  | Las ventas no se *duplicaron* |
+
+# Of how many they are, in the words of who speaks.
+pt: Eu tenho 80 clientes e mais de 50 deles compram todo mês.
+= Mais de | 50 dos 80 clientes | compram todo mês
+pt: A gente ligou pra 80 clientes e mais de 50 deles pediram desconto.
+= Mais de | 50 dos 80 clientes | pediram desconto
+pt: Eu mandei 200 e-mails e menos de 12 deles foram respondidos.
+= Menos de | 12 dos 200 e-mails | foram respondidos
+pt: A gente mandou 200 e-mails, e desses 200 menos de 12 responderam.
+= Menos de | 12 dos 200 e-mails | responderam
+pt: Eu fiz 40 bolos na semana e no máximo 5 deles ficaram bons.
+= No máximo | 5 dos 40 bolos | ficaram bons
+pt: De cada 10 clientes, no máximo 3 voltam.
+= No máximo | 3 de cada 10 clientes | voltam
+pt: Dos 50 clientes, menos de 12 voltaram.
+= Menos de | 12 dos 50 clientes | voltaram
+pt: Dos 3.000 clientes que a gente atendeu em 2024, 40% voltaram.
+!  | 40% | voltaram
+pt: Dos 3.000 clientes que a gente tem, a maioria chegou em 2023.
+- nothing
+pt: Das 30 mesas do salão, a gente separou em 3.
+!  | Das 30 mesas do salão, a gente separou em *3* |
+pt: A gente tem 30 lojas, e cada uma das 30 vende 5 por dia.
+!  | 30 lojas |
+pt: Eu tenho 5 cachorros e 3 gatos, e 2 deles são adotados.
+- nothing
+pt: Tenho 3 filhos e 12 clientes, e 2 deles moram comigo.
+!  | Tenho 3 filhos e 12 clientes, e 2 deles moram *comigo* |
+en: I have 30 students, and up to 10 of them can get a discount.
+= Up to | 10 of the 30 students | can get a discount
+en: Of our 3,000 customers, most joined in 2023.
+!  | Of our 3,000 customers, most joined in *2023* |
+es: Tenemos 80 clientes y al menos 50 de ellos compran cada mes.
+= Al menos | 50 de los 80 clientes | compran cada mes
+es: Mandamos 200 correos y menos de 12 de ellos tuvieron respuesta.
+= Menos de | 12 de los 200 correos | tuvieron respuesta
+es: De los 5.000 suscriptores del canal, la mitad llegó en 2025.
+!  | De los 5.000 suscriptores del canal, la mitad llegó en *2025* |
+
+# The number is of the first part, and not of how many parts there are.
+pt: São três quartos, uma sala, uma cozinha e um banheiro.
+!  | São três quartos, uma sala, uma cozinha e um *banheiro* |
+pt: Nessa casa são três quartos, uma sala, uma cozinha e um banheiro.
+! Nessa casa são | 3 quartos |
+pt: Gente, os ingredientes são três ovos, leite, farinha e açúcar, tudo bem simples, né.
+! Os ingredientes são | 3 ovos |
+pt: Na barra são três botões, gravar, pausar e parar.
+! Na barra são | 3 botões |
+pt: Pra começar são só quatro comandos, abrir, salvar, desfazer e fechar.
+= Pra começar são só quatro comandos | Abrir / Salvar / Desfazer / Fechar |
+en: There were three kids, a dog, a cat and a bird.
+- nothing
+en: The ingredients are three eggs, milk, flour and butter.
+! The ingredients are | 3 eggs |
+en: In this house there are three bedrooms, a kitchen, a bathroom and a garage.
+! In this house there are | 3 bedrooms |
+es: Para la masa son tres huevos, leche, harina y azúcar.
+!  | Para la masa son tres huevos, leche, harina y *azúcar* |
+en: Four steps: open the app, do this quick scan, check the result, and save it.
+= Four steps | Open the app / Do this quick scan / Check the result / Save it |
+en: Three rules: buy cheap, sell fast, and do that every day.
+= Three rules | Buy cheap / Sell fast / Do that every day |
+en: Three things: measure twice, do this every morning, and write it down.
+= Three things | Measure twice / Do this every morning / Write it down |
+
+# What is said between "que" and the rest is a part of it.
+pt: O segredo é que todo dia, você anota o que gastou.
+= O segredo | Todo dia, você anota o que *gastou* |
+pt: O segredo é que, antes de vender, você escuta o cliente.
+= O segredo | Antes de vender, você escuta o *cliente* |
+pt: A verdade é que sem caixa, você não sobrevive nem três meses.
+= A verdade | Sem caixa, você não sobrevive nem três *meses* |
+pt: O problema é que o cliente liga, você não atende.
+= O problema | O cliente liga, você não *atende* |
+pt: O problema é que sem nota fiscal, você não consegue trocar.
+= O problema | Sem nota fiscal, você não consegue *trocar* |
+pt: O problema é que, na prática, a gente nunca faz isso.
+= O problema | Na prática, a gente *nunca* faz isso |
+pt: O mais importante é a cadeira, e você não precisa gastar muito dinheiro.
+= O mais importante | A *cadeira* |
+en: The secret is that every morning, I write three lines.
+= The secret | Every morning, I write three *lines* |
+en: The most important thing is that, at the end of the month, you have cash.
+= The most important thing | At the end of the month, you have *cash* |
+en: The good news is that after the first month, it gets cheaper.
+= Good news | After the first month, it gets *cheaper* |
+en: The truth is that with debt, you don't sleep well.
+= The truth | With debt, you don't *sleep* well |
+es: La verdad es que cada mes, yo reviso los gastos.
+! La verdad | Cada mes, yo reviso los *gastos* |
+es: El problema es que sin recibo, usted no puede cambiarlo.
+= El problema | Sin recibo, usted no puede *cambiarlo* |
+
+# What is said in passing between the thing and its price changes the price.
+pt: O aluguel, fora o condomínio, custa 900 reais.
+= Custa | R$ 900 |
+pt: O conserto, só a peça, custa 300 reais.
+= Custa | R$ 300 |
+pt: O plano, por pessoa, custa 9 reais.
+= Custa | R$ 9 |
+pt: O jantar, cada um, custou 90 reais.
+= Custou | R$ 90 |
+pt: O dólar, naquela época, custava 3 reais.
+! Custava | R$ 3 |
+pt: O frete, eu acho, custa 20 reais.
+= O frete custa | R$ 20 |
+pt: A pesquisa que a gente fez custou 5 mil reais.
+= A pesquisa que a gente fez custou | R$ 5 mil |
+pt: Eu comprei uma câmera, que custou 900 reais.
+= Eu comprei uma câmera, que custou | R$ 900 |
+pt: Eu contratei um contador, que custa 400 reais por mês.
+= Eu contratei um contador, que custa | R$ 400 | por mês
+en: The rent, not counting power, costs 900 dollars.
+= Costs | $900 |
+en: The trip, just the flight, cost 900 dollars.
+=  | $900 |
+en: The study we did cost 5,000 dollars.
+= The study we did cost | $5,000 |
+es: El teléfono, el más básico, cuesta 900 euros.
+= Cuesta | 900 euros |
+es: Compré este micrófono, que costó 300 euros.
+= Compré este micrófono, que costó | 300 euros |
+
+# It was free, and it is not any more.
+pt: Antes o frete era grátis, agora custa 30 reais.
+= Custa | R$ 30 |
+pt: Antes era de graça, hoje não, custa 30 reais.
+= Custa | R$ 30 |
+pt: Com o convênio é de graça, sem o convênio não, custa 300 reais.
+= Custa | R$ 300 |
+en: When we started it was free, now it costs 30 dollars.
+= It costs | $30 |
+es: Antes el envío era gratis, ahora cuesta 3 euros.
+= Cuesta | 3 euros |
+es: No es caro, cuesta 30 euros.
+= Cuesta | 30 euros |
+
+# Only what was asked is answered.
+pt: Quanto custa e quanto tempo leva? 300 reais e 2 dias.
+=  | R$ 300 |
+pt: Quanto custa? 300 reais, e leva 2 dias.
+= Quanto custa? | R$ 300 |
+pt: Quanto custa o conserto? Leva 3 dias.
+!  | Leva 3 *dias* |
+pt: Quanto tempo leva? 3 dias.
+!  | 3 *dias* |
+pt: Quantas pessoas vieram? 30.
+- nothing
+pt: Quantos de vocês já passaram por isso? Leva 5 minutos.
+!  | Leva 5 *minutos* |
+pt: Sabe quanto que sobrava? 85 centavos.
+= Quanto sobrava? | 85 centavos |
+en: How many people do this? 5%.
+= How many people do this? | 5% |
+en: How much does it cost and how long does it take? 300 dollars and 2 days.
+!  | 300 dollars and 2 *days* |
+es: ¿Cuánto cuesta y cuánto tarda? 300 euros y 2 días.
+!  | 300 euros y 2 *días* |
+
+# How it looks says nothing of how long it takes.
+pt: Hoje parece fácil, mas levou 3 anos.
+! Levou | 3 anos |
+pt: Na foto parece simples, mas leva 3 horas.
+!  | 3 horas |
+en: In the photo it looks simple, but it takes 3 hours.
+! It takes | 3 hours |
+en: No worries, it costs 30 dollars.
+= It costs | $30 |
+pt: Tem uma pesquisa que diz que 70% das pessoas desistem.
+!  | 70% | das pessoas desistem
+
+# A recogniser writes one number in two pieces, with figures and with letters.
+pt: As vendas cresceram 30 e 8 por cento em três meses.
+= As vendas cresceram | 38% | em três meses
+pt: As vendas cresceram trinta e 8 por cento em três meses.
+= As vendas cresceram | 38% | em três meses
+pt: As vendas cresceram 30 e oito por cento em três meses.
+= As vendas cresceram | 38% | em três meses
+pt: As vendas cresceram 30 e 8% em três meses.
+= As vendas cresceram | 38% | em três meses
+es: Las ventas crecieron un 30 y 8 por ciento en tres meses.
+= Las ventas crecieron un | 38% | en tres meses
+es: Las ventas crecieron un trinta y ocho por ciento en tres meses.
+- nothing
+pt: O frete é grátis, e cinco por cento volta pra você.
+=  | O frete é *grátis* |
+pt: Custa 50 e 5 reais.
+!  | Custa 50 e 5 *reais* |
+pt: Eu tenho notas de 20 e 5 reais.
+!  | Eu tenho notas de 20 e 5 *reais* |
+pt: Eu vendi 20 e 3 pessoas voltaram.
+!  | Eu vendi 20 e 3 pessoas *voltaram* |
+pt: Em 2000 e 8 a gente abriu a loja.
+- nothing
+
+# And no mark where a list begins: each part says what to do, and they are as many as was said.
+pt: Para fazer igual, são três passos abrir o relatório, escolher o período e conferir os números.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+en: To do the same, there are three steps open the report, choose the period and check the numbers.
+= Three steps | Open the report / Choose the period / Check the numbers |
+es: Son tres pasos abre el informe, elige el periodo y revisa los números.
+= Tres pasos | Abre el informe / Elige el periodo / Revisa los números |
+en: There are three things people forget, the receipt and the bag.
+!  | 3 things | people forget
+en: There are three steps people skip, the most important and the cheapest.
+!  | 3 steps | people skip
+pt: Três passos simples abrir a conta, fazer o depósito e escolher o fundo.
+= Três passos | Abrir a conta / Fazer o depósito / Escolher o fundo |
+
+# "First" is not one of the steps, and "finally" is not what the last one says.
+pt: Para fazer igual, são três passos. Primeiro, abrir o relatório, depois escolher o período e por fim conferir os números.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+pt: Para fazer igual, são três passos: primeiro abrir o relatório, depois escolher o período e por fim conferir os números.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+pt: Para fazer igual, são três passos primeiro abrir o relatório, depois escolher o período e por fim conferir os números.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+pt: Três passos: primeiro, abre o relatório, depois, escolhe o período, e por último, confere os números.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+en: To do the same, there are three steps. First, open the report, then choose the period and finally check the numbers.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: To do the same, there are three steps: First, open the report, then choose the period, and finally check the numbers.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: To do the same, there are three steps first open the report, then choose the period and finally check the numbers.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: Three things: first of all, turn off the power, then open the box, and finally check the fuse.
+= Three things | Turn off the power / Open the box / Check the fuse |
+en: There are three classes: first class, business class and coach.
+= Three classes | First class / Business class / Coach |
+es: Para hacer lo mismo, son tres pasos: primero, abrir el informe, luego elegir la fecha y por último revisar los números.
+= Tres pasos | Abrir el informe / Elegir la fecha / Revisar los números |
+es: Son tres pasos: primero abre el informe, después elige la fecha y al final revisa los números.
+= Tres pasos | Abre el informe / Elige la fecha / Revisa los números |
+pt: São três passos: primeiro você abre o relatório, depois escolhe o período e por fim confere os números.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+pt: São três passos: comprar o material, depois de medir a parede, e chamar o pintor.
+- nothing
+en: There are three steps: buy the paint, after that wash the wall, and last call the painter.
+= Three steps | Buy the paint / Wash the wall / Call the painter |
+es: Son tres pasos: primero mides la pared, después compras la pintura y finalmente llamas al pintor.
+= Tres pasos | Mides la pared / Compras la pintura / Llamas al pintor |
+
+# What two readers looking for faults found: numbers heard in pieces, and who announces what comes next.
+pt: São três passos: primeiro abre o relatório, depois escolhe o período e por fim confere os números e salva em PDF.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números e salva em PDF |
+pt: São três passos: primeiro abre o relatório, depois escolhe o período e por fim confere os números.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+pt: São três passos: abre o relatório, escolhe o período e por fim confere os números e salva em PDF.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números e salva em PDF |
+pt: São três passos: primeiro lava o arroz, depois refoga o alho e a cebola, aí coloca a água.
+= Três passos | Lava o arroz / Refoga o alho e a cebola / Coloca a água |
+pt: São três passos: lava o arroz, refoga o alho e a cebola, aí coloca a água.
+= Três passos | Lava o arroz / Refoga o alho e a cebola / Coloca a água |
+pt: Aparecem duas opções marca a segunda e clica em continuar.
+!  | Aparecem *duas* opções marca a segunda e clica em continuar |
+pt: Tem três abas clica na segunda, escolhe o período e confere os números.
+- nothing
+pt: Tem duas saídas pega a segunda e vai reto.
+!  | Tem duas saídas pega a segunda e vai *reto* |
+pt: Tem duas opções, escolhe a primeira e clica em avançar.
+!  | Tem duas opções, escolhe a primeira e clica em *avançar* |
+pt: Tem duas opções, pagar agora ou pagar depois.
+= Duas opções | Pagar agora / Pagar depois |
+pt: Tem duas opções: paga agora ou paga depois.
+= Duas opções | Paga agora / Paga depois |
+pt: São três passos: primeiro abre o relatório, aqui em cima, depois escolhe o período e por fim confere os números.
+= Três passos | Abre o relatório, aqui em cima / Escolhe o período / Confere os números |
+pt: São três passos: primeiro abre o relatório, é rapidinho, depois escolhe o período e por fim confere os números.
+= Três passos | Abre o relatório, é rapidinho / Escolhe o período / Confere os números |
+pt: São três passos abrir o relatório, aqui em cima, escolher o período e conferir os números.
+- nothing
+pt: São três passos abrir o app, tirar a foto, publicar e tá no ar.
+= Três passos | Abrir o app / Tirar a foto / Publicar |
+pt: Pra abrir a conta são três passos baixa o app, cria o cadastro, manda a foto e o cartão chega em casa.
+- nothing
+pt: São três passos, primeiro passo é abrir o relatório, depois escolher o período e por fim conferir os números.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+pt: São três passos. Primeiro passo é abrir o relatório, depois escolher o período e por fim conferir os números.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+pt: São três coisas, primeira coisa é abrir o relatório, depois escolher o período e por fim conferir os números.
+= Três coisas | Abrir o relatório / Escolher o período / Conferir os números |
+pt: São três vantagens: primeiro mês grátis, entrega em casa e cancelamento na hora.
+= Três vantagens | Primeiro mês grátis / Entrega em casa / Cancelamento na hora |
+pt: São três vantagens: primeira aula grátis, entrega em casa e cancelamento na hora.
+= Três vantagens | Primeira aula grátis / Entrega em casa / Cancelamento na hora |
+pt: São dois valores: primeiro mês 50 reais, depois 100 reais.
+!  | São dois valores, primeiro mês 50 reais, depois 100 *reais* |
+pt: Atendo em três horários: de manhã, na hora do almoço e depois das 6.
+= Atendo em três horários | De manhã / Na hora do almoço / Depois das 6 |
+pt: São três objeções: tá caro, vou pensar e depois eu volto.
+!  | São três objeções, tá caro, vou pensar e depois eu *volto* |
+pt: Primeiro você abre o relatório, depois escolhe o período e por fim confere os números.
+=  | Abre o relatório / Escolhe o período / Confere os números |
+pt: Primeiro você abre o relatório e depois escolhe o período.
+!  | Primeiro você abre o relatório e depois escolhe o *período* |
+pt: Primeiro você abre o relatório, depois escolhe o período e confere os números.
+- nothing
+pt: São três passos você abre o relatório, escolhe o período e confere os números.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+pt: São três passos: primeiro abre o relatório, depois escolhe o mês ou o ano e por fim confere os números.
+= Três passos | Abre o relatório / Escolhe o mês ou o ano / Confere os números |
+pt: São três passos anota aí abrir o relatório, escolher o período e conferir os números.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+pt: Essas três coisas dormir cedo, beber água e treinar mudaram a minha vida.
+- nothing
+pt: São três passos super simples abrir a conta, fazer o depósito e escolher o fundo.
+= Três passos | Abrir a conta / Fazer o depósito / Escolher o fundo |
+pt: São três passos muito simples abrir a conta, fazer o depósito e escolher o fundo.
+= Três passos | Abrir a conta / Fazer o depósito / Escolher o fundo |
+pt: São três regras não correr, não gritar e não empurrar.
+= Três regras | Não correr / Não gritar / Não empurrar |
+pt: São três passos tempera o frango, descasca as batatas e coloca no forno.
+= Três passos | Tempera o frango / Descasca as batatas / Coloca no forno |
+pt: São três etapas compra, venda e entrega.
+- nothing
+pt: São três coisas: primeiro o preço, o prazo e por fim a garantia.
+= Três coisas | Preço / Prazo / Garantia |
+pt: As três coisas que mais importam são o preço, o prazo e a garantia.
+= Três coisas que mais importam | Preço / Prazo / Garantia |
+pt: As três coisas que são mais importantes são o preço, o prazo e a garantia.
+= Três coisas que são mais importantes | Preço / Prazo / Garantia |
+pt: Os três planos são simples, completo e premium.
+= Três planos | Simples / Completo / Premium |
+pt: Os três passos são simples, abrir a conta, fazer o depósito e escolher o fundo.
+= Três passos | Abrir a conta / Fazer o depósito / Escolher o fundo |
+pt: Primeiro compra o material, depois de medir a parede chama o pintor, e por fim limpa tudo.
+- nothing
+pt: Primeiro que eu não gosto, depois que é caro, e por fim que demora.
+!  | Não gosto / É caro / Que demora |
+pt: Primeiro mês você paga 50, depois você paga 100 e por fim paga 200.
+- nothing
+en: There are three steps: open the report, choose the period, and finally, check the numbers.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: You need three things: a camera, a microphone, and finally, a good light.
+= You need three things | Camera / Microphone / Good light |
+en: You need three things: a camera, a microphone, and last but not least, a good light.
+= You need three things | Camera / Microphone / Good light |
+en: You need three things: a camera, a microphone, and most importantly, a good light.
+= You need three things | Camera / Microphone / Good light |
+en: There are three things on the agenda: last week's results, next week's launch, and the budget.
+= Three things on the agenda | Last week's results / Next week's launch / The budget |
+en: We offer three things: standard shipping, next day delivery, and store pickup.
+= We offer three things | Standard shipping / Next day delivery / Store pickup |
+en: Three fields: first and last name, email, and phone number.
+= Three fields | First and last name / Email / Phone number |
+en: Three groups: first time buyers, returning customers and VIPs.
+= Three groups | First time buyers / Returning customers / VIPs |
+en: The three things that are most important are sleep, food and exercise.
+= Three things that are most important | Sleep / Food / Exercise |
+en: The three steps are simple open the app, scan the code and pay.
+= Three steps | Open the app / Scan the code / Pay |
+en: There are three plans and they are free, pro and team.
+= Three plans | Free / Pro / Team |
+en: There are three steps boil the water, add the pasta, drain it, and you're done.
+= Three steps | Boil the water / Add the pasta / Drain it |
+en: There are three steps open the app, choose a photo, add a caption and share it.
+- nothing
+en: The two plans start at ten dollars and go up to fifty.
+! The two plans start at | $10 |
+en: These two shifts start at six and stop at two.
+- nothing
+en: Two plans start at ten dollars and go up to fifty.
+!  | Two plans start at ten dollars and go up to *fifty* |
+en: There are three steps you open the report, you choose the period and you check the numbers.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: First you open the app, then you pick a photo and finally you share it.
+=  | Open the app / Pick a photo / Share it |
+en: Three steps: open the app, scan the code, pay, and you're done.
+= Three steps | Open the app / Scan the code / Pay |
+en: There are three steps: first open the report, second choose the period, and finally check the numbers.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three things you take on a trip, a map, a hat and a coat.
+= Three things you take on a trip | Map / Hat / Coat |
+en: Three things make a good video, light, sound and story.
+= Three things make a good video | Light / Sound / Story |
+en: Three things changed my life, sleep, food and exercise.
+= Three things changed my life | Sleep / Food / Exercise |
+en: There are two options, use the app or call us.
+= Two options | Use the app / Call us |
+en: There are two options, choose the first and click continue.
+- nothing
+es: Son tres pasos: abrir el informe, elegir la fecha, y finalmente, revisar los números.
+= Tres pasos | Abrir el informe / Elegir la fecha / Revisar los números |
+es: Hay tres etapas, primera reunión con el cliente, propuesta y cierre.
+= Tres etapas | Primera reunión con el cliente / Propuesta / Cierre |
+es: Son tres pasos: apagas el módem, después de un minuto lo enciendes, y pruebas la conexión.
+= Tres pasos | Apagas el módem / Después de un minuto lo enciendes / Pruebas la conexión |
+es: Son tres pasos: mezclar la masa, después de una hora estirarla bien, y hornear 20 minutos.
+= Tres pasos | Mezclar la masa / Después de una hora estirarla bien / Hornear 20 minutos |
+es: Primero reinicias el módem, después de un minuto lo enciendes, y luego pruebas la conexión.
+- nothing
+es: Las tres cosas que son más importantes son el precio, la calidad y el tiempo.
+= Tres cosas que son más importantes | Precio / Calidad / Tiempo |
+es: Los tres pasos son los siguientes abrir la app, escanear el código y pagar.
+= Tres pasos | Abrir la app / Escanear el código / Pagar |
+es: Son tres pasos hervir el agua, echar la pasta, cocinar 10 minutos y colar.
+! Cocinar | 10 minutos |
+es: Son tres pasos abrir la app, escanear el código, pagar y listo.
+= Tres pasos | Abrir la app / Escanear el código / Pagar |
+es: Son tres pasos: abrir la app, escanear el código, pagar y listo.
+= Tres pasos | Abrir la app / Escanear el código / Pagar |
+es: Son tres pasos primero abres la cuenta, luego haces el depósito y al final eliges el fondo.
+= Tres pasos | Abres la cuenta / Haces el depósito / Eliges el fondo |
+es: Son tres pasos abres la app, escaneas el código y pagas.
+= Tres pasos | Abres la app / Escaneas el código / Pagas |
+es: Primero abres la app, luego eliges una foto y al final la compartes.
+=  | Abres la app / Eliges una foto / La compartes |
+es: Son tres pasos súper sencillos abrir la app, escanear el código y pagar.
+= Tres pasos | Abrir la app / Escanear el código / Pagar |
+es: Primero reviso el precio, ya que es lo más importante, luego la calidad, y al final el envío.
+=  | Reviso el precio, ya que es lo más importante / La calidad / El envío |
+
+# Halves and tenths of a number, and steps told one sentence after the other.
+en: You save 20 or 30 percent on gas.
+!  | You save 20 or 30 *percent* on gas |
+en: They charge two or three percent per transaction.
+!  | They charge two or three *percent* per transaction |
+en: Give them 10 or 15 percent off.
+!  | Give them 10 or 15 *percent* off |
+es: Ahorras un 20 o 30 por ciento en gasolina.
+!  | Ahorras un 20 o 30 por ciento en *gasolina* |
+es: Cuesta 20 o 30 dólares.
+!  | Cuesta 20 o 30 *dólares* |
+es: Entre 20 y 30 por ciento de los clientes vuelven.
+!  | Entre *20 y 30 por ciento* de los clientes vuelven |
+pt: Você economiza 20 ou 30 por cento na conta de luz.
+!  | Você economiza 20 ou 30 por cento na *conta* de luz |
+pt: Você economiza de 20 a 30 por cento na conta de luz.
+=  | Você economiza de *20 a 30 por cento* na conta de luz |
+pt: As vendas subiram 20 por cento em 2023 e 30 por cento em 2024.
+! As vendas subiram | 20% |
+pt: Eles cobram um ou dois por cento de taxa.
+!  | Eles cobram um ou dois por cento de *taxa* |
+en: Rates went up .25 percent this year.
+= Rates went up | 0.25% | this year
+en: Our conversion rate went from .5% to 2%.
+= Our conversion rate | 0.5% / 2% |
+es: La tasa subió .25% este año.
+= La tasa subió | 0.25% | este año
+en: The page loads in .8 seconds.
+! The page loads in | 0.8 seconds |
+en: The fee is point five percent.
+= The fee is | 0.5% |
+en: At this point five percent of the users leave.
+= At this point | 5% | of the users leave
+en: It costs a hundred and 20 dollars a month.
+- nothing
+en: Sales grew a hundred and 20 percent this year.
+!  | Sales grew a hundred and 20 percent this *year* |
+en: It costs two hundred and 50 dollars a month.
+- nothing
+en: It costs a hundred and twenty dollars a month.
+= It costs | $120 | a month
+es: Los descuentos son de 20 y 5 por ciento.
+!  | Los descuentos son de 20 y 5 por *ciento* |
+es: Hay dos comisiones, de 20 y 5 por ciento.
+!  | Hay dos comisiones, de 20 y 5 por *ciento* |
+es: Las ventas crecieron 30 y 8 por ciento este año.
+= Las ventas crecieron | 38% | este año
+pt: As comissões são de 20 e 5 por cento.
+!  | As comissões são de 20 e 5 por *cento* |
+pt: A maquininha cobra 50 e 5 por cento de taxa.
+- nothing
+pt: As vendas cresceram 30 e 8 por cento este ano.
+= As vendas cresceram | 38% | este ano
+pt: A conta subiu 30 e 8,5% em um ano.
+= A conta subiu | 38,5% | em um ano
+pt: A gente gastou 20 e 5 mil reais em anúncio.
+- nothing
+pt: O apartamento custa 300 e 50 mil reais.
+- nothing
+pt: Foram 20 e 5 mil reais em 3 meses.
+!  | Foram 20 e 5 mil reais em 3 *meses* |
+pt: Eu ganho 2 mil e 5 por cento de comissão.
+!  | Eu ganho 2 mil e 5 por cento de *comissão* |
+pt: A franquia custa 50 mil e 5 por cento do faturamento.
+- nothing
+pt: O faturamento cresceu mil e duzentos por cento.
+= O faturamento cresceu | 1.200% |
+pt: Notas de 20 e 5 reais.
+!  | Notas de 20 e 5 *reais* |
+pt: Primeiro, abra o relatório. Depois, escolha o período. Por fim, confira os números.
+=  | Abra o relatório / Escolha o período / Confira os números |
+pt: São três passos. Primeiro, abra o relatório. Depois, escolha o período. Por fim, confira os números.
+= Três passos | Abra o relatório / Escolha o período / Confira os números |
+en: First, open the report. Then choose the period. Finally, check the numbers.
+=  | Open the report / Choose the period / Check the numbers |
+en: Three steps. First, open the report. Then choose the period. Finally, check the numbers.
+= Three steps | Open the report / Choose the period / Check the numbers |
+es: Primero abre el informe. Luego elige la fecha. Por último, revisa los números.
+=  | Abre el informe / Elige la fecha / Revisa los números |
+pt: Primeiro a gente vê isso. Depois a gente conversa. Aí beleza.
+- nothing
+pt: Primeiro, abra o relatório. Depois, escolha o período, que pode ser por mês ou por ano. Por fim, confira os números.
+=  | Abra o relatório / Escolha o período, que pode ser por mês ou por ano / Confira os números |
+pt: Primeiro, abra o relatório. Ele fica no menu. Depois, escolha o período. Por fim, confira os números.
+!  | Depois, escolha o *período* |
+pt: Primeiro eu fui ao banco. Depois fui no cartório. Por fim, voltei pra casa.
+=  | Fui ao banco / Fui no cartório / Voltei pra casa |
+en: First open the app, then do this quick scan, then save it.
+=  | Open the app / Do this quick scan / Save it |
+en: First open the app, then do a scan, then save it.
+=  | Open the app / Do a scan / Save it |
+en: First open the app, then scan the page, then save it.
+=  | Open the app / Scan the page / Save it |
+pt: Então é isso gente, eu não vou virar artista, não é isso, eu toco na varanda, depois da janta, e é a melhor hora do meu dia.
+- nothing
+
+# Everyday ways of saying what comes first, next and last.
+en: First you do the math, then do a scan and finally save it.
+=  | Do the math / Do a scan / Save it |
+en: There are three steps: first do the math, then do a scan, and finally save it.
+= Three steps | Do the math / Do a scan / Save it |
+en: First of all, open the app, then scan the page, then save it.
+=  | Open the app / Scan the page / Save it |
+es: Primero que nada abre la app, luego escanea la página, y por último guárdala.
+- nothing
+pt: Primeiro de tudo abre o app, depois escaneia a página, e por último salva.
+=  | Abre o app / Escaneia a página / Salva |
+pt: Primeiramente abre o app, em seguida escaneia a página e por último salva o arquivo.
+=  | Abre o app / Escaneia a página / Salva o arquivo |
+pt: São três passos, abre o app, depois do almoço escaneia a página, e salva.
+= Três passos | Abre o app / Depois do almoço escaneia a página / Salva |
+pt: São duas etapas: primeira fase no papel, segunda fase no computador.
+= Duas etapas | Primeira fase no papel / Segunda fase no computador |
+pt: São três fases: primeira, planejar, segunda, executar, e terceira, medir.
+= Três fases | Planejar / Executar / Medir |
+en: Our next steps are simple: next week we launch, then we measure, and finally we decide.
+- nothing
+en: First week we plan, second week we build and third week we ship.
+- nothing
+pt: Primeiro o cliente liga, depois a gente visita e por fim manda o orçamento.
+- nothing
+pt: Primeiro eu gravei tudo, depois eu editei e no fim eu publiquei.
+- nothing
+pt: Primeiro vem a teoria, depois vem a prática e por fim vem a prova.
+=  | Vem a teoria / Vem a prática / Vem a prova |
+pt: Tem quatro formas de pagar: pix, cartão, boleto ou dinheiro.
+= Quatro formas de pagar | Pix / Cartão / Boleto / Dinheiro |
+pt: Tem três formas pagar no pix, no cartão ou no boleto.
+- nothing
+pt: São três dicas dormir cedo, comer bem e treinar.
+= Três dicas | Dormir cedo / Comer bem / Treinar |
+pt: São três dicas dorme cedo, come bem e treina.
+= Três dicas | Dorme cedo / Come bem / Treina |
+en: Here are three tips drink water, sleep early and walk every day.
+= Three tips | Drink water / Sleep early / Walk every day |
+en: There are three things I love, coffee, books and rain.
+= Three things I love | Coffee / Books / Rain |
+en: There are three people involved, the buyer, the seller and the agent.
+= Three people involved | Buyer / Seller / Agent |
+en: There are three ways to pay, card, cash or transfer.
+= Three ways to pay | Card / Cash / Transfer |
+en: There are three ways pay by card, pay by cash or send a transfer.
+= Three ways | Pay by card / Pay by cash / Send a transfer |
+es: Hay tres formas de pagar, tarjeta, efectivo o transferencia.
+= Tres formas de pagar | Tarjeta / Efectivo / Transferencia |
+es: Hay tres opciones elige la primera, pon tu nombre y dale guardar.
+- nothing
+pt: Tem três abas, vendas, clientes e estoque.
+= Três abas | Vendas / Clientes / Estoque |
+pt: Tem três abas: clica na primeira pra ver as vendas, na segunda pra ver os clientes e na terceira pra ver o estoque.
+- nothing
+pt: Tem dois botões, clica no verde e espera carregar.
+!  | Tem dois botões, clica no verde e espera *carregar* |
+pt: São três cliques, clica em arquivo, clica em salvar e clica em ok.
+= Três cliques | Clica em arquivo / Clica em salvar / Clica em ok |
+pt: Primeiro o cliente liga, depois a gente visita, e por fim manda o orçamento.
+- nothing
+pt: Primeiro o cliente liga, depois o técnico visita e por fim manda o orçamento.
+=  | O cliente liga / O técnico visita / Manda o orçamento |
+pt: Primeiro o cliente telefona, depois a gente faz a visita e por fim manda o orçamento.
+=  | O cliente telefona / Faz a visita / Manda o orçamento |
+pt: Primeiro a gente liga, depois a gente visita e por fim a gente manda o orçamento.
+- nothing
+pt: Primeiro o cliente faz o pedido, depois a loja separa os produtos e por fim o motoboy entrega.
+=  | O cliente faz o pedido / A loja separa os produtos / O motoboy entrega |
+pt: Primeiro você liga, depois visita e por fim manda o orçamento.
+!  | Primeiro você liga, depois visita e por fim manda o *orçamento* |
+pt: São três coisas, preço, prazo e, por último, garantia, então vamos começar pelo preço.
+= Três coisas | Preço / Prazo / Garantia |
+pt: Três coisas, sorte, talento e dinheiro, não garantem nada.
+!  | Três coisas, sorte, talento e dinheiro, não garantem *nada* |
+pt: Não faça assim: primeiro pinta a parede, depois passa a massa e por fim limpa tudo.
+- nothing
+pt: Primeiro você abre o relatório, depois que ele carregar você escolhe o período e por fim confere os números.
+- nothing
+pt: Primeiro você verifica o cabo, depois reinicia o modem e, por último, se não funcionar, liga pra gente.
+=  | Verifica o cabo / Reinicia o modem / Se não funcionar, liga pra gente |
+pt: Primeiro você abre o relatório, depois escolhe o período e, por fim, confere os números.
+=  | Abre o relatório / Escolhe o período / Confere os números |
+pt: Quando você clica aqui, o que aparece é isso, como vocês podem ver.
+- nothing
+pt: São três regras, chegar cedo, desligar o celular, e a mais importante, perguntar.
+= Três regras | Chegar cedo / Desligar o celular / Perguntar |
+pt: São três etapas, plantar, regar, e a terceira eu conto no final.
+- nothing
+pt: Essa receita rende três porções. Primeiro, doure a cebola. Depois, junte o arroz. Por fim, coloque a água.
+=  | Doure a cebola / Junte o arroz / Coloque a água |
+pt: São quatro portas, ar, direção, vidro e trava.
+!  | São quatro portas, ar, direção, vidro e *trava* |
+es: Los tres pasos son sencillos, abres la app, eliges la foto y listo.
+!  | 3 pasos | son sencillos
+pt: São três coisas: preço, prazo, ou seja, tempo, e garantia.
+!  | São três coisas, preço, prazo, ou seja, *tempo*, e garantia |
+pt: Nunca esqueça essas três coisas: respirar, beber água e dormir.
+= Nunca esqueça essas três coisas | Respirar / Beber água / Dormir |
+pt: Três coisas estragam o pão, mexer demais, pôr sal no fermento e abrir o forno.
+= Três coisas estragam o pão | Mexer demais / Pôr sal no fermento / Abrir o forno |
+pt: O primeiro passo é abrir o app, depois escolher a foto e por fim enviar.
+=  | Abrir o app / Escolher a foto / Enviar |
+pt: O horário é das oito às dez, das duas às quatro e das seis às oito.
+- nothing
+pt: São três coisas, pasmem, preço, prazo e garantia.
+!  | São três coisas, pasmem, preço, prazo e *garantia* |
+en: There are three things, guess what, price, time and warranty.
+!  | 3 things |
+en: Three things, luck, talent and money, guarantee nothing.
+!  | Three things, luck, talent and money, guarantee *nothing* |
+en: Don't do it like this: first paint the wall, then add the primer and finally sand it.
+- nothing
+en: First you open the report, then once it loads you choose the period and finally check the numbers.
+=  | Open the report / Once it loads you choose the period / Check the numbers |
+en: First check the cable, then restart the modem and, finally, call us.
+=  | Check the cable / Restart the modem / Call us |
+en: There are three rules, arrive early, turn off the phone, and the most important one, ask.
+= Three rules | Arrive early / Turn off the phone / Ask |
+en: Never forget these three things: breathe, drink water and sleep.
+= Never forget these three things | Breathe / Drink water / Sleep |
+en: Next Tuesday we open the store, then we paint the wall and finally we clean.
+- nothing
+es: Hay tres cosas, precio, plazo y, por último, garantía.
+= Tres cosas | Precio / Plazo / Garantía |
+es: Tres cosas, suerte, talento y dinero, no garantizan nada.
+!  | Tres cosas, suerte, talento y dinero, no garantizan *nada* |
+es: Primero abres el informe, después eliges la fecha y, por fin, revisas los números.
+=  | Abres el informe / Eliges la fecha / Revisas los números |
+es: Nunca olvides estas tres cosas: respirar, beber agua y dormir.
+= Nunca olvides estas tres cosas | Respirar / Beber agua / Dormir |
+en: She is not a guest, she is the owner.
+=  | She is not a guest, she is *the owner* |
+en: That is not a cost, it is an investment.
+!  | That is not a cost, it is *an investment* |
+en: They are not competitors, they are partners.
+=  | They are not competitors, they are *partners* |
+en: You are not selling a course, you are selling time.
+=  | You are not selling a course, you are *selling time* |
+en: My passport number is C 1234567.
+- nothing
+pt: Meu passaporte é FZ 123456.
+- nothing
+es: Mi NIE es X 1234567 L.
+- nothing
+
+# How a list ends: the last step whole, the name of the last thing, and what is said after it.
+en: First you copy the files, then you check them, and finally you erase everything, but not the backup.
+=  | Copy the files / Check them / Erase everything, but not the backup |
+pt: Primeiro você faz o backup, depois abre as configurações e por fim apaga tudo, menos a pasta de backup.
+=  | Faz o backup / Abre as configurações / Apaga tudo, menos a pasta de backup |
+en: First you open the settings, then you go to privacy, and finally you turn off location, camera and microphone access.
+=  | Open the settings / Go to privacy / Turn off location, camera and microphone access |
+pt: Primeiro você escolhe o tema, depois escreve o roteiro e por fim grava, edita e publica.
+=  | Escolhe o tema / Escreve o roteiro / Grava, edita e publica |
+es: Primero apagas la luz, después abres la caja y al final cortas los cables, menos el verde.
+=  | Apagas la luz / Abres la caja / Cortas los cables, menos el verde |
+pt: Primeiro avisa todo mundo, depois salva os arquivos e no final desliga tudo, menos o servidor.
+- nothing
+en: First you heat the pan, then you add the oil and finally you add garlic, onions and butter.
+=  | Heat the pan / Add the oil / Add garlic, onions and butter |
+en: First you ask what they need, then you listen, and finally you offer one, two or three options.
+- nothing
+pt: Primeiro mistura tudo, depois unta a forma e por fim assa por vinte, no máximo trinta minutos.
+=  | Mistura tudo / Unta a forma / Assa por vinte, no máximo trinta minutos |
+pt: Primeiro separa a farinha, o açúcar, o fermento, o chocolate em pó e os ovos, depois bate tudo e por fim assa.
+- nothing
+pt: Primeiro separa a farinha, que é a parte mais chata de todas e a mais demorada também, depois bate tudo e por fim assa.
+- nothing
+pt: Primeiro você abre o app, depois escolhe a foto e por fim clica em salvar, qualquer dúvida me chama.
+=  | Abre o app / Escolhe a foto / Clica em salvar |
+en: First you open the app, then you pick a photo and finally you hit save, and you're done.
+=  | Open the app / Pick a photo / Hit save |
+en: First you open the app, then you pick a photo and finally you share it, no credit card required.
+=  | Open the app / Pick a photo / Share it |
+pt: Primeiro abre o app, depois escolhe a foto e por fim envia, com calma.
+=  | Abre o app / Escolhe a foto / Envia |
+pt: Os três planos são grátis, mensal e pagamento único.
+= Três planos | Grátis / Mensal / Pagamento único |
+pt: Nossos três planos são grátis, mensal e anual com desconto.
+= Nossos três planos | Grátis / Mensal / Anual com desconto |
+es: Los tres planes son gratis, mensual y anual con descuento.
+= Tres planes | Gratis / Mensual / Anual con descuento |
+en: The three sizes are small, medium and extra large.
+= Three sizes | Small / Medium / Extra large |
+en: The three levels are easy, medium and very hard.
+= Three levels | Easy / Medium / Very hard |
+en: The three plans are monthly, yearly and pay as you go.
+= Three plans | Monthly / Yearly / Pay as you go |
+pt: Os três modos são rápido, normal e super lento.
+= Três modos | Rápido / Normal / Super lento |
+pt: Os três planos são grátis, profissional e para empresas.
+=  | Os três planos são *grátis*, profissional e para empresas |
+pt: Os três passos são fáceis, abre o app, escolhe a foto e envia.
+= Três passos | Abre o app / Escolhe a foto / Envia |
+pt: Tenho três filhos: a Ana, o Pedro, e o mais novo, de quatro anos.
+= Tenho três filhos | Ana / Pedro / Mais novo |
+en: There are three plans: basic, pro, and the most complete, at ninety dollars a month.
+= Three plans | Basic / Pro / The most complete |
+pt: A equipe tem três pessoas: a Ana, o João, e o mais novo, contratado em maio.
+= A equipe tem três pessoas | Ana / João / Mais novo |
+en: There are three options: the cheapest, the fastest, and the most secure, which is the one I use.
+= Three options | Cheapest / Fastest / Most secure |
+pt: São três planos: o menor, o médio, e o maior, que custa noventa reais.
+= Três planos | Menor / Médio / Maior |
+en: I have three kids: Anna, Peter, and the youngest, four years old.
+= Three kids | Anna / Peter / The youngest |
+en: There are three plans: basic, pro, and the most complete, starting at ninety dollars.
+= Three plans | Basic / Pro / The most complete |
+pt: São três bolos: o de cenoura, o de fubá, e o melhor, comprado na feira.
+= Três bolos | O de cenoura / O de fubá / O melhor |
+pt: São três planos: o básico, o médio, e o mais completo, só pra quem quiser.
+= Três planos | Básico / Médio / Mais completo |
+pt: São três coisas: o preço, o prazo, e a mais importante, a garantia.
+= Três coisas | Preço / Prazo / Garantia |
+pt: São três coisas: ouvir, anotar, e a mais importante, perguntar.
+= Três coisas | Ouvir / Anotar / Perguntar |
+pt: São três jeitos de fazer: pelo menu, pelo atalho, e o mais rápido, usar o chat.
+= Três jeitos de fazer | Pelo menu / Pelo atalho / Usar o chat |
+en: There are three things: the price, the deadline, and the most important, the warranty.
+= Three things | Price / Deadline / Warranty |
+pt: São três coisas: preço, prazo, e o mais importante, atendimento.
+= Três coisas | Preço / Prazo / Atendimento |
+pt: São três médicos: a Ana, o Pedro, e o mais novo, cardiologista.
+- nothing
+en: You sign up in three steps: create an account, pick a plan and start recording, no credit card required.
+= You sign up in three steps | Create an account / Pick a plan / Start recording |
+en: There are three steps: open the app, pick a photo and share it, it doesn't take long.
+= Three steps | Open the app / Pick a photo / Share it |
+pt: São três formas de pagar: pix, cartão e boleto, não aceitamos cheque.
+= Três formas de pagar | Pix / Cartão / Boleto |
+pt: São três vantagens: entrega grátis, garantia e suporte, que ninguém mais oferece.
+= Três vantagens | Entrega grátis / Garantia / Suporte |
+es: Son tres pasos: te registras, eliges el plan y empiezas, no necesitas tarjeta.
+= Tres pasos | Te registras / Eliges el plan / Empiezas |
+pt: Eu divulgo de três jeitos: posto no Instagram, falo no grupo e mostro na loja.
+= Eu divulgo de três jeitos | Posto no Instagram / Falo no grupo / Mostro na loja |
+en: There are three plans: basic, pro and premium, no contracts.
+= Three plans | Basic / Pro / Premium |
+en: There are three plans: basic, pro and premium, no ads.
+= Three plans | Basic / Pro / Premium |
+en: There are three plans: basic, pro and premium, nothing expensive.
+= Three plans | Basic / Pro / Premium |
+en: There are three mistakes: price, place and time, nobody talks about this.
+= Three mistakes | Price / Place / Time |
+en: There are three plans: basic, pro and premium, you won't regret it.
+= Three plans | Basic / Pro / Premium |
+en: We did three things: sold the car, moved out and saved, and never looked back.
+= Three things | Sold the car / Moved out / Saved |
+pt: São três passos: baixa, instala e configura, não demora nada.
+= Três passos | Baixa / Instala / Configura |
+pt: São três passos: baixa, instala e configura, não custa nada.
+= Três passos | Baixa / Instala / Configura |
+pt: São três planos: básico, médio e completo, não tem fidelidade.
+= Três planos | Básico / Médio / Completo |
+pt: Fiz três coisas: troquei o cabo, limpei a tela e reiniciei, e nunca mais tive problema.
+= Fiz três coisas | Troquei o cabo / Limpei a tela / Reiniciei |
+es: Son tres planes: básico, medio y completo, no hay permanencia.
+= Tres planes | Básico / Medio / Completo |
+es: Son tres planes: básico, medio y completo, nada caro.
+= Tres planes | Básico / Medio / Completo |
+en: There are three plans: basic, pro and premium. None of them is expensive.
+= Three plans | Basic / Pro / Premium |
+pt: São três passos: baixa, instala e configura. Nada disso é difícil.
+= Três passos | Baixa / Instala / Configura |
+en: You get three things: I give you the files at the end, the slides and a certificate.
+- nothing
+pt: São três coisas, sorte, talento e dinheiro, não garantem nada.
+!  | São três coisas, sorte, talento e dinheiro, não garantem *nada* |
+pt: São três coisas: sorte, talento e dinheiro. Nenhuma delas funciona.
+!  | Nenhuma delas *funciona* |
+pt: Receita pra perder dinheiro na bolsa: primeiro compra na alta, depois entra em pânico e por fim vende na baixa.
+= Receita pra perder dinheiro na bolsa | Compra na alta / Entra em pânico / Vende na baixa |
+en: How to kill your battery: first keep the screen at full brightness, then open twenty apps and finally use it while it charges.
+= How to kill your battery | Keep the screen at full brightness / Open twenty apps / Use it while it charges |
+pt: Pra estragar o bolo é fácil: primeiro abre o forno toda hora, depois tira antes do tempo e por fim desenforma quente.
+= Pra estragar o bolo é fácil | Abre o forno toda hora / Tira antes do tempo / Desenforma quente |
+es: Cómo arruinar un video: primero graba a contraluz, después habla bajo y al final lee todo.
+= Cómo arruinar un video | Graba a contraluz / Habla bajo / Lee todo |
+pt: Se você quer falir, faz assim: primeiro gasta tudo, depois pega empréstimo e por fim não anota nada.
+= Se você quer falir, faz assim | Gasta tudo / Pega empréstimo / Não anota nada |
+en: Here is how to ruin a video: first skip the light, then forget the mic and finally read everything.
+= Here is how to ruin a video | Skip the light / Forget the mic / Read everything |
+en: This is how people lose money: first they buy at the top, then they panic and finally they sell at the bottom.
+= This is how people lose money | They buy at the top / They panic / They sell at the bottom |
+pt: Quer perder dinheiro na bolsa? Primeiro compra na alta, depois entra em pânico e por fim vende na baixa.
+- nothing
+pt: Como não perder dinheiro na bolsa: primeiro estuda, depois compra aos poucos e por fim espera.
+=  | Estuda / Compra aos poucos / Espera |
+pt: Pra publicar é simples: primeiro abre o app, depois escolhe a foto e por fim envia.
+=  | Abre o app / Escolhe a foto / Envia |
+en: The first thing we did was talk to customers, then we changed the price and finally we hired a designer.
+=  | Talk to customers / Changed the price / Hired a designer |
+en: The first step was to quit my job, then open the store and finally hire people.
+=  | Quit my job / Open the store / Hire people |
+pt: O primeiro passo foi sair do emprego, depois abrir a loja e por fim contratar gente.
+=  | Sair do emprego / Abrir a loja / Contratar gente |
+es: Lo primero que hice fue vender el auto, después alquilar un local y por último comprar las máquinas.
+=  | Vender el auto / Alquilar un local / Comprar las máquinas |
+pt: O primeiro passo é você abrir o app, depois escolher a foto e por fim enviar.
+=  | Abrir o app / Escolher a foto / Enviar |
+en: The first step will be to sell the car, then rent a room and finally buy the machines.
+=  | Sell the car / Rent a room / Buy the machines |
+pt: O primeiro passo vai ser vender o carro, depois alugar a sala e por fim comprar as máquinas.
+=  | Vender o carro / Alugar a sala / Comprar as máquinas |
+pt: O primeiro passo era medir o terreno, depois fazer a planta e por fim começar a obra.
+=  | Medir o terreno / Fazer a planta / Começar a obra |
+en: There are three principles: keep it simple, ship often and talk to users.
+= Three principles | Keep it simple / Ship often / Talk to users |
+pt: São três princípios: ouça mais, fale menos e anote tudo.
+= Três princípios | Ouça mais / Fale menos / Anote tudo |
+es: Tres recomendaciones: toma agua, duerme temprano y evita el café por la noche.
+= Tres recomendaciones | Toma agua / Duerme temprano / Evita el café por la noche |
+en: There are four seasons, spring, summer, fall and winter.
+= Four seasons | Spring / Summer / Fall / Winter |
+en: There are three founders, Ana, John and Mary.
+= Three founders | Ana / John / Mary |
+pt: São três perfis, administrador, editor e leitor.
+= Três perfis | Administrador / Editor / Leitor |
+pt: São três perguntas, lê com calma e marca a resposta.
+- nothing
+pt: São três vídeos, assiste, curte e comenta.
+- nothing
+en: He made 12 amazing saves!
+= He made | 12 amazing saves |
+en: We recorded 32 different takes.
+= We recorded | 32 different takes |
+en: We found 14 hidden costs.
+= We found | 14 hidden costs |
+en: We cut 1,200 hidden costs.
+= We cut | 1,200 hidden costs |
+en: We cut 15 fixed costs.
+= We cut | 15 fixed costs |
+
+# Codes in the sentence that answers, steps told as a mistake, and lists that never end.
+en: You need three things, a phone, a tripod, and the most important, good light.
+= You need three things | A phone / A tripod / Good light |
+es: Necesitas tres cosas, un celular, un tripié, y lo principal, buena luz.
+= Necesitas tres cosas | Un celular / Un tripié / Buena luz |
+es: Necesitas tres cosas, un celular, un tripié y, lo más importante, buena luz, de preferencia natural.
+= Necesitas tres cosas | Un celular / Un tripié / Buena luz |
+pt: Você tem três opções aqui, copiar, mover ou excluir, mas eu não recomendo excluir.
+= Três opções aqui | Copiar / Mover / Excluir |
+pt: Os três passos são simples, o sistema abre a tela do pedido, a gente confere os dados com calma, e o cliente recebe o aviso.
+= Três passos | O sistema abre a tela do pedido / A gente confere os dados com calma / O cliente recebe o aviso |
+es: Resumiendo, me gustó la pantalla, el sonido y la batería, pero no el precio.
+! En resumen | Me gustó la pantalla, el sonido y la batería, pero no el *precio* |
+pt: Qual é o código do portão novo? É 4821 pra entrar.
+- nothing
+pt: Qual é a chave do pix da loja? É 482190 no banco novo.
+- nothing
+pt: O código do portão novo mudou. É 4821 de segunda a sexta.
+- nothing
+pt: Qual é o preço do portão novo? É 4821 reais.
+=  | R$ 4821 |
+pt: Se você fizer assim dá errado: primeiro pinta a parede, depois passa a massa e por fim limpa tudo.
+- nothing
+en: If you do it like this it won't work: first you paint the wall, then you add the primer and finally you sand it.
+- nothing
+es: Si lo haces así no funciona: primero pintas la pared, después pones la masa y por fin limpias todo.
+- nothing
+pt: Primeiro pinta a parede, depois passa a massa e por fim limpa tudo. Quem faz assim faz errado.
+!  | Quem faz assim faz *errado* |
+pt: Quem faz errado faz assim: primeiro pinta a parede, depois passa a massa e por fim limpa tudo.
+- nothing
+pt: Se der errado, primeiro reinicia o computador, depois abre o programa e por fim tenta de novo.
+=  | Reinicia o computador / Abre o programa / Tenta de novo |
+pt: Se você não sabe fazer, primeiro abre o app, depois escolhe a foto e por fim envia.
+=  | Abre o app / Escolhe a foto / Envia |
+pt: Pra quem nunca fez, primeiro abre o app, depois escolhe a foto e por fim envia.
+=  | Abre o app / Escolhe a foto / Envia |
+en: If you've never done it, first open the app, then pick a photo and finally share it.
+=  | Open the app / Pick a photo / Share it |
+pt: Não faça assim: primeiro pinta a parede, segundo passa a massa e terceiro limpa tudo.
+- nothing
+en: Don't do it like this: first paint the wall, second add the primer and third sand it.
+- nothing
+es: No lo hagas así: primero pintas la pared, segundo pones la masa y tercero limpias todo.
+- nothing
+pt: Não faça assim. Primeiro pinta a parede, segundo passa a massa e terceiro limpa tudo.
+- nothing
+pt: Faça assim: primeiro passa a massa, segundo lixa bem e terceiro pinta a parede.
+=  | Passa a massa / Lixa bem / Pinta a parede |
+en: You go wrong when you do it this way: first you open the oven, then you mix the eggs and finally you add the flour.
+- nothing
+en: You go wrong here. First you open the oven, then you mix the eggs and finally you add the flour.
+- nothing
+en: You fail if you go backwards: first you paint the wall, then you add the primer and finally you sand it.
+- nothing
+en: You can't go wrong: first you mix the eggs, then you add the flour and finally you bake it.
+=  | Mix the eggs / Add the flour / Bake it |
+pt: São três coisas: preço, prazo e coisas assim.
+!  | São três coisas, preço, prazo e *coisas* assim |
+es: Son tres cosas: precio, plazo y así sucesivamente.
+!  | Son tres cosas, precio, plazo y así *sucesivamente* |
+en: There are three things: price, time and everything else.
+!  | 3 things |
+pt: São três coisas: preço, prazo e o resto.
+!  | São três coisas, preço, prazo e o *resto* |
+pt: São três coisas: preço, prazo e atendimento, e por aí vai.
+! Três coisas | Preço / Prazo / Atendimento |
+pt: São três passos: abrir o relatório, escolher o período e conferir os números, isso não é difícil.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+es: Son tres pasos: abrir el informe, elegir la fecha y revisar los números, eso no es difícil.
+= Tres pasos | Abrir el informe / Elegir la fecha / Revisar los números |
+pt: São três passos: abrir o relatório, escolher o período e conferir os números, isso não tem erro.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+pt: São três passos: abrir o relatório, escolher o período e conferir os números, isso não tem segredo.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+en: There are three steps: open the app, pick a photo and share it, no big deal.
+= Three steps | Open the app / Pick a photo / Share it |
+en: There are three steps: open the app, pick a photo and share it, no problem.
+= Three steps | Open the app / Pick a photo / Share it |
+en: There are three steps: open the app, pick a photo and share it, it won't take long.
+= Three steps | Open the app / Pick a photo / Share it |
+pt: São três passos: abrir o relatório, escolher o período e conferir os números, nada complicado.
+= Três passos | Abrir o relatório / Escolher o período / Conferir os números |
+es: Mi cédula es doce millones 345 mil 678.
+- nothing
+es: El código es 48 mil 213.
+- nothing
+es: Mi INE es 48213.
+- nothing
+es: Mi DNI es treinta y dos millones ciento cuarenta mil quinientos sesenta y siete.
+- nothing
+pt: Meu CPF é 123 milhões 456 mil 789.
+- nothing
+pt: O número da minha identidade é 12.345.678.
+- nothing
+pt: Meu passaporte tem o número FZ 123456.
+- nothing
+en: My passport has the number AB 123456.
+- nothing
+pt: O cartão termina com 4821.
+- nothing
+en: My ID ends in 4821.
+- nothing
+en: Call me at 555 4821.
+- nothing
+pt: Me liga no 99 8 12 34 56 7.
+- nothing
+pt: A conta do restaurante é duzentos e cinquenta mil reais por ano.
+= A conta do restaurante é | R$ 250 mil | por ano
+pt: O código tem 48 mil linhas.
+= O código tem | 48 mil linhas |
+pt: Minha conta tem 48 mil seguidores.
+! Minha conta tem | 48 mil seguidores |
+es: El código tiene 48 mil líneas.
+= El código tiene | 48 mil líneas |
+en: My account has 48 thousand followers.
+= My account has | 48,000 followers |
+pt: O documento tem 120 páginas.
+! O documento tem | 120 páginas |
+pt: A chave é ter paciência.
+- nothing
+en: We called 1,200 customers in one week.
+! We called | 1,200 customers | in one week
+pt: A gente ligou pra 1.200 clientes numa semana.
+= A gente ligou pra | 1.200 clientes | numa semana
+pt: A carteira caiu de 12 mil para 8 mil clientes.
+= A carteira | 12 mil / 8 mil | clientes
+pt: O cartão cobra 14% de juros por mês.
+= O cartão cobra | 14% | de juros por mês
+en: The code takes 12 thousand milliseconds.
+= The code takes | 12,000 milliseconds |
+pt: Deu em torno de 600 mil reais.
+= Deu em torno de | R$ 600 mil |
+pt: Custa 600 reais, mil a menos que antes.
+= Custa | R$ 600 |
+
+# A never and what it forbids, with something else said between them.
+pt: Nunca, em hipótese alguma, misture estas três coisas: água sanitária, vinagre e álcool.
+- nothing
+en: Never, ever mix these three things: bleach, vinegar and alcohol.
+- nothing
+pt: Você não deve, em hipótese alguma, pagar mais de 30% de entrada.
+- nothing
+es: Nunca, bajo ninguna circunstancia, mezclen estas tres cosas: cloro, vinagre y alcohol.
+- nothing
+pt: Nunca, nunca misture estas três coisas: água sanitária, vinagre e álcool.
+= Nunca misture estas três coisas | Água sanitária / Vinagre / Álcool |
+en: You don't have to, by any means, pay 50 dollars a month for this.
+- nothing
+pt: Não, a gente cobra 50 reais de entrega.
+= A gente cobra | R$ 50 | de entrega
+pt: Eu não, eu pago 50 reais de entrega.
+! Eu pago | R$ 50 | de entrega
+pt: Se não, você paga 50 reais de multa por dia.
+! Se não, você paga | R$ 50 | de multa por dia
+pt: Não, cobra 50 reais de entrega.
+= Cobra | R$ 50 | de entrega
+en: No, we charge 50 dollars for delivery.
+= We charge | $50 | for delivery
+es: No, cobramos 50 dólares por el envío.
+= Cobramos | 50 dólares | por el envío
+pt: Ainda não, faltam três coisas: a tela, a bateria e o cabo.
+= Faltam três coisas | Tela / Bateria / Cabo |
+pt: Quem não quer, claro, paga 50 reais por mês.
+=  | R$ 50 | por mês
+pt: Por que não, então, gastar 50 reais por mês?
+- nothing
+
+# When the way of doing it is right, and when it is wrong.
+pt: Primeiro, abra as configurações. Depois, toque em privacidade. Por fim, desligue a localização. Se não aparecer desse jeito, atualize o celular.
+=  | Abra as configurações / Toque em privacidade / Desligue a localização |
+pt: Primeiro, abra as configurações. Depois, toque em privacidade. Por fim, desligue a localização. Se não aparecer, atualize o celular.
+=  | Abra as configurações / Toque em privacidade / Desligue a localização |
+pt: Primeiro, abra as configurações. Depois, toque em privacidade. Por fim, desligue a localização. Se você fizer assim, dá errado.
+!  | Depois, toque em *privacidade* |
+pt: Primeiro, abra as configurações. Depois, toque em privacidade. Por fim, desligue a localização. Se fizer desse jeito, dá errado.
+!  | Depois, toque em *privacidade* |
+pt: Primeiro, abra as configurações. Depois, toque em privacidade. Por fim, desligue a localização. Se fizer desse jeito, não dá errado.
+!  | Depois, toque em *privacidade* |
+pt: Primeiro, abra as configurações. Depois, toque em privacidade. Por fim, desligue a localização. Se não fizer desse jeito, dá errado.
+=  | Abra as configurações / Toque em privacidade / Desligue a localização |
+es: Primero, abre los ajustes. Después, toca privacidad. Por último, apaga la ubicación. Si no aparece así, actualiza el teléfono.
+=  | Abre los ajustes / Toca privacidad / Apaga la ubicación |
+en: There are three mistakes: talking too fast, reading the slides, and the worst, no practice at all.
+= Three mistakes | Talking too fast / Reading the slides / No practice at all |
+en: There are three mistakes: talking too fast, reading the slides, and the worst one, not practicing.
+= Three mistakes | Talking too fast / Reading the slides / Not practicing |
+en: There are three mistakes: talking too fast, reading the slides, and the worst, never practicing.
+= Three mistakes | Talking too fast / Reading the slides / Never practicing |
+pt: São três erros: falar rápido, ler o slide, e o pior, nenhum ensaio.
+= Três erros | Falar rápido / Ler o slide / Nenhum ensaio |
+pt: São três erros: falar rápido, ler o slide, e o pior, sem ensaio nenhum.
+= Três erros | Falar rápido / Ler o slide / Sem ensaio nenhum |
+es: Son tres errores: hablar rápido, leer la diapositiva, y el peor, ningún ensayo.
+= Tres errores | Hablar rápido / Leer la diapositiva / Ningún ensayo |
+en: There are three plans: basic, pro, and the best, no limits at all.
+= Three plans | Basic / Pro / The best |
+en: There are three rooms: the small one, the big one, and the best, with a view.
+= Three rooms | Small one / Big one / Best |

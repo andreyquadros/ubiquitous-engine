@@ -1,5 +1,5 @@
-//! What the finder of the main points knows of each language. Words are compared as `Spoken::key` writes them:
-//! lower case, letters and digits only ("lembre-se" is "lembrese").
+//! What the finder of the main points knows of each language. Words are compared as `Spoken::key` writes
+//! them: lower case, letters and digits only ("lembre-se" is "lembrese").
 //!
 //! In an expression `a|b` is one word or the other, a `?` at the end marks what may be missing, and `..`
 //! stands for up to eight words. `#` is any number.
@@ -106,6 +106,8 @@ pub struct Lang {
     pub keep: &'static str,
     /// Before the name of somebody who is called: "ô Rodrigo, …"
     pub hails: &'static str,
+    /// With these somebody shows what is on the screen.
+    pub looks: &'static str,
     /// What comes in numbers and is then told one by one.
     pub listed: &'static str,
     /// Announces the parts of something in their order.
@@ -140,7 +142,8 @@ pub struct Lang {
     /// How the verbs of the past end.
     pub was: &'static [&'static str],
     pub now: &'static str,
-    /// Before the time that something takes, when that is not the point: "em 1 ano isso dá mais de 500 horas".
+    /// Before the time that something takes, when that is not the point: "em 1 ano isso dá mais de 500
+    /// horas".
     pub within: &'static str,
     /// Between two values that are held against each other: "120 por mês contra 250 por venda".
     pub against: &'static str,
@@ -169,7 +172,8 @@ pub struct Lang {
     /// Makes a number worth telling.
     pub worth: &'static str,
     pub money: &'static str,
-    /// The number after one of these verbs is a price in `currency`, when that is known from the language alone.
+    /// The number after one of these verbs is a price in `currency`, when that is known from the language
+    /// alone.
     pub costs: &'static str,
     pub currency: &'static str,
     pub cents: &'static str,
@@ -334,98 +338,368 @@ static PT: Lang = Lang {
     weak: "a|o|as|os|um|uma|uns|umas|de|da|do|das|dos|em|no|na|nos|nas|num|numa|por|pra|pro|pras|pros|para|\
            com|sem|e|ou|que|se|mas|ao|à|aos|às|até|como|quando|onde|porque|pois|nem|já|só|muito|muita|mais|\
            menos|tão|eu|você|vocês|ele|ela|eles|elas|nós|me|te|lhe|seu|sua|seus|suas|meu|minha|meus|minhas|\
-           nosso|nossa|esse|essa|este|esta|isso|isto|aquele|aquela|aquilo|esses|essas|estes|estas|desse|\
-           dessa|nesse|nessa|deste|desta|neste|nesta|é|são|foi|era|ser|está|estão|tá|tão|tem|têm|ter|vai|\
-           vão|vou|pode|também|ainda|aí|lá|ali|aqui|cada|todo|toda|todos|todas|qual|quais|quanto|quem|sobre|\
-           entre|desde|então|assim|bem|não|sim|uns|juntas|juntos|atrás|depois|antes|quase|apenas|tudo|algum|\
-           alguma|outro|outra|né",
+           nosso|nossa|esse|essa|este|esta|isso|isto|aquele|aquela|aquilo|aqueles|aquelas|esses|essas|estes|\
+           estas|desse|dessa|nesse|nessa|deste|desta|neste|nesta|é|são|foi|era|ser|está|estão|tá|tão|tem|\
+           têm|ter|vai|vão|vou|pode|também|ainda|aí|lá|ali|aqui|cada|todo|toda|todos|todas|qual|quais|\
+           quanto|quem|sobre|entre|desde|então|assim|bem|não|sim|uns|juntas|juntos|atrás|depois|antes|quase|\
+           apenas|tudo|algum|alguma|outro|outra|né",
     joints: "que|porque|pra|para|quando|se|e|mas|com|sem|senão|enquanto|onde|como|antes|depois|até|por|ou",
     cues: &[
-        cue(4.5, "O mais importante", "star", Rest, "o|a coisa|ponto|parte|detalhe|dica|passo|regra? mais \
-             importante de? tudo|todas|todos|disso|aqui|hoje|nisso? é|são|foi que?"),
-        cue(4.0, "O que importa", "star", Rest, "o que mais? importa|conta|interessa mesmo|aqui|mais? é que?"),
-        cue(4.0, "O que faz a diferença", "sparkles", Rest, "o que faz|fez toda|a? diferença é|foi que?"),
-        cue(3.8, "O que funciona", "circle-check", Rest, "o que me? funciona|funcionou|salvou|salva|\
-             resolveu|resolve|ajudou|ajuda mesmo? pra|para? mim|gente? é|foi que?"),
-        cue(4.5, "O segredo", "key-round", Rest, "o grande|maior? segredo|truque|macete .. é|são|está|tá que?"),
-        cue(4.0, "Dica", "lightbulb", Rest, "a|uma|minha|outra|primeira grande|última|boa|melhor|principal? dica \
-             que|de? eu|ouro? dou|daria? é|seria que? / fica|vai a|uma dica"),
-        cue(3.6, "O problema", "triangle-alert", Rest, "o grande|maior|verdadeiro|real|único? problema \
-             dele|dela|deles|disso|aqui|maior? é|era|foi|está|tá que?"),
-        cue(3.5, "A verdade", "quote", Rest, "a grande? verdade|realidade é que"),
-        cue(3.5, "Boa notícia", "thumbs-up", Rest, "a boa|ótima notícia é que?"),
-        cue(3.4, "O objetivo", "target", Rest, "o nosso|meu|principal|grande? objetivo é|era|aqui é? que?"),
-        cue(2.8, "A ideia", "lightbulb", Rest, "a grande|principal? ideia é que? / a sacada é que?"),
-        cue(3.5, "A vantagem", "thumbs-up", Rest, "a grande|maior|principal? vantagem é|está|tá que?"),
-        cue(3.5, "A diferença", "scale", Rest, "a grande|maior|principal|única? diferença é|está|tá que?"),
-        cue(3.0, "O resultado", "trending-up", Rest, "o resultado final? é|foi|disso que?"),
-        cue(3.6, "A regra", "scale", Rest, "a regra de|do? ouro|geral|básica|número? é que?"),
+        cue(
+            4.5,
+            "O mais importante",
+            "star",
+            Rest,
+            "o|a coisa|ponto|parte|detalhe|dica|passo|regra? mais \
+             importante de? tudo|todas|todos|disso|aqui|hoje|nisso? é|são|foi que?",
+        ),
+        cue(
+            4.0,
+            "O que importa",
+            "star",
+            Rest,
+            "o que mais? importa|conta|interessa mesmo|aqui|mais? é \
+                                                 que?",
+        ),
+        cue(
+            4.0,
+            "O que faz a diferença",
+            "sparkles",
+            Rest,
+            "o que faz|fez toda|a? diferença é|foi que?",
+        ),
+        cue(
+            3.8,
+            "O que funciona",
+            "circle-check",
+            Rest,
+            "o que me? funciona|funcionou|salva|resolveu|\
+             resolve|ajuda mesmo? pra|para? mim|gente? é|foi que?",
+        ),
+        cue(
+            3.8,
+            "O que ajudou",
+            "circle-check",
+            Rest,
+            "o que mais? me|nos|a? gente? mais? ajudou|salvou \
+                                                        mesmo? a|pra|para? mim|gente|nós? é|foi que?",
+        ),
+        cue(
+            4.5,
+            "O segredo",
+            "key-round",
+            Rest,
+            "o grande|maior? segredo|truque|macete .. é|são|está|tá \
+                                                  que?",
+        ),
+        cue(
+            4.0,
+            "Dica",
+            "lightbulb",
+            Rest,
+            "a|uma|minha|outra|primeira grande|última|boa|melhor|principal? \
+                                             dica que|de? eu|ouro? dou|daria? é|seria que? / fica|vai a|uma \
+                                             dica",
+        ),
+        cue(
+            3.6,
+            "O problema",
+            "triangle-alert",
+            Rest,
+            "o grande|maior|verdadeiro|real|único? problema \
+             dele|dela|deles|disso|aqui|maior? é|era|foi|está|tá que?",
+        ),
+        cue(
+            3.5,
+            "A verdade",
+            "quote",
+            Rest,
+            "a grande? verdade|realidade é que",
+        ),
+        cue(
+            3.5,
+            "Boa notícia",
+            "thumbs-up",
+            Rest,
+            "a boa|ótima notícia é que?",
+        ),
+        cue(
+            3.4,
+            "O objetivo",
+            "target",
+            Rest,
+            "o nosso|meu|principal|grande? objetivo é|era|aqui é? que?",
+        ),
+        cue(
+            2.8,
+            "A ideia",
+            "lightbulb",
+            Rest,
+            "a grande|principal? ideia é que? / a sacada é que?",
+        ),
+        cue(
+            3.5,
+            "A vantagem",
+            "thumbs-up",
+            Rest,
+            "a grande|maior|principal? vantagem é|está|tá que?",
+        ),
+        cue(
+            3.5,
+            "A diferença",
+            "scale",
+            Rest,
+            "a grande|maior|principal|única? diferença é|está|tá que?",
+        ),
+        cue(
+            3.0,
+            "O resultado",
+            "trending-up",
+            Rest,
+            "o resultado final? é|foi|disso que?",
+        ),
+        cue(
+            3.6,
+            "A regra",
+            "scale",
+            Rest,
+            "a regra de|do? ouro|geral|básica|número? é que?",
+        ),
         cue(4.5, "A fórmula", "calculator", Rest, "a fórmula é|fica"),
-        cue(4.4, "O erro mais comum", "circle-x", Rest, "o erro mais comum .. é|são que?"),
-        cue(4.4, "O maior erro", "circle-x", Rest, "o grande|maior|pior|principal erro .. é|foi que?"),
+        cue(
+            4.4,
+            "O erro mais comum",
+            "circle-x",
+            Rest,
+            "o erro mais comum .. é|são que?",
+        ),
+        cue(
+            4.4,
+            "O maior erro",
+            "circle-x",
+            Rest,
+            "o grande|maior|pior|principal erro .. é|foi que?",
+        ),
         cue(4.4, "O erro", "circle-x", Rest, "o erro que .. é|são que?"),
-        cue(3.4, "A melhor parte", "sparkles", Rest, "a melhor parte|coisa é que?"),
-        cue(4.0, "O ponto principal", "target", Rest, "o ponto|aprendizado|conselho principal|chave|central \
-             é que? / o ponto|aprendizado é que"),
-        cue(3.6, "Moral da história", "quote", Rest, "moral da história é? que?"),
-        cue(4.4, "Uma coisa só", "star", Next, "se for? .. uma|1 coisa só? hoje|desse|dessa|deste? vídeo|\
-                                                aula|curso?"),
-        cue(4.4, "Guarde isto", "star", Next, "se .. esquecer|esquecerem|esquecesse|esquecessem tudo|resto / \
-             se .. só? guardar|guardarem|lembrar|lembrarem|levar|levarem de? só? isso|disso|uma"),
-        cue(4.2, "O que ninguém conta", "megaphone", Rest, "o que ninguém|pouca|quase gente|ninguém? fala|\
-             conta|sabe|percebe|explica .. é que"),
-        cue(3.6, "Não esqueça", "info", Rest, "não se? esqueça|esqueçam|esquece|esqueçe de|que?"),
-        cue(3.2, "Lembre-se", "brain", Rest, "lembre|lembrem|lembrese|lembremse se? sempre? de|que? / \
-             é bom lembrar que? / vale lembrar que?"),
-        cue(3.6, "Cuidado", "triangle-alert", Rest, "cuidado com|pra|para? / tome|tomem|toma cuidado com|\
-             pra|para?"),
-        cue(3.0, "Atenção", "megaphone", Rest, "atenção / presta|prestem|preste bem|muita? atenção nisso|\
+        cue(
+            3.4,
+            "A melhor parte",
+            "sparkles",
+            Rest,
+            "a melhor parte|coisa é que?",
+        ),
+        cue(
+            4.0,
+            "O ponto principal",
+            "target",
+            Rest,
+            "o ponto|aprendizado|conselho principal|chave|central \
+             é que? / o ponto|aprendizado é que",
+        ),
+        cue(
+            3.6,
+            "Moral da história",
+            "quote",
+            Rest,
+            "moral da história é? que?",
+        ),
+        cue(
+            4.4,
+            "Uma coisa só",
+            "star",
+            Next,
+            "se for? .. uma|1 coisa só? hoje|desse|dessa|deste? vídeo|\
+                                                aula|curso?",
+        ),
+        cue(
+            4.4,
+            "Guarde isto",
+            "star",
+            Next,
+            "se .. esquecer|esquecerem|esquecesse|esquecessem tudo|resto / \
+             se .. só? guardar|guardarem|lembrar|lembrarem|levar|levarem de? só? isso|disso|uma",
+        ),
+        cue(
+            4.2,
+            "O que ninguém conta",
+            "megaphone",
+            Rest,
+            "o que ninguém te|lhe|me|nos? fala|conta|\
+             explica .. é que",
+        ),
+        cue(
+            4.2,
+            "O que pouca gente sabe",
+            "megaphone",
+            Rest,
+            "o que pouca|pouquíssima|quase gente|ninguém \
+                                                               te|lhe|me|nos? sabe|percebe|fala|conta|\
+                                                               explica|conhece .. é que / o que ninguém \
+                                                               sabe|percebe .. é que",
+        ),
+        cue(
+            3.6,
+            "Não esqueça",
+            "info",
+            Rest,
+            "não se? esqueça|esqueçam|esquece|esqueçe de|que?",
+        ),
+        cue(
+            3.2,
+            "Lembre-se",
+            "brain",
+            Rest,
+            "lembre|lembrem|lembrese|lembremse se? sempre? de|que? / \
+             é bom lembrar que? / vale lembrar que?",
+        ),
+        cue(
+            3.6,
+            "Cuidado",
+            "triangle-alert",
+            Rest,
+            "cuidado com|pra|para? / tome|tomem|toma cuidado com|\
+             pra|para?",
+        ),
+        cue(
+            3.0,
+            "Atenção",
+            "megaphone",
+            Rest,
+            "atenção / presta|prestem|preste bem|muita? atenção nisso|\
              nisto|nesse|neste|nessa|nesta|aqui? / anota|anotem|anote|guarda|guardem|guarde|grava|gravem|\
-             decora|decorem aí|isso|isto|essa aí?"),
-        cue(3.6, "O perigo", "triangle-alert", Rest, "o grande|maior|verdadeiro? perigo|risco aqui? é|está|\
-             tá que?"),
+             decora|decorem aí|isso|isto|essa aí?",
+        ),
+        cue(
+            3.6,
+            "O perigo",
+            "triangle-alert",
+            Rest,
+            "o grande|maior|verdadeiro? perigo|risco aqui? é|está|\
+             tá que?",
+        ),
         cue(3.6, "", "triangle-alert", Rest, "pelo amor de deus"),
-        cue(2.6, "", "scale", All, ".. é igual|igualzinho a? / .. é tipo / .. é a mesma coisa que / .. é \
-             como se|quem|um|uma / .. é que nem"),
-        cue(3.0, "", "scale", All, ".. vale mais|menos do? que / .. ganha de / .. é melhor|pior|maior|menor|\
-                                    mais .. do? que"),
-        cue(3.8, "", "scale", All, ".. não é a mesma coisa que|do / .. não é o mesmo que|do"),
-        cue(3.4, "", "calendar", All, ".. vai|é|vale|fica|termina|encerra|fecha só? até o? dia? # / .. prazo \
-                                       é|vai|termina|acaba .. #"),
-        cue(3.4, "", "gift", All, ".. é|são|sai|fica grátis|gratuito|gratuita|gratuitos / .. é|sai|fica de \
-                                   graça"),
-        cue(2.2, "", "", All, "o que tu|você|vocês|a|ninguém|todo|faz|separa|muda|mata|estraga|segura|vale \
-                               .. é|são"),
+        cue(
+            2.6,
+            "",
+            "scale",
+            All,
+            ".. é igual|igualzinho a? / .. é tipo / .. é a mesma coisa que / .. é \
+             como se|quem|um|uma / .. é que nem",
+        ),
+        cue(
+            3.0,
+            "",
+            "scale",
+            All,
+            ".. vale mais|menos do? que / .. ganha de / .. é melhor|pior|maior|menor|\
+                                    mais .. do? que",
+        ),
+        cue(
+            3.8,
+            "",
+            "scale",
+            All,
+            ".. não é a mesma coisa que|do / .. não é o mesmo que|do",
+        ),
+        cue(
+            4.0,
+            "",
+            "trending-down",
+            All,
+            ".. caiu|caíram|diminuiu|diminuíram|reduziu|reduziram pela \
+                                            metade",
+        ),
+        cue(
+            3.8,
+            "",
+            "trending-up",
+            All,
+            ".. dobrou|dobraram|triplicou|triplicaram|quadruplicou|duplicou|\
+                                          duplicaram",
+        ),
+        cue(
+            3.4,
+            "",
+            "calendar",
+            All,
+            ".. vai|é|vale|fica|termina|encerra|fecha só? até o? dia? # / .. prazo \
+                                       é|vai|termina|acaba .. #",
+        ),
+        cue(
+            3.4,
+            "",
+            "gift",
+            All,
+            ".. é|são|sai|fica grátis|gratuito|gratuita|gratuitos / .. é|sai|fica de \
+                                   graça",
+        ),
+        cue(
+            2.2,
+            "",
+            "",
+            All,
+            "o que tu|você|vocês|a|ninguém|todo|faz|separa|muda|mata|estraga|segura|vale \
+                               .. é|são",
+        ),
         cue(1.8, "", "", All, "nunca|jamais"),
         cue(1.2, "", "", All, "sempre"),
-        cue(3.0, "Resumindo", "quote", Rest, "resumindo / resumindo|resumo a|da ópera / em resumo / concluindo / \
-             no fim das contas / no final das contas"),
-        cue(3.0, "O nome disso", "tag", Name, "isso|ele|ela|esse|essa|isto? se chama / é|são? chamado|chamada|\
-             chamados|chamadas de / o nome disso|dele|dela|desse é / a gente chama isso? de / chamamos isso? de"),
+        cue(
+            3.0,
+            "Resumindo",
+            "quote",
+            Rest,
+            "resumindo / resumindo|resumo a|da ópera / em resumo / \
+                                              concluindo / juntando tudo / no fim das contas / no final das \
+                                              contas",
+        ),
+        cue(
+            3.0,
+            "O nome disso",
+            "tag",
+            Name,
+            "isso|ele|ela|esse|essa|isto? se chama / é|são? chamado|\
+                                               chamada|chamados|chamadas de / o nome disso|dele|dela|desse \
+                                               é / a gente chama isso? de / chamamos isso? de",
+        ),
     ],
     doubts: &[
-        (4.0, "deixa eu / deixe eu / desculpa / desculpem / peraí / pera / espera aí / cadê / opa / ops / tá \
+        (
+            4.0,
+            "deixa eu / deixe eu / desculpa / desculpem / peraí / pera / espera aí / cadê / opa / ops / tá \
                gravando / esse vídeo|canal / inscreve|inscrevam|inscreva / like / nos comentários / comenta|\
                comentem|comentário / meu|minha|nosso número|zap|whatsapp|telefone|email|casa / obrigado|\
                obrigada / bom|boa dia|tarde|noite / tchau / outro|próximo|último vídeo / outra|próxima|\
                última aula / semana que vem|passada / antes que eu esqueça / o|meu|um link|links / link|\
                links na|no|nos|tá|está|aqui|abaixo / patrocinador|patrocínio / vou tomar / já falei|disse|\
                expliquei / isso|esse|essa eu já / volta|voltando aqui|aqui / me segue|sigam|siga / sininho / \
-               notificação"),
-        (3.0, "meu|minha|uma|um marido|mulher|esposa|esposo|filho|filha|irmão|irmã|mãe|pai|vizinho|vizinha|\
+               notificação",
+        ),
+        (
+            3.0,
+            "meu|minha|uma|um marido|mulher|esposa|esposo|filho|filha|irmão|irmã|mãe|pai|vizinho|vizinha|\
                cunhado|cunhada|primo|prima|sogra|sogro|cachorro|gato|gata|namorado|namorada|avó|avô|tio|tia|\
                menina|menino / ninguém merece / brincadeira|brincando|piada / esquece o|a|isso / outra \
-               história"),
-        (4.0, "faz favor / por gentileza / alma do negócio / 2|dois pesos e 2|duas medidas"),
-        (2.0, "nem sei / esqueci o|a|os|as|qual|como|agora|onde|que / chute|chutei|chutando|palpite / \
+               história",
+        ),
+        (
+            4.0,
+            "faz favor / por gentileza / alma do negócio / 2|dois pesos e 2|duas medidas",
+        ),
+        (
+            2.0,
+            "nem sei / esqueci o|a|os|as|qual|como|agora|onde|que / chute|chutei|chutando|palpite / \
                queria|ia|quero dizer|falar / primeiro|segundo que / na|da primeira vez / ele|ela ganha|\
                recebe|ganhava|recebia|deve|devia|devendo / acho que / eu acho / sei lá / não sei / não \
                lembro / não tenho certeza / mais ou menos / por aí / vamos supor / digamos / se não me \
                engano / eu ia falar / nem vou / não vou falar / fazer? de conta / parece que / dizem que / \
                diz que / segundo ele|ela|eles|elas / vou deixar / vocês me contam / alguma coisa / e pouco|\
-               poucos|pouca"),
-        (1.2, "por exemplo /  tipo assim / uma vez / teve um|uma / ano passado / naquela época / na época / \
-               ele|ela falou|disse|respondeu|perguntou / eu falei|disse|respondi|perguntei"),
+               poucos|pouca",
+        ),
+        (
+            1.2,
+            "por exemplo /  tipo assim / uma vez / teve um|uma / ano passado / naquela época / na época / \
+               ele|ela falou|disse|respondeu|perguntou / eu falei|disse|respondi|perguntei",
+        ),
     ],
     cries: "que coisa|lindo|linda|lindos|lindas|legal|massa|bacana|maravilha|delícia|beleza|saudade|raiva|\
             ódio|isso|susto|sorte|azar|vergonha|pena|horror / olha isso|só|ali|lá|que|ele|ela / deu erro|\
@@ -436,13 +710,21 @@ static PT: Lang = Lang {
             legal|massa / demais / olha a|o|que / qualquer dúvida / me chama|chamem|manda|mandem no|pelo|\
             uma|um whatsapp|whats|zap|mensagem|oi / vamos|bora pro|pra|para|ao|à próximo|próxima|seguinte / \
             vou|vamos te|lhe|já? mostrar|contar|explicar|ensinar / vou ali|lá|pegar|buscar / guarda|guardem|\
-            guarde|anota|anotem|anote|decora|decorem|grava|gravem isso|isto|esse|essa|este|esta",
-    summary: "resumindo / resumindo|resumo a|da ópera / em resumo / recapitulando / concluindo / então é isso / \
-              pra|para fechar|resumir|recapitular|terminar / mais uma vez / só recapitulando / repetindo / \
-              então? fica|ficou assim / o resumo é",
+            guarde|anota|anotem|anote|decora|decorem|grava|gravem isso|isto|esse|essa|este|esta / corta|\
+            corte|cortem|cortar isso|aí|aqui / corta|corte|cortem|cortar|tira|tirem|tirar|apaga|apagar|edita|\
+            edite|editar essa|esse|esta|este parte|pedaço|pedacinho|trecho|take|gravação|fala|começo|final",
+    summary: "resumindo / resumindo|resumo a|da ópera / em resumo / recapitulando / concluindo / então é \
+              isso / pra|para fechar|resumir|recapitular|terminar / mais uma vez / só recapitulando / \
+              repetindo / então? fica|ficou assim / o resumo é / juntando tudo",
     contrasts: &[
-        ("não|nunca|nem é|era|são|eram|foi|fui", "é|era|são|eram|foi / mas sim / e? sim"),
-        ("não|nunca|nem está|tá|estava|tava|estão|tão", "está|tá|estava|tava|estão|tão / mas sim / e? sim"),
+        (
+            "não|nunca|nem é|era|são|eram|foi|fui",
+            "é|era|são|eram|foi / mas sim / e? sim",
+        ),
+        (
+            "não|nunca|nem está|tá|estava|tava|estão|tão",
+            "está|tá|estava|tava|estão|tão / mas sim / e? sim",
+        ),
         ("não|nunca|nem tem|há", "tem|há / mas sim / e? sim"),
     ],
     turns: "não|nunca|jamais|nem|ninguém|nenhum|nenhuma|nada|sem|mito|mitos|mentira|mentiras|falso|falsa|\
@@ -452,7 +734,8 @@ static PT: Lang = Lang {
     drops: "esqueça|esqueçam|esquece|corte|cortem|corta|tire|tirem|tira|elimine|eliminem|elimina|largue|\
             larguem|larga|fuja|fujam|foge|abandone|abandonem|remova|removam|retire|retirem|dispense|\
             dispensem|ignore|ignorem|exclua",
-    denies: "é? claro|óbvio|lógico|só que? não / que nada / nem sempre|tanto / eu? acho|creio / talvez / eu? \
+    denies:
+        "é? claro|óbvio|lógico|só que? não / que nada / nem sempre|tanto / eu? acho|creio / talvez / eu? \
              não sei|lembro / errado / mentira / mito / falso / falsa / balela / nada disso / nada a ver / \
              não é bem? verdade|assim|nada? / não mesmo / dizem|diziam / aham / sei / isso|que? é mentira|\
              mito|falso|balela|errado / mas|só|porém que? isso? não é verdade|assim? / mas|porém isso? é \
@@ -462,13 +745,14 @@ static PT: Lang = Lang {
              / mas nunca|não é|foi|são|era|acontece",
     corrects: "quer dizer / quero dizer / ou melhor / aliás / perdão / digo / desculpa|desculpe|desculpem / \
                minto / melhor dizendo / corrigindo / ops / opa / não não? / não peraí|pera|espera",
-    unless: "a não ser / a menos que|se / exceto / salvo / menos se|quando|que / antes que / até que",
+    unless: "a não ser / a menos que|se / exceto / salvo / menos se|quando|que|o|a|os|as|um|uma|esse|essa / \
+             mas não o|a|os|as|um|uma / antes que / até que",
     given: "se|caso / só|somente|apenas se|quando / pra|para|por cada",
     limited: "mas|porém|só que? isso? é|foi|são|vale|funciona? só|somente|apenas / só que isso? é|na|no|nas|\
               nos|em|pra|para|com|se|depende / mas na verdade|prática / mas? isso? depende / isso? sem|fora \
-              contar|incluir|o|a|os|as / tirando / mas? isso? não conta|inclui|vale / mas atenção|cuidado|\
-              olha|calma|aí / depois voltou / desde|contanto que / mas não pra|para|no|na|nos|nas|em|com|\
-              aos|às|se|quando",
+              contar|incluir|o|a|os|as / tirando / mas? isso? não conta|inclui|vale / mas? isso|esse|ele|\
+              ela? valor|preço? varia|variam / mas atenção|cuidado|olha|calma|aí / depois voltou / desde|\
+              contanto que / mas não pra|para|no|na|nos|nas|em|com|aos|às|se|quando / mais #",
     refutes: "ninguém sabe de|da / tá|está|tão mentindo / isso|esse|essa? é|era|são um|uma? golpe|mito|\
               mentira|balela|lenda|furada|lorota|falso|falsa / diz|dizem|dizia|diziam|falam|falou|falaram|\
               disse|disseram o|a|os|as|ele|ela|eles|elas|meu|minha|um|uma / é|era o que .. fala|falam|\
@@ -486,7 +770,8 @@ static PT: Lang = Lang {
             contaram|jura|juram|jurou|acha|acham|achava|achavam|acredita|acreditam|pensa|pensam|anuncia|\
             anunciam|anunciou|promete|prometem|prometeu|garante|garantem|garantiu que / boato|promessa|\
             lenda|papo|história|discurso é|era que",
-    others: "segundo|conforme o|a|os|as|ele|ela|eles|elas|esse|essa|esses|essas|um|uma|meu|minha / de acordo \
+    others:
+        "segundo|conforme o|a|os|as|ele|ela|eles|elas|esse|essa|esses|essas|um|uma|meu|minha / de acordo \
              com / pra|para ele|ela|eles|elas / na cabeça|opinião|visão de|do|da|dos|das|dele|dela|deles|\
              delas / em|na teoria",
     granted: "verdade|óbvio|claro|lógico|certo|fato|sério|evidente|normal|assim|possível|pena",
@@ -501,6 +786,10 @@ static PT: Lang = Lang {
     keep: "guarda|guardem|guarde|lembra|lembrem|lembre|anota|anotem|anote|leva|levem|fica|fiquem|grava|\
            gravem aí? com|de? isso|isto|essa|esse|disso|nisso / que? seja isso|essa|esse|esta|este",
     hails: "ô|ei|oi|fala|valeu|obrigado|obrigada",
+    looks: "aqui|ali em cima|baixo / aqui|ali embaixo|encima|acima|abaixo / aqui|ali do lado / aqui|ali no \
+            canto|topo / aqui|ali na esquerda|direita|lateral / nessa|nesse|nesta|neste tela|aba|botão|\
+            janela|menu|coluna|linha|gráfico|planilha|página|slide|campo / como vocês|você podem|pode ver / \
+            tá|tão vendo aqui|ali|esse|essa / olha|olhem|repara|reparem aqui|ali|nesse|nessa",
     listed: "coisas|passos|dicas|motivos|razões|erros|partes|etapas|abas|regras|formas|tipos|pontos|jeitos|\
              opções|vantagens|benefícios|perguntas|maneiras|fases|itens|elementos|pilares|ferramentas|\
              requisitos|princípios|níveis|cuidados|problemas|detalhes|segredos|truques|hábitos|caminhos|\
@@ -525,11 +814,12 @@ static PT: Lang = Lang {
         "quinto|quinta",
         "sexto|sexta",
     ],
-    first: "primeiro|primeira / em primeiro lugar / antes de tudo|mais nada?",
-    next: "e? aí|daí? só? depois disso|que? / e? aí|daí|então sim? / e? em seguida / e? por fim|último / e? \
-           no fim|final",
+    first: "primeiro|primeira|primeiramente / em primeiro lugar / antes de tudo|mais nada?",
+    next: "e? aí|daí? só? depois disso? / e? aí|daí|então sim? / e? em seguida / e? por fim|último / e? \
+           no fim|final / e? finalmente",
     subjects: "você|vocês|cê|tu|eu|nós / a gente",
-    step: "passo|etapa|dica|regra|erro|motivo|número|coisa|ponto|parte|razão|detalhe|cuidado|segredo|problema",
+    step: "passo|etapa|dica|regra|erro|motivo|número|coisa|ponto|parte|razão|detalhe|cuidado|segredo|\
+           problema",
     and: "e",
     or: "ou",
     from: "de|dos|das|do|da",
@@ -537,13 +827,14 @@ static PT: Lang = Lang {
     changes: "foi|foram|passou|passaram|passa|saiu|saíram|sai|saí|caiu|caíram|cai|subiu|subiram|sobe|\
               aumentou|aumenta|diminuiu|diminui|reduziu|reduz|reduzimos|baixou|baixamos|cresceu|pulou|\
               passei|passamos|fui|fomos|mudou|saltou|vai|vão",
-    rises: "subiu|subiram|sobe|subi|subimos|aumentou|aumentaram|aumenta|cresceu|cresceram|cresce|pulou|saltou",
+    rises: "subiu|subiram|sobe|subi|subimos|aumentou|aumentaram|aumenta|cresceu|cresceram|cresce|pulou|\
+            saltou",
     falls: "caiu|caíram|cai|diminuiu|diminui|reduziu|reduz|reduzimos|baixou|baixaram|baixa|baixamos",
     becomes: "virou|viraram|vira|viram|virar",
     would: "ia|iam|iria|iriam|poderia|deveria|devia|seria",
     then: "era|eram|custava|custavam|gastava|gastavam|pagava|pagavam|levava|levavam|demorava|demoravam|tava|\
            estava|tinha|tinham|ganhava|vendia|vendiam|fazia|faziam|perdia|antes|cobrava|cobravam|usava|\
-           usavam",
+           usavam|acabou|acabaram",
     was: &["ava", "avam", "ia", "iam", "aram", "eram", "iram"],
     within: "em|cada|por|durante|depois|dentro",
     now: "agora|hoje|atualmente|virou|viraram|passou|ficou|fizeram|fechou|fechei|fechamos",
@@ -553,7 +844,8 @@ static PT: Lang = Lang {
     bounds: "mais ou menos / bem|muito? menos|mais de|que / menos|mais / nem / quase / não? chega|passa|\
              chegou|passou a|de|dos|das / não? acima|abaixo de|dos|das / perto|cerca de / só|não mais|menos \
              de|que / sem / a? cada",
-    more: "a? menos|mais / de menos|mais / atrás|abaixo|acima|negativo|negativos|negativa|positivos|extra|extras",
+    more: "a? menos|mais / de menos|mais / atrás|abaixo|acima|negativo|negativos|negativa|positivos|extra|\
+           extras",
     added: "mais|menos|outros|outras|outro|outra|extra|extras",
     wanted: "falta|faltam|faltou|faltavam|faltando|preciso|precisa|precisam|precisamos|quero|quer|queremos|\
              queriam|quis|meta|objetivo|limite|máximo|mínimo",
@@ -651,8 +943,8 @@ static EN: Lang = Lang {
             "The most important thing",
             "star",
             Rest,
-            "the single|one|only? most important|crucial \
-             thing|part|point|step|detail|rule|tip|piece|lesson? .. is|are|was that|to?",
+            "the single|one|only? most important|crucial thing|part|point|step|detail|rule|tip|piece|\
+             lesson? .. is|are|was that|to?",
         ),
         cue(
             4.0,
@@ -666,16 +958,21 @@ static EN: Lang = Lang {
             "What makes the difference",
             "sparkles",
             Rest,
-            "what makes|made the|all|a big|real? \
-             difference is|was that?",
+            "what makes|made the|all|a big|real? difference is|was that?",
         ),
         cue(
             3.5,
             "What works",
             "circle-check",
             Rest,
-            "what works|worked|helped|helps|saved me|for? me|us? \
-             is|was that?",
+            "what works|worked|helps for? me|us? is|was that?",
+        ),
+        cue(
+            3.5,
+            "What helped",
+            "circle-check",
+            Rest,
+            "what helped|saved me|us? the? most? is|was that?",
         ),
         cue(
             4.5,
@@ -698,8 +995,7 @@ static EN: Lang = Lang {
             "The problem",
             "triangle-alert",
             Rest,
-            "the real|big|biggest|main|only|actual? problem .. \
-             is|was that?",
+            "the real|big|biggest|main|only|actual? problem .. is|was that?",
         ),
         cue(
             3.6,
@@ -778,8 +1074,7 @@ static EN: Lang = Lang {
             "The biggest mistake",
             "circle-x",
             Rest,
-            "the|one|a|my biggest|big|worst|main|number|\
-             classic one? mistake .. is|was that|to?",
+            "the|one|a|my biggest|big|worst|main|number|classic one? mistake .. is|was that|to?",
         ),
         cue(
             4.4,
@@ -826,6 +1121,17 @@ static EN: Lang = Lang {
             Rest,
             "what nobody|people|no|they one|dont? tells|\
              tell|says|say|mentions|talks|talk .. is that?",
+        ),
+        cue(
+            4.2,
+            "What few people know",
+            "megaphone",
+            Rest,
+            "what few|hardly people|anyone|anybody know|\
+                                                             knows|realize|realizes|realise .. is that? / \
+                                                             what most people dont know|realize|realise .. \
+                                                             is that? / what nobody|no one? knows|realizes \
+                                                             .. is that?",
         ),
         cue(
             3.6,
@@ -887,6 +1193,14 @@ static EN: Lang = Lang {
         ),
         cue(3.8, "", "scale", All, ".. is not|isnt the same as|thing"),
         cue(
+            4.0,
+            "",
+            "trending-down",
+            All,
+            ".. fell|dropped|decreased|went|is|are down? by half",
+        ),
+        cue(3.8, "", "trending-up", All, ".. doubled|tripled|quadrupled"),
+        cue(
             3.4,
             "",
             "calendar",
@@ -938,9 +1252,9 @@ static EN: Lang = Lang {
             2.0,
             "i forgot / a guess / guessing / made|making it|that|this up / i think / i guess / i believe / \
              not sure / dont know / dont remember / cant remember / maybe / or so / something like / lets \
-             say / suppose / roughly / more or less / give or take / i forget / or something / or whatever / \
-             im going to skip / i wont / they say / according to him|her|them / apparently / i was going to \
-             say",
+             say / suppose / roughly / more or less / give or take / i forget / or something / or whatever \
+             / im going to skip / i wont / dont really|actually|even know / they say / according to him|her|\
+             them / apparently / i was going to say",
         ),
         (
             1.2,
@@ -954,11 +1268,12 @@ static EN: Lang = Lang {
             / brilliant / wow / whoa / bless / trust me / i know / you know / never mind / good luck|job|\
             boy|girl|question / see you|ya / take care / cheers / hello / hi / hey / okay / nice one / so \
             good|cool|nice / love it|this|that / stop it|that / shut up / be quiet / write|note this|that / \
+            cut|edit it|that|this out / cut|edit|trim that|this part|bit|section|piece / \
             lets move|keep|start|begin|continue|jump|dive|get / ill|let me? tell|show|explain|walk you|it|\
             that",
     summary:
         "to sum|wrap it|this|things? up / in short|summary|conclusion / to|a|so|quick recap / quick recap / \
-         one more|last time / once more",
+         one more|last time / once more / putting|put it|this|that|everything all? together",
     contrasts: &[
         (
             "isnt|arent|wasnt|werent / is|are|was|were|its|thats|theyre|this|im|youre not",
@@ -985,13 +1300,13 @@ static EN: Lang = Lang {
              it|they|he|she never is|was|are|do|does|did",
     corrects: "i mean / sorry / no wait? / wait / or? rather / actually / correction / oops / make that / \
                scratch that / no sorry / excuse me",
-    unless: "unless / until / except",
+    unless: "unless / until / except / minus / but? not the|my|your|our|this|these|those",
     given: "if / only if|when / for every|each",
-    limited: "but|although its|it|thats|that|this|is|was|works|counts? only|just|for|if|depends / only on|\
-              for|if|in|with|at|when / it depends / not counting|including / excluding / plus|before tax|\
-              taxes|fees|shipping / without the / but in practice|reality / but then|careful|wait / as long \
-              as / provided|providing / just not / but? heads up / that doesnt apply|count|include / but not \
-              on|for|in|with|at|if|when",
+    limited: "but? it|that|this|its? price? varies|vary / but|although its|it|thats|that|this|is|was|works|\
+              counts? only|just|for|if|depends / only on|for|if|in|with|at|when / it depends / not counting|\
+              including / excluding / plus|before tax|taxes|fees|shipping / without the / but in practice|\
+              reality / but then|careful|wait / as long as / provided|providing / just not / but? heads up \
+              / that doesnt apply|count|include / but not on|for|in|with|at|if|when / plus #",
     refutes: "nobody|noone knows where|if / no one knows where|if / or so they|he|she say|says|claim|claims \
               / at least thats what / says|said|claims the|he|she|they|my|some|a / thats|its|this|that|which \
               is? a|just? scam|myth|lie|hoax|joke / according to / if im not mistaken|wrong / as far as i \
@@ -1010,8 +1325,8 @@ static EN: Lang = Lang {
     granted: "true|right|obvious|obviously|sure|fine|fair|okay|ok|correct|clear|possible|shame|pity",
     not: "dont|doesnt|didnt|not|never|cant|wont",
     me: "really|even|just|actually",
-    says:
-        "saying|say|says|said|talking|telling|think|know|sure|remember|care|mean|want|wanna|worry|going|gonna",
+    says: "saying|say|says|said|talking|telling|think|know|sure|remember|care|mean|want|wanna|worry|going|\
+         gonna",
     past: "was|were|wasnt|werent",
     he: "it|its|he|she|they|that|this|you|we|the|i|hes|shes",
     which: "this|that|these|those|it",
@@ -1019,6 +1334,9 @@ static EN: Lang = Lang {
     inside: "in|at|on|inside|there|where|during",
     keep: "remember|keep|take|do|make|let this|that|it be? this|that?",
     hails: "hey|hi|hello|thanks",
+    looks: "up|down|over here / here|there on|at|in the? left|right|top|bottom|corner|side / in|on this|\
+            that tab|screen|window|menu|column|row|chart|sheet|page|button|slide|field / as|like you can \
+            see / you can see here|that|this / look|see at? this|that|these|those|here",
     listed: "things|steps|tips|reasons|mistakes|parts|stages|tabs|rules|ways|types|kinds|points|options|\
              benefits|advantages|questions|phases|items|elements|pillars|tools|requirements|principles|\
              levels|problems|pieces|habits|tricks|secrets|ingredients|details|modes|shifts|filters|subjects|\
@@ -1039,7 +1357,9 @@ static EN: Lang = Lang {
         "sixth",
     ],
     first: "first of? all? / firstly",
-    next: "and? then / and? after that / and? next / and? finally / and? last|lastly",
+    next:
+        "and? then / and? after that / and? next up|one? / and? finally / and? last|lastly / and? last but \
+           not least",
     subjects: "you|i|we",
     step: "step|tip|rule|mistake|reason|number|stage|part|thing|one|point|problem|secret|trick",
     and: "and",
@@ -1140,10 +1460,10 @@ static ES: Lang = Lang {
     weak: "a|al|el|la|los|las|un|una|unos|unas|de|del|en|por|para|con|sin|y|e|o|u|que|si|pero|como|cuando|\
            donde|porque|pues|ni|ya|solo|sólo|muy|más|menos|tan|yo|tú|usted|ustedes|él|ella|ellos|ellas|\
            nosotros|me|te|se|le|les|lo|nos|os|su|sus|mi|mis|tu|tus|nuestro|nuestra|ese|esa|eso|este|esta|\
-           esto|aquel|aquella|aquello|esos|esas|estos|estas|es|son|fue|era|ser|está|están|estar|hay|ha|han|\
-           he|va|van|voy|puede|también|todavía|aún|ahí|allí|allá|aquí|cada|todo|toda|todos|todas|cual|cuál|\
-           cuanto|quien|sobre|entre|desde|hasta|entonces|así|bien|no|sí|antes|después|casi|juntos|juntas|\
-           atrás|otro|otra|algún|alguna|tiene|tienen",
+           esto|aquel|aquella|aquello|aquellos|aquellas|esos|esas|estos|estas|es|son|fue|era|ser|está|están|\
+           estar|hay|ha|han|he|va|van|voy|puede|también|todavía|aún|ahí|allí|allá|aquí|cada|todo|toda|todos|\
+           todas|cual|cuál|cuanto|quien|sobre|entre|desde|hasta|entonces|así|bien|no|sí|antes|después|casi|\
+           juntos|juntas|atrás|otro|otra|algún|alguna|tiene|tienen",
     joints: "que|porque|para|cuando|si|y|pero|con|sin|mientras|donde|como|antes|después|hasta|por|o",
     cues: &[
         cue(
@@ -1166,16 +1486,23 @@ static ES: Lang = Lang {
             "Lo que marca la diferencia",
             "sparkles",
             Rest,
-            "lo que hace|marca|hizo la|toda diferencia \
-             es|fue que?",
+            "lo que hace|marca|hizo la|toda diferencia es|fue que?",
         ),
         cue(
             3.5,
             "Lo que funciona",
             "circle-check",
             Rest,
-            "lo que a? mí? me? funciona|funcionó|salvó|\
-             resolvió|ayudó|ayuda .. es|fue que?",
+            "lo que a? mí? me? funciona|funcionó|resolvió|\
+             ayuda .. es|fue que?",
+        ),
+        cue(
+            3.5,
+            "Lo que ayudó",
+            "circle-check",
+            Rest,
+            "lo que más? a? mí? más? me|nos? más? ayudó|salvó .. \
+             es|fue que?",
         ),
         cue(
             4.5,
@@ -1198,16 +1525,14 @@ static ES: Lang = Lang {
             "El problema",
             "triangle-alert",
             Rest,
-            "el gran|mayor|verdadero|único? problema .. es|era|\
-             está en? que?",
+            "el gran|mayor|verdadero|único? problema .. es|era|está en? que?",
         ),
         cue(
             3.6,
             "El peligro",
             "triangle-alert",
             Rest,
-            "el gran|mayor|verdadero? peligro|riesgo aquí? es|\
-             está en? que?",
+            "el gran|mayor|verdadero? peligro|riesgo aquí? es|está en? que?",
         ),
         cue(
             3.5,
@@ -1311,8 +1636,17 @@ static ES: Lang = Lang {
             "Lo que nadie cuenta",
             "megaphone",
             Rest,
-            "lo que nadie|casi nadie? te|les|os? dice|cuenta|sabe|\
-             explica .. es que",
+            "lo que nadie te|les|os? dice|cuenta|explica .. \
+             es que",
+        ),
+        cue(
+            4.2,
+            "Lo que poca gente sabe",
+            "megaphone",
+            Rest,
+            "lo que poca|casi gente|nadie te|les|os? sabe|\
+                                                               conoce|dice|cuenta|explica .. es que / lo \
+                                                               que nadie sabe .. es que",
         ),
         cue(
             3.6,
@@ -1369,6 +1703,20 @@ static ES: Lang = Lang {
             ".. es|son|sale|está gratis|gratuito|gratuita",
         ),
         cue(3.8, "", "scale", All, ".. no es lo mismo que"),
+        cue(
+            4.0,
+            "",
+            "trending-down",
+            All,
+            ".. bajó|bajaron|cayó|cayeron|redujo|redujeron a la mitad",
+        ),
+        cue(
+            3.8,
+            "",
+            "trending-up",
+            All,
+            ".. se duplicó|duplicaron|triplicó|triplicaron|cuadruplicó",
+        ),
         cue(
             3.4,
             "",
@@ -1439,10 +1787,12 @@ static ES: Lang = Lang {
             gracias / muy bien|bueno / perfecto / increíble / silencio / cállate / dale|denle|dadle a? me? \
             gusta|like / voy a por|mostrar|mostrarte|enseñar|enseñarte|explicar|explicarte|contar|contarte / \
             te|les|os voy a mostrar|enseñar|explicar|contar / ya vuelvo / vamos con|a lo|la siguiente / \
-            cualquier duda / guarda|guarden|anota|anoten|apunta|apunten esto|eso|este|esta|ese|esa",
+            cualquier duda / guarda|guarden|anota|anoten|apunta|apunten esto|eso|este|esta|ese|esa / \
+            corta|corte|corten|cortar eso|esto|aquí / corta|corte|corten|cortar|quita|quiten|quitar|edita|\
+            editen|editar esa|ese|esta|este parte|pedazo|trozo|toma",
     summary: "en resumen|resumidas|conclusión cuentas? / resumiendo / recapitulando / entonces? queda|quedó \
               así / para que lo|la|los? apunten|recuerden|anoten|tengan / para terminar|cerrar|resumir / \
-              otra vez / una vez más",
+              otra vez / una vez más / juntando|juntándolo todo",
     contrasts: &[
         ("no|nunca es|era|son|eran|fue", "es|era|son|eran|fue / sino que?"),
         (
@@ -1463,12 +1813,13 @@ static ES: Lang = Lang {
              sale|salió|sacaron / pero nunca|no es|fue|son|era|pasa",
     corrects: "quiero|quise decir / digo / perdón / perdona|perdonen|disculpa|disculpen / mejor dicho / o \
                mejor / o sea / no no? / corrijo / miento / ups",
-    unless: "a menos que / a no ser / salvo / excepto / menos si|cuando / antes de? que / hasta que",
+    unless: "a menos que / a no ser / salvo / excepto / menos si|cuando|el|la|los|las|mi|tu|su / pero no \
+             el|la|los|las|un|una / antes de? que / hasta que",
     given: "si / solo|sólo si|cuando / para|por cada",
-    limited: "pero eso? es|fue|son|vale|funciona? solo|sólo|depende / solo|sólo en|para|con|si|cuando / \
-              depende / eso? sin contar|incluir|el|la|los|las / aparte el|la|los|las / pero en la práctica|\
-              realidad / pero ojo|cuidado|atención|después|luego / siempre que / siempre y cuando / pero no \
-              en|para|con|los|las|si|cuando",
+    limited: "pero? eso|esto? precio? varía|varían / pero eso? es|fue|son|vale|funciona? solo|sólo|depende \
+              / solo|sólo en|para|con|si|cuando / depende / eso? sin contar|incluir|el|la|los|las / aparte \
+              el|la|los|las / pero en la práctica|realidad / pero ojo|cuidado|atención|después|luego / \
+              siempre que / siempre y cuando / pero no en|para|con|los|las|si|cuando / más #",
     refutes: "nadie sabe de|si / o? al? menos? eso dicen|dice / dice|dicen|dijo|dijeron el|la|los|las|él|\
               ella|ellos|mi|un|una / es lo que .. dicen|dice|pregunta|preguntan / eso? es un|una? estafa|\
               mito|mentira|cuento|engaño|falso / según él|ella|ellos|el|la|los|las / si no me equivoco|falla \
@@ -1497,6 +1848,10 @@ static ES: Lang = Lang {
     keep: "recuerda|recuerden|quédate|quédense|apunta|apunten|anota|anoten|llévate|llévense con? esto|eso / \
            que? sea esto|esta|este",
     hails: "oye|ey|hola|gracias",
+    looks: "aquí|ahí|acá arriba|abajo / aquí|ahí|acá al lado / aquí|ahí|acá a la izquierda|derecha / aquí|\
+            ahí|acá en la|el esquina|lateral|parte / en esta|este|esa|ese pantalla|pestaña|ventana|menú|\
+            columna|fila|gráfica|gráfico|hoja|página|botón|lámina|campo / como pueden|puedes|podéis ver / \
+            miren|mira|mirad|fíjense|fíjate aquí|ahí|acá|esta|este",
     listed: "cosas|pasos|consejos|motivos|razones|errores|partes|etapas|pestañas|reglas|formas|tipos|puntos|\
              opciones|ventajas|beneficios|preguntas|maneras|fases|elementos|herramientas|requisitos|\
              principios|niveles|problemas|trucos|secretos|detalles|ingredientes|hábitos|modos|turnos|\
@@ -1518,8 +1873,9 @@ static ES: Lang = Lang {
         "quinto|quinta",
         "sexto|sexta",
     ],
-    first: "primero|primera / en primer lugar / antes de|que nada|todo",
-    next: "y? luego / y? después de? eso? / y? por último|fin / y? al final / y? entonces|ahí sí? / y? ya",
+    first: "primero|primera|primeramente / en primer lugar / antes de|que nada|todo",
+    next: "y? luego / y? después / y? después de eso / y? por último|fin / y? al final / y? finalmente / y? \
+           entonces|ahí sí? / y? ya",
     subjects: "tú|usted|ustedes|yo|nosotros|uno",
     step:
         "paso|consejo|regla|error|motivo|número|etapa|truco|cosa|punto|parte|razón|detalle|problema|secreto",
@@ -1534,7 +1890,7 @@ static ES: Lang = Lang {
     becomes: "convierten|convierte|convirtió|convirtieron",
     would: "iba|iban|iría|podría|debería|sería",
     then: "era|eran|costaba|costaban|gastaba|gastaban|pagaba|pagaban|tardaba|tardaban|estaba|tenía|tenían|\
-           antes|llevaba|hacía|cobraba",
+           antes|llevaba|hacía|cobraba|acabó|acabaron",
     was: &["aba", "aban", "ía", "ían", "aron", "ieron"],
     within: "en|cada|por|durante|después|dentro",
     now: "ahora|hoy|actualmente|quedó|quedaron|pasó",

@@ -5,6 +5,7 @@ use super::*;
 use crate::autoedit::{auto_edit, AutoEditReport, LevelTrack};
 use crate::ink::{BoardSpan, BoardStyle};
 use crate::model::{Anchor, Clip, Cut, CutReason, MediaRef, SpeedSpan, Take, Transcript, Word};
+use crate::ops::{apply, EditOp};
 use crate::telemetry::{Button, Click, CursorSample, FullscreenChange, Telemetry};
 use crate::time::{secs, to_secs};
 use serde::Deserialize;
@@ -31,7 +32,10 @@ fn found(lang: &str, text: &str) -> Vec<Draft> {
         &TakeAnalysis::default(),
         &AutoEditOptions::default(),
     );
-    let mut v = drafts(&said(text), &plan, lexicon::of(lang).unwrap(), false);
+    let lang = lexicon::of(lang).unwrap();
+    let mut words = said(text);
+    super::words::join_guesses(&mut words, lang);
+    let mut v = drafts(&words, &plan, lang, false);
     v.sort_by(|a, b| b.score.total_cmp(&a.score));
     v
 }
@@ -373,6 +377,66 @@ fn a_sentence_is_shown_with_all_that_makes_it_true() {
     );
 }
 
+/// Real sentences cut, joined and changed, as people say them and as they are heard: none makes it fail.
+#[test]
+fn whatever_is_heard_is_no_reason_to_fail() {
+    let mut said: HashMap<String, Vec<Vec<String>>> = HashMap::new();
+    let mut add = |lang: &str, text: &str| {
+        let words = text.split_whitespace().map(str::to_string).collect();
+        said.entry(lang.into()).or_default().push(words);
+    };
+    for l in include_str!("sentences.txt").lines() {
+        if let Some((lang, text)) = l.split_once(": ").filter(|l| ["pt", "en", "es"].contains(&l.0)) {
+            add(lang, text);
+        }
+    }
+    let all: Vec<Narration> = serde_json::from_str(include_str!("narrations.json")).unwrap();
+    for n in &all {
+        n.told.iter().for_each(|t| add(&n.lang, &t.0));
+    }
+    let stops = |w: &String| w.ends_with([',', '.', '?', '!', ':']);
+    // The words between two marks.
+    let clause = |v: &[String], i: usize| {
+        let to = v[i..].iter().position(stops).map_or(v.len(), |b| i + b + 1);
+        v[..i].iter().rposition(stops).map_or(0, |a| a + 1)..to
+    };
+    let mut dice = Dice(7);
+    let mut below = |n: usize| (((dice.roll() + 1.0) / 2.0 * n as f32) as usize).min(n - 1);
+    for _ in 0..2500 {
+        let lang = ["pt", "pt", "en", "es"][below(4)];
+        let list = &said[lang];
+        let mut words = vec![];
+        for _ in 0..1 + below(3) {
+            let mut s = list[below(list.len())].clone();
+            for _ in 0..below(5) {
+                let (i, other) = (below(s.len()), &list[below(list.len())]);
+                let j = below(other.len());
+                let (here, there) = (clause(&s, i), other[clause(other, j)].to_vec());
+                match below(8) {
+                    0 => drop(s.remove(i)),
+                    1 => s.insert(i, other[j].clone()),
+                    2 => drop(s.drain(here)),
+                    3 => drop(s.splice(here.start..here.start, there)),
+                    4 => drop(s.splice(here, there)),
+                    5 => {
+                        let mark = ["", ",", ".", ":", "?", "..."][below(6)];
+                        s[i] = s[i].trim_end_matches([',', '.', '?', '!', ':']).to_string() + mark;
+                    }
+                    6 => s.truncate(i + 1),
+                    _ => drop(s.drain(..i)),
+                }
+                if s.is_empty() {
+                    break;
+                }
+            }
+            words.append(&mut s);
+        }
+        let text = words.join(" ");
+        let made = std::panic::catch_unwind(|| found(lang, &text));
+        assert!(made.is_ok(), "{lang}: {text}");
+    }
+}
+
 /// A wrong one costs more than one that is missing.
 #[test]
 fn what_is_said_in_passing_is_left_out() {
@@ -449,8 +513,13 @@ fn a_secret_is_not_shown_in_the_sentence_that_answers_either() {
         );
     }
     // Neither of the two says it alone.
-    let two = ["Qual é o código?", "4 8 2 1.", "Agora abra o painel."].map(String::from);
-    assert_eq!(tell_secrets(&two), [true, true, false]);
+    for two in [
+        ["Qual é o código?", "4 8 2 1."],
+        ["Qual é o código do portão novo?", "É 4821."],
+    ] {
+        let told = [two[0], two[1], "Agora abra o painel."].map(String::from);
+        assert_eq!(tell_secrets(&told), [true, true, false], "{two:?}");
+    }
     // What is said before and after it is as good as ever.
     let v = found(
         "pt",
@@ -490,6 +559,12 @@ fn what_opens_something_or_is_of_somebody_is_noticed() {
         "My account number is 000123456",
         "La contraseña es 482190.",
         "El código es 938201.",
+        // The letters of a passport are read apart from its digits.
+        "Meu passaporte é FZ 123456.",
+        "My passport number is C 1234567.",
+        "My driver's license number is D 1234567.",
+        "Mi NIE es X 1234567 L.",
+        "Mi RFC es GOMA 800101 AB1.",
         // Three digits are enough for the one on the back of a card, and four for any other.
         "O código de segurança é 482.",
         // Letters and digits, where they are said to be something, and with many digits wherever they are.
@@ -500,6 +575,15 @@ fn what_opens_something_or_is_of_somebody_is_noticed() {
         "Em 2024 o número era 2 7 8 9 0 1 2 3.",
         // An amount is not a document, but this is none.
         "Anota: 4000 4000 123.",
+        // Nor are these amounts: a number of somebody is said in many ways.
+        "Mi cédula es doce millones 345 mil 678.",
+        "El código es 48 mil 213.",
+        "Mi DNI es treinta y dos millones ciento cuarenta mil quinientos sesenta y siete.",
+        "O número da minha identidade é 12.345.678.",
+        "Meu passaporte tem o número FZ 123456.",
+        "O cartão termina com 4821.",
+        "My ID ends in 4821.",
+        "Call me at 555 4821.",
     ] {
         assert!(tells_a_secret(s), "{s}");
     }
@@ -521,8 +605,10 @@ fn what_opens_something_or_is_of_somebody_is_noticed() {
         "Passou de 12000000 no ano passado.",
         "Never share your password with anyone.",
         "The error code is 404.",
+        "The license costs 1200 dollars a year.",
         "Your account has 12,000 followers",
         "Cambia tu contraseña cada 90 días.",
+        "De 2019 a 2023 a gente abriu 14 lojas.",
         "",
         "é",
         "4821",
@@ -763,10 +849,11 @@ fn record(n: &Narration, camera: bool) -> Recorded {
     }
 }
 
-/// Sixteen narrations as people speak, written for this test by an AI together with what somebody who edits
-/// videos would put on the screen and what never. Nobody read them before the finder was ready: 87 of every
-/// 100 things that it showed were main points, 11 were neither here nor there and 2 were wrong. Only how some
-/// of them are written was corrected after that, and the numbers are about the same. Whoever changes a rule
+/// Forty narrations as people speak, written for this test by an AI together with what somebody who edits videos
+/// would put on the screen and what never. Nobody read them before they were measured, once each, with rules
+/// that were ready: of the first sixteen, 87 of every 100 things that were shown were main points, 11 were
+/// neither here nor there and 2 were wrong; of the next twelve 80, 13 and 7; and of the last twelve, after how
+/// it is written was corrected, 87, 13 and none. What is shown now is about the same. Whoever changes a rule
 /// sees here what it does to people who say "né" and go back in the middle of a sentence. With `--nocapture`,
 /// all of it.
 #[test]
@@ -808,7 +895,7 @@ fn most_of_what_is_shown_is_a_main_point() {
             "{total}: {good} good, {} bad; {met} of the {strong} strongest",
             bad.len()
         );
-        assert!(total >= 80, "only {total}");
+        assert!(total >= 190, "only {total}");
         assert!(good * 100 >= total * 80, "{good} of {total}");
         assert!(bad.len() * 100 <= total * 5, "{} of {total}: {bad:#?}", bad.len());
         assert!(met * 100 >= strong * 35, "{met} of {strong}");
@@ -867,6 +954,398 @@ const TALK: &str = "Depois disso o sistema abre a tela do pedido e a gente confe
 const MORE: &str = "Essa parte da tela mostra a lista de pedidos que chegaram pela loja durante a semana.";
 const SECRET: &str = "O segredo é repetir todo dia.";
 const FELL: &str = "O tempo de entrega foi de 30 dias para 2 dias.";
+
+/// Nobody who watches can tell that "acacha medida" was heard wrong, and without its small lines a highlight may
+/// say something else: it is shown whole or not at all, but for two of those lines. The recogniser is not sure
+/// of the words after a "~".
+#[test]
+fn a_highlight_shows_only_what_was_heard_well() {
+    let shown = |lang: &str, text: &str| {
+        let plain = text.replace('~', "");
+        let mut n = lesson(&[HELLO, TALK, MORE, TALK, &plain, TALK, MORE, TALK]);
+        n.lang = lang.into();
+        let mut r = record(&n, false);
+        let at = r.at[4];
+        let words = &mut r.project.takes[0].transcript.as_mut().unwrap().words;
+        let words = words.iter_mut().filter(|w| at.contains(w.start));
+        for (w, said) in words.zip(text.split_whitespace()) {
+            assert_eq!(w.text, said.replace('~', ""));
+            if said.starts_with('~') {
+                w.confidence = 0.2;
+            }
+        }
+        r.edit();
+        let all = r.shown().into_iter();
+        all.map(|(_, _, h)| [h.kicker, h.text.replace('\n', " / "), h.detail].join(" | "))
+            .collect::<Vec<_>>()
+            .join(" + ")
+    };
+    for (lang, text, want) in [
+        // Above it, in it or below it.
+        ("pt", "O tempo de entrega foi de 30 dias para 2 ~dias.", ""),
+        (
+            "pt",
+            "São três ~passos: abrir a caixa, medir a peça e chamar o cliente.",
+            "",
+        ),
+        (
+            "pt",
+            "São três passos: abrir a caixa, medir a ~peça e chamar o cliente.",
+            "",
+        ),
+        ("pt", "As ~vendas cresceram 38% este ano.", ""),
+        ("pt", "As vendas cresceram 38% este ~ano.", ""),
+        ("en", "The company has 50,000 dollars in ~debt.", ""),
+        // "Cobra | 50 reais" says that they do.
+        ("pt", "A gente não ~cobra 50 reais de entrega.", ""),
+        ("pt", "A gente ~não cobra 50 reais de entrega.", ""),
+        ("pt", "Nunca ~pague mais de 30% de entrada.", ""),
+        ("pt", "O ~bônus não chega a 40% do salário.", ""),
+        ("pt", "~Nem 10% dos clientes voltam a comprar.", ""),
+        ("en", "You don't ~need $3,000 to start.", ""),
+        ("es", "No ~cobramos 5,000 pesos por el envío.", ""),
+        // And a list may be of what is not there.
+        (
+            "pt",
+            "A ~garantia exclui três coisas: tela, bateria e carregador.",
+            "",
+        ),
+        (
+            "pt",
+            "A garantia ~exclui três coisas: tela, bateria e carregador.",
+            "",
+        ),
+        (
+            "pt",
+            "Tem três coisas que eu ~parei de fazer: abrir a caixa, molhar a peça e apertar demais.",
+            "",
+        ),
+        (
+            "pt",
+            "Nunca ~misture estas três coisas: água sanitária, vinagre e álcool.",
+            "",
+        ),
+        (
+            "en",
+            "Never ~mix these three things: bleach, vinegar and alcohol.",
+            "",
+        ),
+        (
+            "es",
+            "La ~garantía no cubre tres cosas: pantalla, batería y cargador.",
+            "",
+        ),
+        // When it holds, how much of it, and how often.
+        ("pt", "O desconto é de 50%, mas só na ~segunda unidade.", ""),
+        ("pt", "Se você ~atrasar, você perde 20% do desconto.", ""),
+        (
+            "pt",
+            "O tempo de entrega foi de 30 dias para 2 dias, mas só na ~capital.",
+            "",
+        ),
+        ("pt", "A gente ~perde menos de 10% dos clientes por ano.", ""),
+        ("pt", "A ~taxa é de no máximo 3% por venda.", ""),
+        ("pt", "O plano custa 20 reais por ~mês.", ""),
+        ("en", "The discount is 50%, but only on the ~second unit.", ""),
+        ("en", "We ~lose less than 10% of the customers per year.", ""),
+        ("en", "The plan costs 20 dollars per ~month.", ""),
+        // All the words of an amount are in "R$ 2.500", and "dois mil" in "120 dos 2 mil".
+        ("pt", "O frete custou dois ~mil e quinhentos reais este mês.", ""),
+        ("pt", "O projeto custou ~meio milhão de reais este ano.", ""),
+        ("pt", "O projeto custou ~um milhão de reais este ano.", ""),
+        (
+            "pt",
+            "A empresa faturou três e ~meio milhões de reais este ano.",
+            "",
+        ),
+        ("pt", "O frete custou 400 ~reais este mês.", ""),
+        ("pt", "O lanche custou 2 reais e 35 ~centavos este mês.", ""),
+        ("pt", "As vendas cresceram 38 ~porcento este ano.", ""),
+        ("en", "We sold 10 ~thousand units this year.", ""),
+        ("en", "Sales grew three ~point five percent this year.", ""),
+        ("en", "The project cost ~half a million dollars this year.", ""),
+        (
+            "pt",
+            "A gente mandou ~dois mil e-mails e só 120 deles responderam.",
+            "",
+        ),
+        // Another "não" and another "30" are of something else.
+        (
+            "pt",
+            "Isso não muda nada no sistema. O mais importante é ~não apagar a pasta de fotos.",
+            "",
+        ),
+        (
+            "pt",
+            "São 30 alunos na turma. O tempo de entrega foi de ~30 dias para 2 dias.",
+            "",
+        ),
+        (
+            "pt",
+            "A gente abre às 8 e fecha às 18. As vendas cresceram ~18% este ano.",
+            "",
+        ),
+        // That one is only drawn.
+        ("pt", "O calcário ~não é adubo, é corretivo.", ""),
+        ("pt", "O preço ~não é 3 e 42, é 5,65.", ""),
+        ("en", "The report is ~not a cost, it is an investment.", ""),
+        // Short words that say what it is, or which way round.
+        ("pt", "O segredo é a ~IA no atendimento.", ""),
+        ("pt", "O mais importante é medir ~antes de cortar.", ""),
+        ("pt", "O mais importante é gastar ~menos do que ganha.", ""),
+        ("pt", "O mais importante é vender ~mais do que compra.", ""),
+        ("pt", "O sistema erra ~menos de 1% das notas.", ""),
+        ("en", "The secret is to eat ~before the workout.", ""),
+        // "O segredo" is above it, and "o truque" is what was heard.
+        ("pt", "O ~truque é repetir todo dia.", ""),
+        ("pt", "O ~risco é salvar o arquivo na pasta.", ""),
+        // Small words count too: this was "our sales increased".
+        ("en", "Our a ~all is increased 38% in three months.", ""),
+        ("pt", "O segredo é treinar ~com calma.", ""),
+        // The name of what took two times can be left out.
+        (
+            "pt",
+            "O tempo de ~entrega foi de 30 dias para 2 dias.",
+            " | 30 dias / 2 dias | ",
+        ),
+        (
+            "en",
+            "The ~delivery time was 30 days and now it is 2 days.",
+            " | 30 days / 2 days | ",
+        ),
+        // Not what is denied, refused or only tried, nor whose the prices are.
+        ("pt", "O ~erro não é perguntar, é ficar calado.", ""),
+        (
+            "pt",
+            "Ninguém acredita que o ~prazo caiu de 30 dias para 2 dias.",
+            "",
+        ),
+        ("en", "We ~tried to cut the time from 30 days to 2 days.", ""),
+        (
+            "en",
+            "He refused to drop the ~rent from 1,200 to 900 dollars.",
+            "",
+        ),
+        (
+            "pt",
+            "O ~concorrente cobrava 100 reais e agora cobra 50 reais.",
+            "",
+        ),
+        ("en", "Our ~losses grew from 10,000 to 50,000 dollars.", ""),
+        // So can the time in which something grew or fell: that was "em três meses".
+        (
+            "pt",
+            "As vendas cresceram 38% ~entre esses meses.",
+            "As vendas cresceram | 38% | ",
+        ),
+        ("en", "Sales grew 38% in ~three months.", "Sales grew | 38% | "),
+        ("pt", "As vendas cresceram 38% em três ~meses.", ""),
+        ("pt", "A empresa não cresceu 300% em ~três meses.", ""),
+        ("en", "You can earn up to 5,000 dollars in ~six months.", ""),
+        ("pt", "As vendas cresceram 38% a ~cada três meses.", ""),
+        ("pt", "O preço cai 10% ~por ano.", ""),
+        ("pt", "Custa 90 reais ~em três meses.", ""),
+        // A list that goes does not leave a piece of itself behind.
+        (
+            "en",
+            "There are three ways to pay, there's the card, there's cash, and there's the ~transfer.",
+            "",
+        ),
+        // What is not shown, or is only what it is called, takes nothing with it.
+        (
+            "pt",
+            "As vendas cresceram trinta ~e oito por cento este ano.",
+            "As vendas cresceram | 38% | este ano",
+        ),
+        (
+            "pt",
+            "Esse é o ~segredo da casa. O truque é repetir todo dia.",
+            "O segredo | *Repetir* todo dia | ",
+        ),
+        (
+            "pt",
+            "Antes eu levava 4 horas pra fechar as ~duas caixas, agora eu levo 30 minutos.",
+            " | 4 horas / 30 minutos | ",
+        ),
+        (
+            "pt",
+            "A gente abre ~30 caixas aqui. As vendas cresceram trinta por cento este ano.",
+            "As vendas cresceram | 30% | este ano",
+        ),
+        (
+            "en",
+            "You need two things: an hour and a half ~and a good chair.",
+            "You need two things | An hour and a half / A good chair | ",
+        ),
+    ] {
+        assert_eq!(shown(lang, text), want, "{text}");
+        // It is the doubt that takes it away.
+        assert_ne!(shown(lang, &text.replace('~', "")), "", "{text}");
+    }
+}
+
+/// "Nunca… misture estas três coisas": whoever stops to think there has not said yet what it is of.
+#[test]
+fn a_never_waits_for_what_it_forbids() {
+    let shown = |lang: &str, text: &str| {
+        let mut n = lesson(&[HELLO, TALK, MORE, TALK, text, TALK, MORE, TALK]);
+        n.lang = lang.into();
+        let mut r = record(&n, false);
+        r.edit();
+        let all = r.shown().into_iter();
+        all.map(|(_, _, h)| [h.kicker, h.text.replace('\n', " / ")].join(" | "))
+            .collect::<Vec<_>>()
+            .join(" + ")
+    };
+    for (lang, text, want) in [
+        (
+            "pt",
+            "Nunca hum hum hum misture estas três coisas: água sanitária, vinagre e álcool.",
+            "Nunca misture estas três coisas | Água sanitária / Vinagre / Álcool",
+        ),
+        (
+            "pt",
+            "A gente não hum hum hum cobra 50 reais de entrega.",
+            "A gente não cobra | R$ 50",
+        ),
+        (
+            "pt",
+            "Você não deve, em hipótese alguma, pagar mais de 30% de entrada.",
+            "",
+        ),
+        (
+            "en",
+            "You should never um uh um uh pay more than 20 dollars for this.",
+            "You should never pay more than | $20",
+        ),
+        ("en", "You don't, honestly, need 3,000 dollars to start.", ""),
+        (
+            "es",
+            "Nunca, bajo ninguna circunstancia, mezclen estas tres cosas: cloro, vinagre y alcohol.",
+            "",
+        ),
+        // That one has said it already.
+        ("pt", "Hoje não, custa 30 reais.", "Custa | R$ 30"),
+    ] {
+        assert_eq!(shown(lang, text), want, "{text}");
+    }
+}
+
+/// The full stop goes away with the words before it, and the next sentence is not of the same one for that.
+#[test]
+fn what_is_left_of_a_sentence_that_was_cut_ends_there() {
+    for (told, last, want) in [
+        (
+            "O segredo é treinar com calma e sem pressa.",
+            3,
+            "O segredo | Treinar com *calma* | ",
+        ),
+        ("O preço caiu 38% neste ano.", 2, "O preço caiu | 38% | "),
+    ] {
+        for wait in [300, 500, 650] {
+            let mut n = lesson(&[HELLO, TALK, MORE, TALK, told, TALK, MORE, TALK]);
+            for t in &mut n.told {
+                t.1 = wait;
+            }
+            let mut r = record(&n, false);
+            r.edit();
+            let at = r.at[4];
+            let words = &r.project.takes[0].transcript.as_ref().unwrap().words;
+            let of = |i: &usize| at.contains(words[*i].start);
+            let all: Vec<usize> = (0..words.len()).filter(of).collect();
+            let cut = EditOp::CutWords {
+                take: "t".into(),
+                words: all[all.len() - last..].to_vec(),
+            };
+            apply(&mut r.project, &cut).unwrap();
+            r.edit();
+            let all = r.shown().into_iter();
+            let all = all.map(|(_, _, h)| [h.kicker, h.text, h.detail].join(" | "));
+            assert_eq!(all.collect::<Vec<_>>(), [want], "{told} {wait}");
+        }
+    }
+}
+
+/// "Foto boa, preço com conta e a caixa medida" was once written down as "preso com conta e acacha medida".
+#[test]
+fn a_word_that_was_not_heard_well_is_not_shown() {
+    const PARTS: &str = "São três passos: abrir a caixa, medir a peça e chamar o cliente.";
+    let n = lesson(&[
+        HELLO, TALK, MORE, TALK, FELL, TALK, MORE, TALK, SECRET, TALK, MORE, PARTS, TALK,
+    ]);
+    let shown = |doubts: &[(usize, &str, f32)], corrects: &[(usize, &str)]| {
+        let mut r = record(&n, false);
+        let mut all: Vec<usize> = vec![];
+        for (i, word, sure) in doubts {
+            let at = r.at[*i];
+            let words = &mut r.project.takes[0].transcript.as_mut().unwrap().words;
+            let found = words
+                .iter()
+                .position(|w| at.contains(w.start) && w.text.starts_with(word));
+            words[found.unwrap()].confidence = *sure;
+            all.push(found.unwrap());
+        }
+        for (i, text) in corrects {
+            let set = EditOp::SetWord {
+                take: "t".into(),
+                index: all[*i],
+                text: text.to_string(),
+            };
+            apply(&mut r.project, &set).unwrap();
+        }
+        r.edit();
+        r.shown().iter().map(|x| x.1).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&[], &[]), [4, 8, 11]);
+    // The number that it was, the thing, and one of the parts.
+    assert_eq!(shown(&[(4, "30", 0.2)], &[]), [8, 11]);
+    assert_eq!(shown(&[(8, "dia", 0.4)], &[]), [4, 11]);
+    assert_eq!(shown(&[(11, "peça", 0.3)], &[]), [4, 8]);
+    // "Não" turns all of it around.
+    let not = lesson(&[
+        HELLO,
+        TALK,
+        MORE,
+        TALK,
+        "O mais importante é não apagar a pasta de fotos.",
+        TALK,
+    ]);
+    let with = |sure: f32| {
+        let mut r = record(&not, false);
+        let at = r.at[4];
+        let words = &mut r.project.takes[0].transcript.as_mut().unwrap().words;
+        let no = words.iter_mut().find(|w| at.contains(w.start) && w.text == "não");
+        no.unwrap().confidence = sure;
+        r.edit();
+        r.shown().len()
+    };
+    assert_eq!((with(0.9), with(0.4)), (1, 0));
+    // Half sure is enough for "foi", which says nothing, and for what is not shown.
+    assert_eq!(
+        shown(&[(4, "foi", 0.3), (8, "O", 0.3), (11, "São", 0.2)], &[]),
+        [4, 8, 11]
+    );
+    // Who corrects a word knows what was said.
+    assert_eq!(shown(&[(11, "peça", 0.3)], &[(0, "porta")]), [4, 8, 11]);
+    // Heard well the first time.
+    let twice = lesson(&[
+        HELLO,
+        TALK,
+        MORE,
+        TALK,
+        "O segredo é repetir, repetir todo dia.",
+        TALK,
+    ]);
+    let mut r = record(&twice, false);
+    let at = r.at[4];
+    let words = &mut r.project.takes[0].transcript.as_mut().unwrap().words;
+    let last = words
+        .iter()
+        .rposition(|w| at.contains(w.start) && w.text.starts_with("repetir"));
+    words[last.unwrap()].confidence = 0.2;
+    r.edit();
+    assert_eq!(r.shown().len(), 1);
+}
 
 #[test]
 fn it_comes_in_with_the_voice_and_stays_until_it_is_read() {

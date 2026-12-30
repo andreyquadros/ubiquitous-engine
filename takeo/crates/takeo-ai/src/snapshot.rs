@@ -308,7 +308,8 @@ pub(crate) fn breathe(r: TimeRange, words: &[Word]) -> TimeRange {
 }
 
 /// Replaces `at` (indexes) by the words of `right`. The same number of words keeps every time; otherwise the
-/// stretch is divided by length.
+/// stretch is divided by length. A word that is changed is not doubted any more; with the same number of words,
+/// one that stays as it was keeps its doubt.
 pub(crate) fn replace_words(words: &mut Vec<Word>, at: std::ops::Range<usize>, right: &str) {
     let Some(old) = words.get(at.clone()).filter(|o| !o.is_empty()) else {
         return;
@@ -329,6 +330,7 @@ pub(crate) fn replace_words(words: &mut Vec<Word>, at: std::ops::Range<usize>, r
             .zip(&new)
             .map(|(w, t)| Word {
                 text: t.clone(),
+                confidence: if *t == w.text { w.confidence } else { 1.0 },
                 ..w.clone()
             })
             .collect()
@@ -346,11 +348,40 @@ pub(crate) fn replace_words(words: &mut Vec<Word>, at: std::ops::Range<usize>, r
                     text: t.clone(),
                     start: a,
                     end: b,
-                    confidence: old[0].confidence,
+                    confidence: 1.0,
                     ends_segment: i + 1 == new.len() && old[old.len() - 1].ends_segment,
                 }
             })
             .collect()
     };
     words.splice(at, out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_that_was_corrected_is_not_doubted() {
+        let words = |all: &[(&str, f32)]| -> Vec<Word> {
+            let word = |(i, (text, confidence)): (usize, &(&str, f32))| Word {
+                confidence: *confidence,
+                ..Word::new(text, i as Us * SEC, (i as Us + 1) * SEC)
+            };
+            all.iter().enumerate().map(word).collect()
+        };
+        let told =
+            |w: &[Word]| -> Vec<(String, f32)> { w.iter().map(|w| (w.text.clone(), w.confidence)).collect() };
+        let all =
+            |v: &[(&str, f32)]| -> Vec<(String, f32)> { v.iter().map(|x| (x.0.to_string(), x.1)).collect() };
+        let mut v = words(&[("medir", 0.9), ("a", 0.4), ("pessa,", 0.1), ("e", 0.8)]);
+        replace_words(&mut v, 1..3, "a peça");
+        assert_eq!(
+            told(&v),
+            all(&[("medir", 0.9), ("a", 0.4), ("peça,", 1.0), ("e", 0.8)])
+        );
+        let mut v = words(&[("abrir", 0.9), ("acacha,", 0.1)]);
+        replace_words(&mut v, 1..2, "a caixa");
+        assert_eq!(told(&v), all(&[("abrir", 0.9), ("a", 1.0), ("caixa,", 1.0)]));
+    }
 }

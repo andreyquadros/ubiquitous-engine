@@ -6,10 +6,12 @@ use super::lists::{announces, EASY};
 use super::numbers::compared;
 use super::quantity::quantities;
 use super::words::{
-    acts, beginning, depends, describes, excerpt, has_content, keys, letters, means, say, say_marking,
-    say_on, splits, whole, without_joints, without_leads, Sentence, Stop, Tok,
+    acts, beginning, depends, describes, excerpt, has_content, keys, letters, means, one_sentence, say,
+    say_marking, say_on, splits, waits_for_more, whole, without_joints, without_leads, Sentence, Stop, Tok,
+    OPEN,
 };
 use super::{phrase, Draft};
+use crate::autoedit::speech::key_of;
 use crate::model::{Highlight, HighlightLook};
 use std::ops::Range;
 
@@ -50,9 +52,9 @@ fn aside(s: &Sentence, lang: &Lang) -> Option<Range<usize>> {
     }
     None
 }
-/// Where the expression of a cue is said, and how many words it takes. Only where something begins: "ele disse
-/// que o problema é" tells of somebody else, and "o pedido que atrasa" is not about "atrasa". But "uma fase
-/// que a gente chama de" gives its name.
+/// Where the expression of a cue is said, and how many words it takes. Only where something begins: "ele
+/// disse que o problema é" tells of somebody else, and "o pedido que atrasa" is not about "atrasa". But "uma
+/// fase que a gente chama de" gives its name.
 fn begins(c: &Cue, s: &Sentence, lang: &Lang) -> Option<(usize, usize)> {
     let k = s.keys();
     let after = |i: usize| lang.is(k[i], lang.leads) && (c.takes == Takes::Name || !describes(&s.words, i));
@@ -67,6 +69,7 @@ fn begins(c: &Cue, s: &Sentence, lang: &Lang) -> Option<(usize, usize)> {
 fn is_number(t: &Tok, lang: &Lang) -> bool {
     t.is_number() || lang.counts(&t.key)
 }
+const QUOTES: &str = "fala|falou|diz|disse|pergunta|perguntou|says|said|goes|asks|dice|dijo|pregunta";
 /// Whether what begins at word `i` is told as what somebody else says or believes: "muita gente fala que",
 /// "segundo esse guru, …".
 pub fn hearsay(s: &Sentence, i: usize, lang: &Lang) -> bool {
@@ -82,7 +85,6 @@ pub fn hearsay(s: &Sentence, i: usize, lang: &Lang) -> bool {
         .checked_sub(1)
         .map(|e| without_leads(&s.words, s.clause(e), lang));
     // "O cliente chega e fala, o frete é grátis"
-    const QUOTES: &str = "fala|falou|diz|disse|pergunta|perguntou|says|said|goes|asks|dice|dijo|pregunta";
     let quoted = c > 0 && lang.is(k[c - 1], QUOTES) && !mine(c - 1);
     quoted
         || (c..i).any(|j| takes(lang.lies, &k[j..i]).is_some())
@@ -103,15 +105,23 @@ fn stated(c: &Cue, s: &Sentence, lang: &Lang) -> Option<Draft> {
         "é|era|foi|saber|sabe|sabem|sei|ver|vê|perguntar|pergunta|perguntam|perguntou|perguntaram|dúvida|\
          dizer|descobrir|conferir|confere|mesmo|só|até|exceto|menos|e|ou|mas";
     const GUESS: &str = "acho|imagino|suponho que / talvez / i think|guess|suppose|believe|assume / maybe|\
-                         perhaps|probably / creo|supongo que / quizás|quizá / tal vez";
+                         perhaps|probably / creo|supongo que / quizás|quizá / tal vez / queria|gostaria|\
+                         tomara|espero|sonho|sonhava|prometeu|promete|wish|hope|hoped|dream|promise|promised|\
+                         ojalá|quisiera|quería|sueño|prometió";
     const NONE: &str = "nada|nenhum|nenhuma|nothing|none|ningún|ninguno|ninguna";
     let k = s.keys();
     let w = &s.words[..];
-    let (i, n) = begins(c, s, lang)?;
-    let bare = |x: &usize| {
+    let bare_at = |x: usize| {
         let mut all = c.said.split(" / ").filter_map(|e| e.strip_prefix(".. "));
-        all.any(|e| takes(e, &k[*x..]).is_some())
+        all.find_map(|e| takes(e, &k[x..]))
     };
+    let bare = |x: &usize| bare_at(*x).is_some();
+    // "O tanto de peça que a pessoa esquece de ir buscar | caiu pela metade", and nothing more.
+    let far = |x: usize| {
+        let (n, c) = (bare_at(x)?, s.clause(x));
+        (x - c.start <= MOST && x + n == c.end).then_some((c.start, x + n - c.start))
+    };
+    let (i, n) = begins(c, s, lang).or_else(|| (0..k.len()).find_map(far))?;
     let Some(x) = (i..i + n).find(bare) else {
         // "Que é o que todo mundo faz, não é…" is said in passing, and "ninguém me pediu, nunca, foi a
         // padaria" too.
@@ -174,12 +184,19 @@ fn stated(c: &Cue, s: &Sentence, lang: &Lang) -> Option<Draft> {
         let last = s.clause(end - 1);
         takes(lang.limited, &k[last.clone()]) == Some(last.len())
     };
-    let more =
-        |end: usize| when(end) || opens(end) || depends(w, end, lang) || splits(w, from, end, k.len(), lang);
+    let more = |end: usize| {
+        when(end) || opens(end) || depends(w, end, lang) || splits(w, x.max(from), end, k.len(), lang)
+    };
     while end < k.len() && more(end) {
         end = s.clause(end).end;
     }
-    let e = whole(w, without_leads(w, from..end, lang), MOST, lang)?;
+    let e = without_leads(w, from..end, lang);
+    // "O tanto de peça que a pessoa esquece de ir buscar | caiu pela metade"
+    let above = e.start..x;
+    let apart = i + n == e.end && fits_above(w, &above, lang) && !waits_for_more(w, e.clone(), lang);
+    let one = whole(w, e.clone(), MOST, lang);
+    let above = (one.is_none() && apart).then_some(above);
+    let e = one.or(above.is_some().then_some(e))?;
     let says = i + n >= e.end || has_content(&w[i + n..e.end], lang);
     // "A pergunta que mais chega é se o frete é grátis"
     let whether = |j: usize| {
@@ -193,8 +210,8 @@ fn stated(c: &Cue, s: &Sentence, lang: &Lang) -> Option<Draft> {
     };
     let asked = (e.start..x).any(whether);
     let asked = asked && !(framed(e.start) && w[e.start..x].iter().any(|t| t.stop.is_some()));
-    // "No Molda, que é de graça, …" goes on, and "é bastante, é mais do que vocês imaginam" is about something
-    // else.
+    // "No Molda, que é de graça, …" goes on, and "é bastante, é mais do que vocês imaginam" is about
+    // something else.
     let of = |i: usize| i > 0 && lang.is(k[i], "que|which|who");
     let part = of(clause) && from <= clause || of(from) || lang.is(k[from], IS);
     let fine = e.len() >= 3 && says && !asked && !part;
@@ -207,8 +224,32 @@ fn stated(c: &Cue, s: &Sentence, lang: &Lang) -> Option<Draft> {
     let doubted = doubted || c.icon == "gift" && (clause..x).any(costs);
     // "Ele anuncia que a primeira aula é de graça e depois cobra"
     let doubted = doubted || (e.start..=x.max(e.start)).any(|j| hearsay(s, j, lang));
-    let fine = fine && (named || own(e.start..x.max(e.start))) && !doubted;
-    fine.then(|| phrase(c.score, s, e, "", c.icon, lang))
+    // "As vendas dobraram em um mês", but not "ela dobrou a toalha", "o carro dobrou à direita" or "the
+    // company doubled down on video". Nor when they did not.
+    const SINCE: &str =
+        "em|de|desde|nesse|neste|esse|este|depois|quando|só|com|por|porque|in|this|last|since|after|when|\
+         within|every|because|en|este|cuando|después|con";
+    const AT: &str = "no|na|nos|nas|nessa|nesta|essa|esta";
+    let grows = |j: usize| {
+        let end = s.clause(j - 1).end;
+        let time = || k[j..end].iter().any(|w| lang.is(w, lang.time));
+        j >= end || lang.is(k[j], SINCE) || lang.is(k[j], AT) && time()
+    };
+    let folds = c.icon == "trending-up" && (!grows(i + n) || (clause..x).any(costs));
+    let fine = fine && (named || own(e.start..x.max(e.start))) && !doubted && !folds;
+    fine.then(|| match above {
+        Some(r) => phrase(c.score, s, r.end..e.end, &say(&w[r]), c.icon, lang),
+        None => phrase(c.score, s, e, "", c.icon, lang),
+    })
+}
+/// Whether the words `r` can be the small line over what is said of them.
+fn fits_above(w: &[&Tok], r: &Range<usize>, lang: &Lang) -> bool {
+    const LETTERS: usize = 60;
+    if r.len() <= 3 {
+        return false;
+    }
+    let r = &w[r.clone()];
+    letters(r) <= LETTERS && r.iter().all(|t| t.stop.is_none()) && has_content(r, lang)
 }
 /// How a clause begins without which the one beside it is not true: when, where, for whom.
 const FRAMES: &str =
@@ -232,7 +273,7 @@ fn named(c: &Cue, s: &Sentence, lang: &Lang) -> Option<Draft> {
     let name = at..s.clause(at).end;
     let asks = takes(lang.asks, &k[name.clone()]).is_some();
     let fine = name.len() <= 4 && !asks && has_content(&s.words[name.clone()], lang);
-    fine.then(|| phrase(c.score, s, name, c.kicker, c.icon, lang))
+    fine.then(|| phrase(c.score, s, name, c.kicker, c.icon, lang).named(s, &(i..i + n)))
 }
 /// "O mais importante é…": what comes after the expression, under the name of what it is.
 fn labelled(c: &Cue, s: &Sentence, next: Option<&Sentence>, lang: &Lang) -> Option<Draft> {
@@ -249,12 +290,16 @@ fn labelled(c: &Cue, s: &Sentence, next: Option<&Sentence>, lang: &Lang) -> Opti
     /// What takes the attention to something, which is not always what comes next.
     const POINTS: &str =
         "isso|isto|essa|esse|esta|este|esto|eso|esa|ese|ésta|éste|ésa|ése|this|that|assim|así";
+    /// "…, faz essa", "…, lembra disso": that is said after it.
+    const THAT_ONE: &str = "essa|esse|isso|isto|esta|este|dessa|desse|disso|desta|deste|disto|nessa|nesse|\
+                            nisso|this|that|esa|ese|eso|esto|ésta|éste|ésa|ése";
     /// After "o mais importante" what comes is not what it is, if this was before.
     const EXCEPT: &str = "depois|além|aparte|además|después de|do|da|dos|das|del / fora|tirando|quitando / \
                           apart|aside from / after|besides|except";
     let w = &s.words[..];
     let k = s.keys();
     let (i, n) = begins(c, s, lang)?;
+    let cue = i..i + n;
     let mut at = i + n;
     let clause = s.clause(i).start;
     let before = clause.checked_sub(1).map(|e| without_leads(w, s.clause(e), lang));
@@ -262,7 +307,15 @@ fn labelled(c: &Cue, s: &Sentence, next: Option<&Sentence>, lang: &Lang) -> Opti
     if except || hearsay(s, i, lang) {
         return None;
     }
+    // "Resumindo bem resumido, é digitar uma vez só"
+    const BRIEF: &str = "bem|muito|super|mega? resumido|resumida|resumidinho|resumidinha|rápido|rapidinho / \
+                         really|very quickly|briefly|short / muy? resumido|breve|rápido";
+    if c.icon == "quote" {
+        at += takes(BRIEF, &k[at..]).filter(|n| at + n < k.len()).unwrap_or(0);
+    }
     let last = k[at - 1];
+    // In "what nobody tells you is that shipping costs extra" it points at nothing.
+    let joins = last == "that" && n > 2 && lang.is(k[at - 2], IS);
     let stops = |at: usize| at > 0 && w[at - 1].stop.is_some();
     // "Se esquecer tudo que eu falei, …"
     if c.takes == Takes::Next && at < k.len() && !stops(at) {
@@ -270,7 +323,7 @@ fn labelled(c: &Cue, s: &Sentence, next: Option<&Sentence>, lang: &Lang) -> Opti
         at = if end < k.len() { end } else { at };
     }
     // "Guarda isso na geladeira". But "guarda essa frase, …"
-    if c.icon == "megaphone" && lang.is(last, POINTS) && at < k.len() && !stops(at) {
+    if c.icon == "megaphone" && lang.is(last, POINTS) && !joins && at < k.len() && !stops(at) {
         let few = s.clause(at);
         let named = few.end - at <= 2 && few.end < k.len();
         if !named && !lang.is(k[at], "que|that|because|porque") {
@@ -286,18 +339,24 @@ fn labelled(c: &Cue, s: &Sentence, next: Option<&Sentence>, lang: &Lang) -> Opti
         );
     let soon = |w: &str| lang.is(w, PROMISES) || lang.is(w, "depois|daqui|later|we|well|luego|después|vamos");
     let later = |at: usize| soon(k[at]) || k[at..].starts_with(&["a", "gente"]);
-    let pointed = k[i..i + n].iter().any(|w| lang.is(w, POINTS));
+    let pointed = !joins && k[i..i + n].iter().any(|w| lang.is(w, POINTS));
     if c.icon == "megaphone" && pointed && why > at && why < k.len() && later(why) {
         return None;
     }
     // "Uma coisa só, de hoje, é a ordem": what it is comes after that. So it does after "guarda isso".
+    let sent = |r: &Range<usize>| {
+        let turns = |i: usize| lang.is(k[i], lang.turns);
+        lang.is(k[r.end - 1], THAT_ONE) && !r.clone().any(turns)
+    };
     while at < k.len() {
         let few = at..s.clause(at).end;
         let kept = takes(lang.keep, &k[few.clone()]).is_some_and(|n| n + 1 >= few.len());
         // "É essa, …", "a dica é a seguinte, …", "…, which is fine, …"
         let points = k[few.clone()].iter().all(|w| lang.is(w, lang.this)) || lang.is(k[at], "which");
-        let points =
-            points || c.takes == Takes::Next && few.len() <= 3 && !has_content(&w[few.clone()], lang);
+        // "Se for guardar uma coisa só desse vídeo guarda essa", and what it is comes in the next sentence.
+        let points = points
+            || c.takes == Takes::Next
+                && (few.len() <= 3 && !has_content(&w[few.clone()], lang) || few.len() <= 4 && sent(&few));
         // "O segredo é, e isso pouca gente sabe, tirar a panela do fogo antes"
         // And "resumindo, eu perdi o voo, a mala e a paciência" is what comes to an end.
         let aside = stops(at) && lang.is(k[at], ASIDES) && !(c.icon == "quote" && lang.is(k[at], PROMISES));
@@ -315,7 +374,7 @@ fn labelled(c: &Cue, s: &Sentence, next: Option<&Sentence>, lang: &Lang) -> Opti
                 let from = takes(ONLY, &keys(&n.words)).filter(|from| *from < n.words.len())?;
                 let e = without_joints(&n.words, from..n.words.len(), lang);
                 let e = beginning(&n.words, e, MOST, lang).filter(|e| e.len() >= 2)?;
-                let mut d = phrase(c.score, n, e, c.kicker, c.icon, lang);
+                let mut d = phrase(c.score, n, e, c.kicker, c.icon, lang).named(s, &cue);
                 d.score += 0.5 * s.force - s.doubt(&(i..k.len()));
                 return Some(d);
             }
@@ -350,16 +409,37 @@ fn labelled(c: &Cue, s: &Sentence, next: Option<&Sentence>, lang: &Lang) -> Opti
         at = that.find_map(|i| Some(i + takes(THAT, &k[i..])?)).unwrap_or(at);
     }
     at += usize::from(k.get(at).is_some_and(|w| lang.is(w, IS)));
+    // "O segredo é você dormir cedo"
+    if at < k.len() && lang.is(k[at - 1], IS) {
+        let who = takes(lang.subjects, &k[at..]).unwrap_or(0);
+        at += k.get(at + who).filter(|w| acts(w, lang)).map_or(0, |_| who);
+    }
     // "The trick is to not stir it"
     at -= usize::from(k[..at].ends_with(&["to"]) && k[at..].starts_with(&["not"]));
     // "…é essa:" and then it. But after "o segredo é esse. Um beijo" comes something else.
-    if (at..k.len()).all(|i| lang.is(k[i], lang.this)) {
+    let left = at.min(k.len() - 1)..k.len();
+    let later = c.takes == Takes::Next && s.clause(left.start).end == k.len() && sent(&left);
+    if later || (at..k.len()).all(|i| lang.is(k[i], lang.this)) {
         let told = w[k.len() - 1].colon || k[i..].iter().any(|w| lang.is(w, "seguinte|following|siguiente"));
         let comes = told || c.takes == Takes::Next || at >= k.len() && !lang.is(last, POINTS);
         let n = next.filter(|n| comes && !n.question && !n.words.is_empty())?;
-        let goodbye = takes(lang.cries, &keys(&n.words)).is_some();
+        // "Lembra disso. Agora eu vou mostrar a tela"
+        const NOW: &str = "agora|now|okay|ok|alright|anyway|ahora|vale";
+        const SOON: &str =
+            "eu|a? gente? vou|vamos|vai / bora / deixa eu / lets / let me / i|we will|gonna / \
+                            ill|well / im|were going|gonna / voy|vamos a / déjame|déjenme / aqui|ali|depois|\
+                            daqui|here|next|then|aquí|ahí|allí|luego|después / o|a|no|na|the|el|la|en|on \
+                            próximo|próxima|next|siguiente / on the left|right / a gente abre|abrimos|clica|\
+                            vê|volta";
+        const BACK: &str = "that|eso|esa|ese|ésa|ése";
+        let nk = keys(&n.words);
+        let begins = without_leads(&n.words, 0..nk.len(), lang).start;
+        let goes_on = nk[..begins].iter().any(|w| lang.is(w, NOW))
+            || takes(SOON, &nk[begins..]).is_some()
+            || c.takes == Takes::Next && lang.is(k[k.len() - 1], BACK);
+        let goodbye = takes(lang.cries, &nk).is_some() || !told && goes_on;
         let e = excerpt(&n.words, 0..n.words.len(), MOST, lang).filter(|_| !goodbye)?;
-        let mut d = phrase(c.score, n, e, c.kicker, c.icon, lang);
+        let mut d = phrase(c.score, n, e, c.kicker, c.icon, lang).named(s, &cue);
         d.score += 0.5 * s.force - s.doubt(&(i..k.len()));
         return Some(d);
     }
@@ -388,7 +468,10 @@ fn labelled(c: &Cue, s: &Sentence, next: Option<&Sentence>, lang: &Lang) -> Opti
     let called = end > at + 2 && stops(end - 1) && w[end - 1].text.starts_with(char::is_uppercase);
     end -= usize::from(called && !lang.is_weak(k[end - 1]) && !w[at..end - 1].iter().any(|t| is_name(t)));
     let says = |e: &Range<usize>| {
-        let told = |t: &&Tok| means(t, lang) && !lang.is(&t.key, lang.this);
+        // "Be careful, she said, and I dropped it"
+        let told = |t: &&Tok| {
+            means(t, lang) && !lang.is(&t.key, lang.this) && !(e.len() == 2 && lang.is(&t.key, QUOTES))
+        };
         e.len() >= 2 && w[e.clone()].iter().any(told)
     };
     // "O mais importante é | que você seja sincero", but "o problema é que | o cliente não lê"
@@ -403,14 +486,19 @@ fn labelled(c: &Cue, s: &Sentence, next: Option<&Sentence>, lang: &Lang) -> Opti
             || few.skip(1).any(|i| k[i] == "be" && lang.is(k[i - 1], lang.he))
     };
     let from = without_joints(w, at..end, lang).start - usize::from(that);
-    let e = beginning(w, from..end, MOST, lang).filter(says)?;
+    let e = beginning(w, one_sentence(w, from..end, lang), MOST, lang).filter(says)?;
+    // "Resumindo, conta separada, um valor fixo pra você todo mês, | olho no limite, …": two of six parts.
+    let parts = c.icon == "quote" && w[e.start..e.end - 1].iter().any(|t| t.stop.is_some());
+    if parts && e.end < k.len() && w[e.end - 1].stop == Stop::Comma {
+        return None;
+    }
     if e.start != told - usize::from(that) && lang.is(last, VERBS) && lang.is(k[e.start], PROMISES) {
         return None;
     }
     // "Isso aqui é o coração da aula" only says that it comes.
     let points = lang.is(k[e.start], lang.this) && lang.is_weak(k[e.start + 1]);
     let score = c.score - if points { 1.5 } else { 0.0 };
-    Some(phrase(score, s, e, c.kicker, c.icon, lang))
+    Some(phrase(score, s, e, c.kicker, c.icon, lang).named(s, &cue))
 }
 fn is_name(t: &Tok) -> bool {
     t.text.starts_with(char::is_uppercase)
@@ -433,6 +521,8 @@ fn tells_what(s: &Sentence, at: usize, lang: &Lang) -> bool {
     const NOT: &str =
         "da|do|das|dos|de|del|pra|para|pro|for|from|eu|i|yo|ill|im|ive|vou|voy|let|deixa|déjame|déjenme";
     const SAME: &str = "a|o|the|la|el|lo? mesma|mesmo|same|misma|mismo / na verdade / en realidad / actually";
+    /// "O segredo é como um bom casamento, você tem que ouvir"
+    const LIKE: &str = "como|tipo|like|as|igual a|o|um|uma|the|an|un|una|el|la|my|meu|minha|mi";
     /// Said alone it is how it is.
     const HOW: &str = "boa|bom|ótima|ótimo|ruim|velha|velho|antiga|antigo|good|great|bad|old|buena|bueno|\
                        mala|malo|vieja|viejo|grave|sério|séria|serious|serio|seria|óbvia|óbvio|obvious|\
@@ -451,11 +541,25 @@ fn tells_what(s: &Sentence, at: usize, lang: &Lang) -> bool {
     !(lang.is(k[at], NOT)
         || whose
         || takes(SAME, &k[at..]).is_some()
+        || takes(LIKE, &k[at..]).is_some()
         || lang.is(k[at], HOW) && (apart(at) || at + 1 == k.len()) && !s.words[at - 1].colon
         || lang.is(k[at], "gente|people") && apart(at)
         || passive)
 }
 
+/// "Tem uma coisa que a gente só foi entender aqui": that says that something comes, and not what.
+pub fn teases(h: &Highlight, lang: &Lang) -> bool {
+    const SOMETHING: &str = "tem|há|existe|teve só? uma|1|um coisa|coisinha|detalhe|ponto que / theres|\
+                             there is|was? one|1|a|another thing / theres|there is|was? something i|you|we|\
+                             that|nobody|no|to|people / hay una|1|otra cosa que / hay algo que";
+    let words: Vec<String> = h.text.split_whitespace().map(key_of).collect();
+    let k: Vec<&str> = words.iter().map(String::as_str).collect();
+    let begins = takes(
+        SOMETHING,
+        &k[k.iter().take_while(|w| lang.is(w, lang.leads)).count()..],
+    );
+    h.look == HighlightLook::Phrase && h.kicker.is_empty() && !h.text.contains(',') && begins.is_some()
+}
 /// "Não é adubo, é corretivo", "não custa 3 e 42, custa 5,65"
 pub fn contrast(s: &Sentence, next: Option<&Sentence>, lang: &Lang, out: &mut Vec<Draft>) {
     let k = s.keys();
@@ -490,7 +594,8 @@ pub fn contrast(s: &Sentence, next: Option<&Sentence>, lang: &Lang, out: &mut Ve
         }
     }
 }
-/// Whether what is denied at word `i`, from word `a` on, is followed by what it really is. `is`: only that it is.
+/// Whether what is denied at word `i`, from word `a` on, is followed by what it really is. `is`: only that it
+/// is.
 fn opposed(
     s: &Sentence,
     next: Option<&Sentence>,
@@ -512,6 +617,12 @@ fn opposed(
             return false;
         }
         let who = without_leads(w, s.clause(i).start..i, lang);
+        // "That is not a cost": in English no verb goes without somebody.
+        let that = lang.code == "en" && who.is_empty() && i > s.clause(i).start;
+        let who = match that && lang.is(k[i - 1], "that|this|it|there") {
+            true => i - 1..i,
+            false => who,
+        };
         // "O médico disse que não é grave, é só uma virose"
         if hearsay(s, i, lang) || k[who.clone()].iter().any(|w| lang.is(w, lang.says)) {
             return false;
@@ -542,7 +653,8 @@ fn opposed(
             let lead = usize::from(ck.first().is_some_and(|w| lang.is(w, lang.leads)));
             let found = after(0).or_else(|| after(subject?)).or_else(|| after(lead));
             let Some((skip, m)) = found else {
-                // "Não custa 100, não custa 80, custa 49": it is the last one of them that is held against it.
+                // "Não custa 100, não custa 80, custa 49": it is the last one of them that is held against
+                // it.
                 let counts = w[a.clone()].iter().any(|t| t.is_number());
                 if counts && ck.first().is_some_and(|w| lang.is(w, lang.not)) {
                     return false;
@@ -573,8 +685,13 @@ fn opposed(
                 not: i..a.start,
                 a,
                 of,
-                // "You feed the soil", but "é o solo".
-                then: c.start + if is && !yields { skip } else { 0 }..c.end,
+                // "You feed the soil", "she is the owner", but "é o solo".
+                then: c.start
+                    + if is && !yields && lang.code != "en" {
+                        skip
+                    } else {
+                        0
+                    }..c.end,
                 b: c.start + skip + m..c.end,
                 yields,
             };
@@ -606,6 +723,10 @@ impl Halves<'_, '_> {
         while a.len() > 1 && lang.is(&w[a.end - 1].key, lang.not) {
             a.end -= 1;
         }
+        // "I don't know what that is in, like, real life terms, but it's a lot"
+        if lang.is(&w[a.end - 1].key, OPEN) && a.len() > 1 {
+            return None;
+        }
         // "Não é barato, é verdade, mas…"
         let empty = |t: &&Tok| lang.is(&t.key, lang.granted) || !means(t, lang);
         let points = |t: &[&Tok]| t.iter().all(empty) || t.iter().all(|t| lang.is(&t.key, lang.this));
@@ -619,11 +740,34 @@ impl Halves<'_, '_> {
         {
             return None;
         }
+        // "É R$ 1.500 de aluguel, aí tem 420 de condomínio": the rest of the sum would be missing.
+        const ADDS: &str = "aí|mais|e|tem|com|depois|plus|and|then|más|y|luego|ahí";
+        const OF: &str = "de|do|da|dos|das|of|for|del";
+        let rest = self.b.end..self.of.words.len().min(self.b.end + 6);
+        let adds = rest.len() > 1
+            && lang.is(&x[rest.start].key, ADDS)
+            && (rest.start..rest.end - 1).any(|i| x[i].is_number() && lang.is(&x[i + 1].key, OF));
+        if adds && x[self.b.clone()].iter().any(|t| t.is_number()) {
+            return None;
+        }
+        // "Não é ideia minha, é do Jonas": whose something is matters to nobody who watches.
+        const MINE: &str = "meu|minha|meus|minhas|nosso|nossa|my|mine|our|ours|mi|mío|mía|nuestro|nuestra";
+        let mine = w[a.clone()].iter().any(|t| lang.is(&t.key, MINE));
+        let whose = |t: &&Tok| t.text.ends_with("'s") || t.text.ends_with("’s");
+        if mine
+            && (lang.is(&x[self.b.start].key, "de|do|da|dos|das|del") || x[self.b.clone()].iter().any(whose))
+        {
+            return None;
+        }
         // "O banco ele não financia": who it is was already said.
         let mut who = self.who.clone();
         // And in "the problem is, there's not one average" the verb goes with nothing.
         let extra = |t: &Tok| lang.is(&t.key, lang.he) || lang.is(&t.key, IS);
         while who.len() > 1 && extra(w[who.end - 1]) && means(w[who.end - 2], lang) {
+            who.end -= 1;
+        }
+        // "Tem dor que não é pra ficar vendo vídeo"
+        if who.len() > 1 && lang.is(&w[who.end - 1].key, "que|that|which|who|quien") {
             who.end -= 1;
         }
         let about = !who.is_empty() && who.len() <= 4 && has_content(&w[who.clone()], lang);
@@ -652,7 +796,9 @@ impl Halves<'_, '_> {
             };
             let mut d = Draft::denying(score - doubt, s, from..a.end, what, beats.clone());
             d.said.end = x[self.b.end - 1].out.end;
-            d
+            // The "não" is only drawn.
+            let not = self.not.clone().filter(|i| lang.is(&w[*i].key, lang.turns));
+            not.fold(d, |d, i| d.made_of(s, &(i..i + 1)))
         };
         // "Não custa 3 e 42, custa 5,65"
         let (olds, news) = (
@@ -663,7 +809,8 @@ impl Halves<'_, '_> {
             // "Não ganha 5 mil por mês, ganha 5 mil por semana": there the number is not what is another.
             if p.words.start <= 1 && q.words.start <= 1 && !self.yields && p.value != q.value {
                 let (old, new, unit) = compared(p, q, lang)?;
-                // "São 13 dias pra você pedir a devolução", "80 reais se vier de segunda a quinta": all of it.
+                // "São 13 dias pra você pedir a devolução", "80 reais se vier de segunda a quinta": all of
+                // it.
                 let more = &x[self.b.start + q.words.end..self.b.end];
                 if more.len() > 8 || depends(x, self.b.end, lang) {
                     return None;
@@ -677,8 +824,8 @@ impl Halves<'_, '_> {
             return None;
         }
         let short = |t: &[&Tok]| t.len() <= 4 && letters(t) <= 26;
-        // "Não é só o preço, é também o prazo", "não é te vender nada, é te mostrar": what is struck out would
-        // say another thing. And "não é chegar rápido, é chegar" says little.
+        // "Não é só o preço, é também o prazo", "não é te vender nada, é te mostrar": what is struck out
+        // would say another thing. And "não é chegar rápido, é chegar" says little.
         const ONLY: &str =
             "só|somente|apenas|only|just|solo|sólo|também|also|too|también|nada|ninguém|nenhum|nenhuma|\
              nothing|nobody|anything|nadie|ninguno|ninguna";
@@ -752,6 +899,17 @@ pub fn forceful(s: &Sentence, lang: &Lang, out: &mut Vec<Draft>) {
     if (0..k.len()).any(|i| takes(lang.cries, &k[i..]).is_some()) || calls(&w[all.clone()], lang) {
         return;
     }
+    // "45, a Camila tá falando aqui que foi 45"
+    if w[all.start].is_number() && w[all.start].stop.is_some() {
+        return;
+    }
+    // "Se for lembrar só de uma coisa, lembra disso": of what?
+    if all
+        .clone()
+        .any(|i| takes(lang.keep, &k[i..]) == Some(k.len() - i))
+    {
+        return;
+    }
     // "Aqui é onde todo mundo erra": where? "No meio da floresta": what? But "só 5 fazem isso" says it all.
     let first = all.start + usize::from(lang.is(k[all.start], "só|solo|sólo"));
     if lang.is(k[first], lang.this) || lang.is(k[first], lang.inside) {
@@ -767,7 +925,8 @@ pub fn forceful(s: &Sentence, lang: &Lang, out: &mut Vec<Draft>) {
         let c = s.clause(*i);
         takes(WAIT, &k[c.clone()]) == Some(c.len())
     };
-    // "São três coisas, preço, prazo", and where is the other one? "De cada dez pessoas que eu atendo", how many?
+    // "São três coisas, preço, prazo", and where is the other one? "De cada dez pessoas que eu atendo", how
+    // many?
     const THERE: &str = "são|tem|temos|há|are|is|there|theres|its|son|hay";
     let few = |(said, n): (Range<usize>, usize)| {
         let next = s.clause(said.end - 1).end;
@@ -779,6 +938,16 @@ pub fn forceful(s: &Sentence, lang: &Lang, out: &mut Vec<Draft>) {
         let more = 1 + (next..k.len().max(next + 1) - 1).filter(joins).count();
         there && next < k.len() && more < n && !(next..k.len()).any(counts)
     };
+    // "Tudo isso, e isso eu fiz questão, funciona sem internet"
+    const PASSING: &str = "isso|eu|olha|olhem|vou|acredite|this|that|i|trust|believe|eso|yo|miren|ojo";
+    let passing = |i: &usize| {
+        let and = lang.is(k[*i], lang.and) && w[*i].stop.is_none();
+        let begins = *i > all.start && w[i - 1].stop.is_some() && and;
+        begins && s.clause(*i).end < k.len() && k.get(i + 1).is_some_and(|w| lang.is(w, PASSING))
+    };
+    if all.clone().any(|i| passing(&i)) {
+        return;
+    }
     let part = takes(lang.out_of, &k[all.start..]).is_some_and(|n| {
         let told = (all.start + n + 1..k.len()).any(|i| is_number(w[i], lang));
         !told && s.clause(all.start).end == k.len()
@@ -814,7 +983,9 @@ pub fn repeated(s: &Sentence, lang: &Lang, out: &mut Vec<Draft>) {
 }
 /// Whether somebody is called by their name: alone between two stops, and not a part of a list.
 fn calls(w: &[&Tok], lang: &Lang) -> bool {
-    let alone = |i: usize| (i == 0 || w[i - 1].stop.is_some()) && w[i].stop == Stop::Comma;
+    // "Pode cortar, Marquinho"
+    let last = |i: usize| i > 0 && i + 1 == w.len();
+    let alone = |i: usize| (i == 0 || w[i - 1].stop.is_some()) && (w[i].stop == Stop::Comma || last(i));
     let name =
         |i: usize| w[i].text.starts_with(char::is_uppercase) && !w[i].is_number() && !lang.is_weak(&w[i].key);
     w.len() > 1 && (0..w.len()).any(|i| alone(i) && name(i))

@@ -1,6 +1,7 @@
 //! A word that was heard wrong, and is corrected in the transcript, is corrected in what was written with it.
 
 use super::lexicon::{self, Lang};
+use super::or_nothing;
 use super::quantity::{numbers_were_said, quantities};
 use super::words::Tok;
 use crate::autoedit::ends_sentence;
@@ -13,20 +14,21 @@ const FAR: usize = 60;
 /// Writes the highlights of the automatic edit again, now that the word `index` is no longer `old`. One with a
 /// number that nobody said goes away. What a person wrote is theirs.
 pub fn reword(p: &mut Project, take: &str, index: usize, old: &str) {
-    let of = |t: &&Take| t.id == take;
-    let Some(t) = p.takes.iter().find(of).and_then(|t| t.transcript.as_ref()) else {
-        return;
-    };
+    if let Some(overlays) = or_nothing(|| reworded(p, take, index, old)) {
+        p.overlays = overlays;
+    }
+}
+/// All that is over the picture, when something may have changed.
+fn reworded(p: &Project, take: &str, index: usize, old: &str) -> Option<Vec<Overlay>> {
+    let t = p.takes.iter().find(|t| t.id == take)?.transcript.as_ref()?;
     let words = &t.words;
-    let Some(new) = words.get(index).map(|w| w.text.as_str()).filter(|w| *w != old) else {
-        return;
-    };
+    let new = words.get(index).map(|w| w.text.as_str()).filter(|w| *w != old)?;
     let ends = |i: &usize| ends_sentence(&words[*i].text);
     let from = (index.saturating_sub(FAR)..index).rev().find(ends);
     let from = from.map_or(index.saturating_sub(FAR), |i| i + 1);
     let last = words.len().min(index + FAR) - 1;
     let to = (index..last).find(ends).unwrap_or(last);
-    let sentence = TimeRange::new(words[from].start - SEC / 2, words[to].end);
+    let sentence = TimeRange::new(words[from].start.saturating_sub(SEC / 2), words[to].end);
     let said = |a: usize, b: usize, word: &str| -> Vec<String> {
         let one = |i: usize| if i == index { word } else { words[i].text.as_str() };
         (a..=b).map(|i| one(i).to_string()).collect()
@@ -44,7 +46,8 @@ pub fn reword(p: &mut Project, take: &str, index: usize, old: &str) {
             .join("\n");
         numbers_were_said(&all, by, &t.lang)
     };
-    p.overlays.retain_mut(|o| {
+    let mut all = p.overlays.clone();
+    all.retain_mut(|o| {
         let here =
             matches!(&o.span.anchor, Anchor::Take { take: t } | Anchor::TakePoint { take: t } if t == take);
         let OverlayKind::Highlight(h) = &mut o.kind else {
@@ -70,6 +73,7 @@ pub fn reword(p: &mut Project, take: &str, index: usize, old: &str) {
         replace(h, &Tok::written(old).text, &Tok::written(new).text);
         !known || told(h, &is)
     });
+    Some(all)
 }
 /// Each amount of a sentence as it may have been written: "R$ 30 mil", and "30 mil" alone.
 fn amounts(said: &[String], lang: &Lang) -> Vec<[String; 2]> {

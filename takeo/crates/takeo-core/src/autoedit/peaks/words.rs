@@ -19,6 +19,8 @@ pub struct Tok {
     pub stop: Stop,
     /// What comes next is what it is: "Senha:".
     pub colon: bool,
+    /// How sure the recogniser is of it, 0..1.
+    pub sure: f32,
     /// Against what is usual around it, in deviations.
     loud: f32,
     /// Silence before it, as it was recorded.
@@ -29,11 +31,18 @@ impl Tok {
     pub fn written(word: &str) -> Self {
         let kept = |c: char| c.is_alphanumeric() || "%$€£+-−°ºª&#".contains(c);
         let raw = word.trim_end_matches(['"', '\'', ')', '”', '’', '»']);
+        let mut text = word.trim_matches(|c| !kept(c)).to_string();
+        // ".25" is not 25.
+        let before = word.split(kept).next().unwrap_or("");
+        if text.starts_with(|c: char| c.is_ascii_digit()) && before.ends_with('.') && !before.ends_with("..")
+        {
+            text.insert_str(0, "0.");
+        }
         Self {
             at: TimeRange::new(0, 0),
             out: TimeRange::new(0, 0),
-            text: word.trim_matches(|c| !kept(c)).to_string(),
-            key: key_of(word),
+            key: key_of(&text),
+            text,
             stop: match raw.chars().last() {
                 Some('?' | '？') => Stop::Question,
                 Some('.' | '!' | '…' | '。' | '！') => Stop::End,
@@ -41,6 +50,7 @@ impl Tok {
                 _ => Stop::None,
             },
             colon: raw.ends_with(':'),
+            sure: 1.0,
             loud: 0.0,
             pause: 0,
         }
@@ -74,25 +84,32 @@ impl Stop {
     }
 }
 
-pub fn words_of(r: &Run, spoken: &[Spoken], levels: Option<(&LevelTrack, Us)>) -> Vec<Tok> {
+pub fn words_of(r: &Run, spoken: &[Spoken], levels: Option<(&LevelTrack, Us)>, lang: &Lang) -> Vec<Tok> {
     /// Faster than this nobody understands it.
     const FASTEST: f64 = 1.6;
     /// Not every recogniser writes full stops.
     const SILENCE: Us = 700 * MS;
+    /// Nobody ends a sentence there: "nunca… misture estas três coisas".
+    const WAITS: &str = "não|nunca|jamais|nem|sem|not|never|dont|doesnt|didnt|cant|couldnt|wont|wouldnt|\
+                         shouldnt|without|no|jamás|ni|sin";
     let mut v: Vec<Tok> = vec![];
     let mut before: Option<Us> = None;
+    // "O segredo é treinar com calma | e sem pressa. | Depois…": the full stop may be in what was cut.
+    let mut ended = false;
     for w in spoken {
         let pause = before.map_or(0, |b| (w.at.start - b).max(0));
         before = Some(w.at.end);
-        if !r.src.overlaps(&w.at) {
+        let place = r.place(w.at).filter(|_| r.src.overlaps(&w.at));
+        let Some(p) = place.filter(|p| p.kept * 2 >= w.at.len() && p.max_speed <= FASTEST) else {
+            ended |= Tok::written(&w.text).stop.ends();
             continue;
-        }
-        let Some(p) = r.place(w.at) else { continue };
-        if p.kept * 2 < w.at.len() || p.max_speed > FASTEST {
-            continue;
-        }
-        if pause >= SILENCE {
-            if let Some(last) = v.last_mut().filter(|t| !t.stop.ends()) {
+        };
+        if std::mem::take(&mut ended) || pause >= SILENCE {
+            // "I don't know what that is in, like, real life terms": who heard a comma there heard it go on.
+            let goes_on = w.text.starts_with(char::is_lowercase);
+            let open = |t: &Tok| lang.is(&t.key, WAITS) || t.stop == Stop::Comma && lang.is(&t.key, OPEN);
+            let ends = |t: &&mut Tok| !t.stop.ends() && !(goes_on && open(t));
+            if let Some(last) = v.last_mut().filter(ends) {
                 last.stop = Stop::End;
             }
         }
@@ -104,6 +121,7 @@ pub fn words_of(r: &Run, spoken: &[Spoken], levels: Option<(&LevelTrack, Us)>) -
         v.push(Tok {
             at: TimeRange::new(start, w.at.end.max(start)),
             out: p.out,
+            sure: w.sure,
             loud: levels
                 .and_then(|(l, offset)| loudness(l, offset, w.at))
                 .unwrap_or(f32::NAN),
@@ -112,7 +130,122 @@ pub fn words_of(r: &Run, spoken: &[Spoken], levels: Option<(&LevelTrack, Us)>) -
         });
     }
     against_the_usual(&mut v);
+    leave_out_hesitations(&mut v, lang);
+    join_guesses(&mut v, lang);
     v
+}
+/// "You need to, you know, back up your files", "fui no, no banco": what is said while the next word comes is
+/// not read, and leaves no comma behind.
+pub fn leave_out_hesitations(v: &mut Vec<Tok>, lang: &Lang) {
+    const WHILE: &str = "tipo assim? / assim / sabe / sei lá / digamos assim? / vamos dizer assim? / like / \
+                         you know / i mean / lets say / well / este / o sea";
+    const SOME: &str = "uns|umas|unos|unas|some|about";
+    /// Without the ones that can well be said twice: "ele para, para pensar", "it goes in, in the end".
+    const AGAIN: &str =
+        "a|o|os|as|um|uma|de|da|do|das|dos|em|na|nos|nas|pra|pro|com|the|an|of|to|for|with|el|la|\
+                         los|las|un|una|del|al|en|con";
+    /// "Fui a, este, al banco"
+    const JOINED: [(&str, &str); 3] = [
+        ("a", "al|ao|à|aos|às"),
+        ("de", "del|do|da|dos|das"),
+        ("em", "no|na|nos|nas"),
+    ];
+    /// "A primeira é, é aprovar a segunda fase", but "what it is, is a problem"
+    const IS: &str = "é|são|is|es|son";
+    /// "Uma, uma só"
+    const INSISTS: &str = "só|solo|sola|sólo|única|único|only|single";
+    let mut i = 0;
+    while i + 2 < v.len() {
+        i += 1;
+        // After an article or a preposition nobody stops: "fui no, …".
+        let open = lang.is(&v[i].key, OPEN) || lang.is(&v[i].key, SOME);
+        if v[i - 1].stop.is_some() || !open || v[i].colon {
+            continue;
+        }
+        let comma = v[i].stop == Stop::Comma;
+        let gap = |of: fn(&Tok) -> TimeRange| of(&v[i + 1]).start - of(&v[i]).end;
+        // Something was cut out: "fui no, hum, no banco".
+        let mut waits = (comma || v[i].stop.is_none()) && gap(|t| t.out) + 50 * MS < gap(|t| t.at);
+        let end = (i + 1..v.len())
+            .find(|j| v[*j].stop.is_some())
+            .unwrap_or(v.len() - 1);
+        let short = v[end].stop == Stop::Comma && end + 1 < v.len();
+        if comma && short {
+            let said: Vec<&str> = v[i + 1..=end].iter().map(|t| t.key.as_str()).collect();
+            if takes(WHILE, &said) == Some(said.len()) || said.iter().all(|k| lang.is(k, lang.fillers)) {
+                v.drain(i + 1..=end);
+                waits = true;
+            }
+        }
+        // "You have to, to be honest, wait"
+        let aside = short && end <= i + 4;
+        let (a, b) = (v[i].key.as_str(), v[i + 1].key.as_str());
+        let insists = v.get(i + 2).is_some_and(|t| lang.is(&t.key, INSISTS));
+        let is = lang.is(a, IS) && !lang.is(&v[i - 1].key, "que|it|that|what|he|she");
+        let again = a == b && !insists && (waits || comma && (is || !aside)) && (is || lang.is(a, AGAIN));
+        if again || waits && JOINED.iter().any(|(x, y)| a == *x && lang.is(b, y)) {
+            v.remove(i);
+        } else if waits {
+            v[i].stop = Stop::None;
+        }
+    }
+}
+/// "4, 5 horas" and "R$ 1.200, R$ 1.500" are one number that nobody counted, not two parts of something: the
+/// comma stays with the first one, as it is read, and nothing stops there.
+pub fn join_guesses(v: &mut [Tok], lang: &Lang) {
+    let value = |t: &Tok| match lang.is(&t.key, lang.one) {
+        true => Some(1.0),
+        false => (t.key.parse().ok()).or_else(|| Some(lang.in_words(&[t])?.0)),
+    };
+    for i in 1..v.len() {
+        let (a, b) = (&v[i - 1], &v[i]);
+        let near = value(a)
+            .zip(value(b))
+            .is_some_and(|(a, b)| a >= 1.0 && a < b && b <= a * 2.0);
+        // "1, 2, 3 e já", "lição 3, 5 exercícios", "de 4, 5 e 6 anos"
+        let listed = i > 1 && {
+            let before = &v[i - 2];
+            before.stop.is_some() && value(before).is_some() || lang.is(&before.key, lang.numbered)
+        };
+        let goes_on = |t: &Tok| {
+            let joins = [lang.and, lang.or].iter().any(|l| lang.is(&t.key, l));
+            b.stop.is_none() && !joins && value(t).is_none()
+        };
+        let unit = b.text.ends_with('%') || v.get(i + 1).is_some_and(goes_on);
+        if near && unit && !listed && a.stop == Stop::Comma && !a.colon {
+            v[i - 1].stop = Stop::None;
+            v[i - 1].text.push(',');
+        }
+    }
+    // With what they are of beside both: "R$ 1.200, R$ 1.500", "10 dias, 15 dias".
+    for i in 0..v.len().saturating_sub(3) {
+        let Some([a, b, c, d]) = v.get(i..i + 4) else {
+            break;
+        };
+        let sign = |t: &Tok| matches!(t.text.as_str(), "R$" | "$" | "US$" | "€" | "£");
+        let pair = match (sign(a) && sign(c), b.key == d.key) {
+            (true, _) => value(b).zip(value(d)),
+            (_, true) if !b.is_number() => value(a).zip(value(c)),
+            _ => None,
+        };
+        let near = pair.is_some_and(|(x, y)| x >= 1.0 && x < y && y <= x * 2.0);
+        let more = v.get(i + 4).is_some_and(|t| value(t).is_some() || sign(t));
+        let before = i > 0
+            && v[i - 1].stop == Stop::Comma
+            && (value(&v[i - 1]).is_some() || i > 1 && v[i - 1].key == b.key);
+        if near && !more && !before && b.stop == Stop::Comma && a.stop.is_none() && !b.colon {
+            v[i + 1].stop = Stop::None;
+            v[i + 1].text.push(',');
+        }
+    }
+}
+/// Whether the number `q` is the lower one of two that were guessed.
+pub fn guessed_low(w: &[&Tok], q: &Range<usize>) -> bool {
+    w[q.end - 1].text.ends_with(',')
+}
+/// Whether the number at word `i` is the higher one of two that were guessed: "20, 25 reais".
+pub fn guessed(w: &[&Tok], i: usize) -> bool {
+    i > 0 && w[i - 1].text.ends_with(',')
 }
 /// Of the louder half of a word: the rest is its silences.
 fn loudness(l: &LevelTrack, offset: Us, at: TimeRange) -> Option<f32> {
@@ -168,8 +301,10 @@ pub struct Sentence<'a> {
     pub busy: f32,
     /// It says little more than the one before.
     pub echo: bool,
+    /// Somebody shows what is on the screen: "aqui em cima ele mostra as cinco etapas".
+    pub looks: bool,
     /// Where something is said that makes the words around it worth less, and how much.
-    doubts: Vec<(TimeRange, f32)>,
+    pub doubts: Vec<(TimeRange, f32)>,
 }
 impl<'a> Sentence<'a> {
     pub fn keys(&self) -> Vec<&'a str> {
@@ -187,8 +322,10 @@ impl<'a> Sentence<'a> {
     /// Whether the clause `c` only says that this is all: "…, acabou, …".
     pub fn closes(&self, c: &Range<usize>) -> bool {
         const CLOSES: &str =
-            "e? acabou / é? só isso / é isso / mais nada / thats literally? it|all / ya está / se acabó / \
-             eso es todo / nada más";
+            "e? acabou / e? é? só? isso aí? / mais nada / e? já? tá|está? pronto|pronta|prontinho|feito / \
+             e? tá no ar / and? thats literally? it|all / and? youre|were|its? all? done|set|live|ready / \
+             and? youre good to go / y? ya está|estuvo|quedó / se acabó / y? eso es todo / nada más / y? \
+             listo|ya";
         takes(CLOSES, &self.keys()[c.clone()]) == Some(c.len())
     }
     /// As if the words `r` had not been said.
@@ -203,9 +340,55 @@ impl<'a> Sentence<'a> {
     /// Whether one of the words with which a meaning turns around is said beside the words `at` and is not in
     /// `shown`: "nunca misture estas três coisas" is not "estas três coisas".
     pub fn turned(&self, at: &Range<usize>, shown: &str, lang: &Lang) -> bool {
-        let all = self.clause(at.start).start..self.clause(at.end.max(at.start + 1) - 1).end;
+        let all = self.begins(at.start, lang)..self.clause(at.end.max(at.start + 1) - 1).end;
         let said = self.words[all].iter().filter(|t| lang.is(&t.key, lang.turns));
         said.count() > turns(shown, lang)
+    }
+    /// Where what word `i` belongs to begins. With a "nunca" that waits for it while something else is said:
+    /// "nunca, em hipótese alguma, | misture estas três coisas". But "hoje não, | custa 30 reais" is of two
+    /// things.
+    pub fn begins(&self, i: usize, lang: &Lang) -> usize {
+        const NEVER: &str = "nunca|jamais|never|jamás";
+        const DOES: &str = "dont|doesnt|didnt|cant|couldnt|wont|wouldnt|shouldnt|mustnt|cannot";
+        const NO: &str = "não|no|not";
+        /// "Se você não quiser, | eu pago 50 reais", "if you don't, | it costs 50 dollars"
+        const OTHER: &str = "it|its|he|she|they|that|this|the|a|my|your|theres";
+        /// "Você não deve, em hipótese alguma, | pagar"
+        const VERBS: &str =
+            "deve|devem|devia|deveria|deveriam|pode|podem|podia|precisa|precisam|vai|vão|debe|deben|debes|\
+             debería|deberían|puede|pueden|puedes|necesita|necesitas|va|van|vas|to|hay|que";
+        /// What is said meanwhile is short.
+        const ASIDE: usize = 6;
+        let k = self.keys();
+        let start = self.clause(i).start;
+        let turns = |i: usize| [NEVER, DOES, NO].iter().any(|l| lang.is(k[i], l));
+        // "Nunca, | nunca misture": that says it again.
+        if turns(start) {
+            return start;
+        }
+        let lead = without_leads(&self.words, start..k.len(), lang).start > start;
+        let other = lead || lang.is(k[start], OTHER) || takes(lang.subjects, &k[start..]).is_some();
+        let waits = |c: &Range<usize>, aside: bool| {
+            let last = c.end - 1;
+            let verb = aside && lang.is(k[last], VERBS) && (lang.code == "en" || k[start].ends_with('r'));
+            let verb = verb && (c.start.max(last.saturating_sub(3))..last).any(turns);
+            lang.is(k[last], NEVER) || !other && (lang.is(k[last], DOES) || verb)
+        };
+        let mut from = start;
+        for aside in [false, true] {
+            let Some(last) = from.checked_sub(1) else {
+                break;
+            };
+            let c = self.clause(last);
+            if waits(&c, aside) {
+                return c.start;
+            }
+            if c.len() > ASIDE {
+                break;
+            }
+            from = c.start;
+        }
+        start
     }
     /// Reasons not to believe that the words `at` make a point: all of them when they are among those words,
     /// and less and less from there.
@@ -318,6 +501,7 @@ pub fn sentences<'a>(words: &'a [Tok], plan: &TakePlan, lang: &Lang) -> Vec<Sent
             force: force.clamp(0.0, 3.0),
             busy: used as f32 / at.len().max(1) as f32,
             echo: again * 2 >= told && again > 0,
+            looks: (0..k.len()).any(|i| takes(lang.looks, &k[i..]).is_some()),
             doubts,
             words,
         });
@@ -377,8 +561,8 @@ pub fn taken_back(words: &[Tok], lang: &Lang) -> Vec<TimeRange> {
             let begins = start == 0 || words[start - 1].stop.ends();
             begins && k.len() <= 6 && takes(lang.denies, &k) == Some(k.len())
         };
-        // "…, dizem eles", "…, só que ninguém sabe de onde saiu esse número". A sentence that begins like that
-        // tells something of its own when it goes on: "segundo o fabricante, …".
+        // "…, dizem eles", "…, só que ninguém sabe de onde saiu esse número". A sentence that begins like
+        // that tells something of its own when it goes on: "segundo o fabricante, …".
         let refuted = || {
             let short = end - start <= 8 && words[end - 1].stop.ends() && !k.contains(&"que");
             let own = words.get(start.wrapping_sub(1)).is_some_and(|t| t.stop.ends()) && !short;
@@ -399,6 +583,16 @@ pub fn taken_back(words: &[Tok], lang: &Lang) -> Vec<TimeRange> {
         };
         if before.start > 0 && words[before.clone()].iter().all(noise) {
             before.start = sentence(before.start);
+        }
+        // "Levou 40 dias pra chegar. 45, a Camila tá falando aqui que foi 45"
+        let value = |i: usize| words.get(i)?.key.parse::<f64>().ok();
+        let instead =
+            start > 0 && words[start - 1].stop == Stop::End && end == start + 1 && value(end).is_none();
+        if let Some(b) = value(start).filter(|b| instead && *b >= 4.0) {
+            let last = before.clone().rev().find_map(|i| Some((i, value(i)?)));
+            if let Some((i, _)) = last.filter(|(_, a)| *a != b && (a / 2.0..=a * 2.0).contains(&b)) {
+                take(i..i + 1);
+            }
         }
         let own = words[before.clone()].iter().any(|t| lang.is(&t.key, lang.turns));
         // "Precisa de 10 mil reais, né? Não precisa."
@@ -434,6 +628,8 @@ fn without_noise<'a>(s: &'a [Tok], lang: &Lang) -> Vec<&'a Tok> {
     /// "Primeiro mede, depois corta, nunca o contrário"
     const PASSING: &str = "nunca|não o|ao contrário|inverso / never|not the other way around|round? / nunca|\
                            no al revés|contrario";
+    /// "São quatro partes, só isso, quem vai te pagar, …"
+    const JUST: &str = "só isso / e pronto / thats it|all / nada más / solo|sólo eso / y ya|listo";
     let mut out: Vec<&Tok> = vec![];
     // "Tem três modos: claro, escuro e automático"
     let mut named = false;
@@ -443,7 +639,9 @@ fn without_noise<'a>(s: &'a [Tok], lang: &Lang) -> Vec<&'a Tok> {
         let was = std::mem::replace(&mut named, group.last().is_some_and(|t| t.colon));
         let one = matches!(group, [t] if t.key.chars().count() == 1);
         let was = std::mem::replace(&mut letter, one) && one || was;
-        if takes(PASSING, &keys(&group.iter().collect::<Vec<_>>())) == Some(group.len()) {
+        let k = keys(&group.iter().collect::<Vec<_>>());
+        let aside = !was && !out.is_empty() && group.last().is_some_and(|t| t.stop == Stop::Comma);
+        if takes(PASSING, &k) == Some(k.len()) || aside && takes(JUST, &k) == Some(k.len()) {
             continue;
         }
         // "Es porque es bueno", "são duas contas, uma pessoal e outra da empresa"
@@ -460,7 +658,36 @@ fn without_noise<'a>(s: &'a [Tok], lang: &Lang) -> Vec<&'a Tok> {
         }
         out.extend(group.iter().filter(|t| !lang.is(&t.key, lang.fillers)));
     }
+    without_false_starts(&mut out, lang);
     out
+}
+/// "E comida, nossa, | comida foi onde eu mais errei": who began again says it once.
+fn without_false_starts(w: &mut Vec<&Tok>, lang: &Lang) {
+    const MOST: usize = 2;
+    const NAMES: &str = "de|da|do|das|dos|com|sem|of|with|del|con|sin";
+    let mut from = 0;
+    while let Some(end) = (from..w.len()).find(|i| w[*i].stop.is_some()).map(|i| i + 1) {
+        let first = (from..end)
+            .find(|i| !lang.is(&w[*i].key, lang.leads))
+            .unwrap_or(end);
+        let n = end - first;
+        let again = (1..=MOST).contains(&n)
+            && w[end - 1].stop == Stop::Comma
+            && end + n < w.len()
+            && (0..n).all(|i| w[first + i].key == w[end + i].key)
+            && w[end + n - 1].stop.is_none()
+            // "Pão, pão de queijo e bolo"
+            && lang.is_weak(&w[end + n].key)
+            && !lang.is(&w[end + n].key, NAMES)
+            && !lang.is(&w[end + n].key, lang.and)
+            && has_content(&w[first..end], lang)
+            && !w[first..end].iter().any(|t| t.is_number() || lang.counts(&t.key));
+        if again {
+            w.drain(first..end);
+        } else {
+            from = end;
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------- what can be shown
@@ -550,6 +777,74 @@ pub fn without_joints(w: &[&Tok], mut r: Range<usize>, lang: &Lang) -> Range<usi
     }
     r
 }
+/// How many words there are from word `i` to the next stop, or to `end`.
+fn until_stop(w: &[&Tok], i: usize, end: usize) -> usize {
+    (i..end).find(|i| w[*i].stop.is_some()).map_or(end, |i| i + 1) - i
+}
+/// Where the first sentence of the words `r` ends, when somebody goes on to another without a stop: "parar de
+/// pensar nos 100, | eu pensava só até aquela placa", "a cadeira, | e você não precisa gastar". But "você
+/// quebra, você paga" is only one.
+pub fn one_sentence(w: &[&Tok], r: Range<usize>, lang: &Lang) -> Range<usize> {
+    const OF: &str = "de|do|da|dos|das|del|of|que|who";
+    let k = keys(w);
+    let past_and = |i: usize| i + usize::from(i + 1 < r.end && lang.is(k[i], lang.and));
+    let does = |i: usize| {
+        let i = past_and(i);
+        // "O celular, | essa aqui ninguém gosta de ouvir", but not "o verbo com o se, aquele das plaquinhas".
+        let of_it = lang.is(k[i], lang.which) && until_stop(w, i, r.end) > 2 && !lang.is(k[i + 1], OF);
+        of_it || takes(lang.subjects, &k[i..r.end]).is_some_and(|n| i + n < r.end)
+    };
+    let from = without_leads(w, r.clone(), lang).start;
+    if from >= r.end || does(from) {
+        return r;
+    }
+    // What it is after what it is not: "até aqui eu não ganhei nada, eu só empatei", "no los pone él solo,
+    // eso hay que meterlo a mano".
+    let instead = |n: usize| {
+        let last = (from..n - 1).rev().find(|i| w[*i].stop.is_some());
+        let last = &k[last.map_or(from, |i| i + 1)..n];
+        let who = k[past_and(n)];
+        last.iter().any(|w| lang.is(w, lang.turns)) && (lang.is(who, lang.which) || last.contains(&who))
+    };
+    let next = (from + 1..r.end).find(|i| w[i - 1].stop.is_some() && does(*i) && !instead(*i));
+    let next = next.filter(|n| !waits(w, from, *n, lang) && !w[n - 1].colon);
+    // "O problema é que o cliente liga, você não atende" is all of it. But not "ela pesa 24 quilos, | e eu
+    // moro no terceiro andar".
+    let that = r.start > 0 && w[r.start - 1].stop.is_none() && lang.is(k[r.start - 1], "que|that");
+    let halves = |n: usize| that && !w[from..n - 1].iter().any(|t| t.stop.is_some());
+    let next = next.filter(|n| past_and(*n) > *n || !halves(*n) && !only_opens(w, from, *n, lang));
+    r.start..next.unwrap_or(r.end)
+}
+/// Whether the last clause of the words from `from` to `n` only says when, where or with what: "sem caixa, |
+/// você não sobrevive nem três meses", "um dia, | você vai precisar".
+fn only_opens(w: &[&Tok], from: usize, n: usize, lang: &Lang) -> bool {
+    const A_DAY: &str =
+        "um|uma|algum|alguma|one|some|un|una|algún|alguna dia|hora|vez|day|morning|night|día|noche";
+    let opens = match lang.code {
+        "pt" => {
+            "sem|com|no|na|nos|nas|num|numa|em|antes|depois|durante|cada|todo|toda|todos|todas|até|desde|por|\
+             pra|pras|pro|pros|para|nesse|nessa|neste|nesta|naquele|naquela|entre|fora|além|ao|à|aos|às|onde|\
+             quem|como|conforme|segundo|mesmo|apesar|hoje|ontem|amanhã|sempre|qualquer|dependendo|tirando|\
+             quanto|nem|de"
+        }
+        "es" => {
+            "sin|con|en|al|antes|después|durante|cada|todo|toda|todos|todas|hasta|desde|por|para|entre|\
+             además|donde|quien|como|según|aunque|hoy|ayer|mañana|siempre|cualquier|dependiendo|salvo|cuanto|\
+             ni|de"
+        }
+        _ => {
+            "with|without|in|on|at|by|for|from|to|after|before|during|since|until|every|each|once|all|most|\
+             through|despite|where|whatever|whoever|whenever|as|although|though|today|tomorrow|yesterday|\
+             next|last|no|even|given|under|over|instead|besides|unlike|sometimes|some|any|depending|of"
+        }
+    };
+    let last = (from..n - 1).rev().find(|i| w[*i].stop.is_some());
+    let k = keys(&w[..n]);
+    let last = without_leads(w, last.map_or(from, |i| i + 1)..n, lang).start;
+    // "Vendendo fiado, | você quebra"
+    let doing = |k: &str| lang.code != "en" && k.ends_with("ndo");
+    last < n && (lang.is(k[last], opens) || doing(k[last]) || takes(A_DAY, &k[last..]).is_some())
+}
 /// What the words `r` begin with, up to `most` of them and to where a clause ends; or to where it can be cut.
 pub fn excerpt(w: &[&Tok], r: Range<usize>, most: usize, lang: &Lang) -> Option<Range<usize>> {
     beginning(w, without_leads(w, r, lang), most, lang)
@@ -557,10 +852,14 @@ pub fn excerpt(w: &[&Tok], r: Range<usize>, most: usize, lang: &Lang) -> Option<
 /// All of the words `r`, when they are not too many and need nothing of what comes after them.
 pub fn whole(w: &[&Tok], r: Range<usize>, most: usize, lang: &Lang) -> Option<Range<usize>> {
     let fits = r.len() <= most && letters(&w[r.clone()]) <= MOST_CHARS;
-    let on = open(w, r.end - 1, lang)
+    (fits && !waits_for_more(w, r.clone(), lang)).then_some(r)
+}
+/// Whether the words `r` need something of what comes after them.
+pub fn waits_for_more(w: &[&Tok], r: Range<usize>, lang: &Lang) -> bool {
+    open(w, r.end - 1, lang)
         || splits(w, r.start, r.end, w.len(), lang)
-        || waits(w, r.start, r.end, lang);
-    (fits && !on && !depends(w, r.end, lang)).then_some(r)
+        || waits(w, r.start, r.end, lang)
+        || depends(w, r.end, lang)
 }
 /// Whether something has to come after the word `i`.
 fn open(w: &[&Tok], i: usize, lang: &Lang) -> bool {
@@ -569,8 +868,8 @@ fn open(w: &[&Tok], i: usize, lang: &Lang) -> bool {
     // "Dos" is "of the" in one language and two in another.
     lang.is(&w[i].key, OPEN) && !lang.counts(&w[i].key) && !each
 }
-/// Whether the last clause of the words from `from` to `n` says when, and what happens then comes after it: "a
-/// segurança, então se você não tem óculos, | para o vídeo".
+/// Whether the last clause of the words from `from` to `n` says when, and what happens then comes after it:
+/// "a segurança, então se você não tem óculos, | para o vídeo".
 fn waits(w: &[&Tok], from: usize, n: usize, lang: &Lang) -> bool {
     const IF: &str = "se|quando|enquanto|si|cuando|mientras|if|when|while|unless";
     let last = (from..n - 1).rev().find(|i| w[*i].stop.is_some());
@@ -641,8 +940,8 @@ pub fn splits(w: &[&Tok], from: usize, n: usize, to: usize, lang: &Lang) -> bool
 /// Whether word `w` is what is done, by its ending: "medir", "measuring".
 pub fn acts(w: &str, lang: &Lang) -> bool {
     const NOT: &str =
-        "qualquer|mulher|lugar|celular|quer|quiser|puder|tiver|estiver|cualquier|mujer|ayer|thing|nothing|\
-         something|anything|everything|morning|evening";
+        "qualquer|mulher|lugar|celular|super|súper|quer|quiser|puder|tiver|estiver|cualquier|mujer|ayer|\
+         thing|nothing|something|anything|everything|morning|evening";
     let ends = |list: &[&str]| list.iter().any(|e| w.ends_with(e));
     let does = match lang.code {
         "en" => w.len() > 4 && ends(&["ing"]),

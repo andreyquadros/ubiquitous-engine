@@ -1,5 +1,6 @@
 //! Which icon goes with what is said.
 
+use super::lexicon::Lang;
 use super::quantity::Kind;
 use super::words::Tok;
 
@@ -177,16 +178,23 @@ const ICONS: [(&str, &str); 44] = [
          segredos|secret|secrets|secreto",
     ),
 ];
+/// In which language a word is not what the icon is about: "o time de vendas", "solo vinieron 9".
+const OTHERS: [(&str, &str, &str); 2] = [("pt", "clock", "time"), ("es", "sprout", "solo")];
+
 /// Empty when nothing says what it is about: a wrong one is worse than none.
-pub fn about(words: &[&Tok]) -> &'static str {
+pub fn about(words: &[&Tok], lang: &Lang) -> &'static str {
     let is = |key: &str, w: &str| w.strip_suffix('-').map_or(key == w, |w| key.starts_with(w));
-    let found = |list: &str| words.iter().any(|t| list.split('|').any(|w| is(&t.key, w)));
-    ICONS.iter().find(|(_, l)| found(l)).map_or("", |i| i.0)
+    let other = |icon: &str, key: &str| OTHERS.contains(&(lang.code, icon, key));
+    let found = |icon: &str, list: &str| {
+        let mut words = words.iter().filter(|t| !other(icon, &t.key));
+        words.any(|t| list.split('|').any(|w| is(&t.key, w)))
+    };
+    ICONS.iter().find(|(i, l)| found(i, l)).map_or("", |i| i.0)
 }
-pub fn of_number(kind: Kind, words: &[&Tok]) -> &'static str {
+pub fn of_number(kind: Kind, words: &[&Tok], lang: &Lang) -> &'static str {
     match kind {
         Kind::Money => "wallet",
         Kind::Time => "clock",
-        _ => about(words),
+        _ => about(words, lang),
     }
 }

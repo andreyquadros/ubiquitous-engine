@@ -527,6 +527,8 @@ pub(super) struct Spoken {
     /// Lower case, letters and digits only.
     pub key: String,
     pub ends: bool,
+    /// How sure the recogniser is of it, 0..1.
+    pub sure: f32,
 }
 
 fn spoken_words(take: &Take, duration: Us) -> Vec<Spoken> {
@@ -552,6 +554,7 @@ fn spoken_words(take: &Take, duration: Us) -> Vec<Spoken> {
             key,
             ends: ends_sentence(text),
             text: text.to_string(),
+            sure: w.confidence,
         });
     }
     v.sort_by_key(|w| w.at.start);
