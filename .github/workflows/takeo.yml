@@ -68,6 +68,16 @@ jobs:
       - name: Publishing, against an imitation of GitHub
         if: ${{ !cancelled() }}
         run: node --test packaging/publish.test.mjs
+      # Last, so that what is above is there to be tried by hand when only this fails.
+      - name: From a voice to its animated main points
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          TAKEO_SPEECH_MODELS: ${{ runner.temp }}/speech
+          TAKEO_SPEECH_DOWNLOAD: "1"
+          # The languages of the voices that are here, so that none is skipped without anybody noticing.
+          TAKEO_SPEECH_VOICES: "en"
+        run: cargo test --locked -p takeo-engine --test voice
 
   macos:
     name: macOS (tests and app)
@@ -137,6 +147,16 @@ jobs:
           name: Takeo-macos-arm64
           path: takeo/dist/*
           if-no-files-found: error
+      # Last, so that what is above is there to be tried by hand when only this fails.
+      - name: From a voice to its animated main points
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        env:
+          TAKEO_SPEECH_MODELS: ${{ runner.temp }}/speech
+          TAKEO_SPEECH_DOWNLOAD: "1"
+          # The languages of the voices that are here, so that none is skipped without anybody noticing.
+          TAKEO_SPEECH_VOICES: "pt en es"
+        run: cargo test --locked -p takeo-engine --test voice
 
   windows:
     name: Windows (tests and installer)
@@ -211,6 +231,16 @@ jobs:
           name: Takeo-windows-x64
           path: takeo/dist/*
           if-no-files-found: error
+      # Last, so that what is above is there to be tried by hand when only this fails.
+      - name: From a voice to its animated main points
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        env:
+          TAKEO_SPEECH_MODELS: ${{ runner.temp }}/speech
+          TAKEO_SPEECH_DOWNLOAD: "1"
+          # The languages of the voices that are here, so that none is skipped without anybody noticing.
+          TAKEO_SPEECH_VOICES: "en"
+        run: cargo test --locked -p takeo-engine --test voice
 
   publish:
     name: Publish (installed copies update themselves from here)
