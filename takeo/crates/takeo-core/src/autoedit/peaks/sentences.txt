@@ -2508,6 +2508,54 @@ en: There are three plans: basic, pro, and the best, no limits at all.
 en: There are three rooms: the small one, the big one, and the best, with a view.
 = Three rooms | Small one / Big one / Best |
 
+# Pieces of sentences, as they are left when somebody reads aloud and stops to breathe.
+pt: De 100 metros e 200 metros.
+!  | De 100 metros e 200 *metros* |
+pt: Entre 100 metros e 200 metros.
+=  | Entre *100 metros e 200 metros* |
+pt: Tem desconto de 20 e 30 por cento.
+=  | Tem desconto de *20 e 30 por cento* |
+en: Nobody plays it better than Samuel L. Jackson.
+- nothing
+pt: Quem escreveu o livro foi Clive S. Lewis.
+- nothing
+pt: Com certeza não foi fácil.
+=  | Com certeza não foi *fácil* |
+pt: Os preços novos ainda não foram publicados.
+!  | Os preços *novos* ainda não foram publicados |
+pt: O Brasil tem cerca de 5 mil municípios.
+= O Brasil tem cerca de | 5 mil municípios |
+en: The farm covers 1,200 square kilometers.
+= The farm covers | 1,200 square kilometers |
+en: 12 of the 80 students got the same grade on that test.
+=  | 12 of the 80 students | got the same grade on that test
+es: 12 de los 80 alumnos de esa clase tuvieron la misma nota.
+=  | 12 de los 80 alumnos | de esa clase tuvieron la misma nota
+es: En Perú existen cerca de 4.000 tipos de papa.
+! En Perú existen cerca de | 4.000 tipos | de papa
+pt: O resultado do jogo não pode ser previsto, com 100% de certeza.
+- nothing
+pt: O resultado do jogo pode ser previsto, com 100% de certeza.
+= Com | 100% | de certeza
+en: The traffic cannot be predicted, with 100% certainty.
+- nothing
+es: El tráfico no se puede predecir, con el 100% de certeza.
+- nothing
+pt: Se você não tem conta, com 50 reais você abre uma.
+!  | R$ 50 |
+pt: Sabe aquele vaso lindo que você ganha de aniversário, a água fica parada lá no fundo.
+- nothing
+pt: O feito ganha do perfeito.
+- nothing
+pt: Treino ganha de talento.
+!  | Treino ganha de *talento* |
+es: Son tres pasos, abrir, revisar y firmar, bueno, cuatro, también hay que mandarlo.
+- nothing
+pt: Não é caro, com 50 reais você monta o kit.
+!  | R$ 50 | você monta o kit
+pt: Não é difícil, com três passos você resolve: abrir, revisar e enviar.
+= Com três passos você resolve | Abrir / Revisar / Enviar |
+
 # Who stops to breathe goes on with the sentence, and it is read as a whole. A reason to show nothing is looked for on
 # both sides of the silence.
 pt: O prazo de entrega caiu de 30 dias hum hum hum para 2 dias.
@@ -2566,3 +2614,11 @@ es: La clave del wifi es girasol azul eh em eh em por favor no se la pasen a nad
 - nothing
 pt: Não esqueçam a senha hum hum hum girassol e ela vale pra todo mundo.
 - nothing
+pt: As vendas cresceram 38% este ano hum hum hum errei, foram 30%.
+! Foram | 30% |
+en: Sales grew 38% this year, my mistake, it was 30%.
+=  | 30% |
+es: Las ventas crecieron 38% este año, me equivoqué, fueron 30%.
+! Fueron | 30% |
+pt: Eu errei 3 vezes na prova e tirei 5.
+! Eu errei | 3 vezes | na prova

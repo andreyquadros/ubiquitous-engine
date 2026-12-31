@@ -734,15 +734,15 @@ static PT: Lang = Lang {
     drops: "esqueça|esqueçam|esquece|corte|cortem|corta|tire|tirem|tira|elimine|eliminem|elimina|largue|\
             larguem|larga|fuja|fujam|foge|abandone|abandonem|remova|removam|retire|retirem|dispense|\
             dispensem|ignore|ignorem|exclua",
-    denies:
-        "é? claro|óbvio|lógico|só que? não / que nada / nem sempre|tanto / eu? acho|creio / talvez / eu? \
+    denies: "é? claro|óbvio|lógico|só que? não / que nada / eu? errei / eu? me? enganei|confundi / falei \
+             errado|besteira|bobagem / erro|engano meu / nem sempre|tanto / eu? acho|creio / talvez / eu? \
              não sei|lembro / errado / mentira / mito / falso / falsa / balela / nada disso / nada a ver / \
              não é bem? verdade|assim|nada? / não mesmo / dizem|diziam / aham / sei / isso|que? é mentira|\
              mito|falso|balela|errado / mas|só|porém que? isso? não é verdade|assim? / mas|porém isso? é \
              mentira|mito|falso|balela|lenda / é? brincadeira / tô|estou brincando|zoando / zoeira / até \
-             parece / quem dera / conversa fiada / eu? nem|não sei se isso? é verdade|assim|mesmo|real / eu? \
-             nem|não sei se isso? procede / eu? não tenho certeza / eu? não sei de|da onde saiu|veio|tiraram \
-             / mas nunca|não é|foi|são|era|acontece",
+             parece / quem dera / conversa fiada / eu? nem|não sei se isso? é verdade|assim|mesmo|real / \
+             eu? nem|não sei se isso? procede / eu? não tenho certeza / eu? não sei de|da onde saiu|veio|\
+             tiraram / mas nunca|não é|foi|são|era|acontece",
     corrects: "quer dizer / quero dizer / ou melhor / aliás / perdão / digo / desculpa|desculpe|desculpem / \
                minto / melhor dizendo / corrigindo / ops / opa / não não? / não peraí|pera|espera",
     unless: "a não ser / a menos que|se / exceto / salvo / menos se|quando|que|o|a|os|as|um|uma|esse|essa / \
@@ -1290,14 +1290,14 @@ static EN: Lang = Lang {
             mustnt|myth|myths|lie|lies|false|wrong|untrue|avoid|avoids|stop|thinks|thought|believe|believes|\
             claim|claims|supposedly|almost|nearly",
     drops: "forget|cut|drop|skip|remove|quit|ditch|ignore|eliminate|lose",
-    denies: "wrong / false / nope / not really|true|quite|exactly|always|anymore|necessarily / i think|\
-             guess|believe|suppose / maybe / perhaps / i dont know / not at all / im? just|only? kidding|\
-             joking / thats|its|it|this|which is? not|isnt|wrong|false|untrue true|right|so|correct? / \
-             thats|its|which is? a lie|myth|joke / except|but thats|its|it|that is? not|isnt|doesnt|wrong|\
-             false true|so|right|work? / as if / yeah right / a total|complete? lie|myth / they say|said / \
-             supposedly / allegedly / i? dont know|sure if|whether thats|its|it|this is? even? true|right|\
-             real / im? not sure if|whether|about? thats|its|it|this? is? even? true|right|real|that? / but \
-             it|they|he|she never is|was|are|do|does|did",
+    denies: "wrong / false / nope / my mistake|bad / i was wrong / i misspoke / not really|true|quite|\
+             exactly|always|anymore|necessarily / i think|guess|believe|suppose / maybe / perhaps / i dont \
+             know / not at all / im? just|only? kidding|joking / thats|its|it|this|which is? not|isnt|wrong|\
+             false|untrue true|right|so|correct? / thats|its|which is? a lie|myth|joke / except|but thats|\
+             its|it|that is? not|isnt|doesnt|wrong|false true|so|right|work? / as if / yeah right / a total|\
+             complete? lie|myth / they say|said / supposedly / allegedly / i? dont know|sure if|whether \
+             thats|its|it|this is? even? true|right|real / im? not sure if|whether|about? thats|its|it|\
+             this? is? even? true|right|real|that? / but it|they|he|she never is|was|are|do|does|did",
     corrects: "i mean / sorry / no wait? / wait / or? rather / actually / correction / oops / make that / \
                scratch that / no sorry / excuse me",
     unless: "unless / until / except / minus / but? not the|my|your|our|this|these|those",
@@ -1806,11 +1806,12 @@ static ES: Lang = Lang {
             creían|piensa|piensan|pensaba|pensaban|dicen|decían|parece|imagina|casi",
     drops: "olviden|olvida|olvide|olviden|corten|corta|corte|quiten|quita|quite|eliminen|elimina|elimine|\
             dejen|deja|deje|ignoren|ignora|ignore|abandonen|abandona|saquen|saca",
-    denies: "claro|obvio que? no / no siempre|tanto / yo? creo / quizá|quizás / tal vez / no sé / para nada \
-             / según? dicen / falso / falsa / mentira / mito / error / incorrecto / no es? cierto|verdad|así \
-             / no tanto / es? broma / qué va / nada de eso / pero eso? no es? cierto|verdad|así? / pero? \
-             eso? es mentira|falso|mito|broma / yo? no|ni sé si eso? es cierto|verdad|así / no sé de dónde \
-             sale|salió|sacaron / pero nunca|no es|fue|son|era|pasa",
+    denies: "claro|obvio que? no / me equivoqué|confundí / error mío / dije mal / no siempre|tanto / yo? \
+             creo / quizá|quizás / tal vez / no sé / para nada / según? dicen / falso / falsa / mentira / \
+             mito / error / incorrecto / no es? cierto|verdad|así / no tanto / es? broma / qué va / nada de \
+             eso / pero eso? no es? cierto|verdad|así? / pero? eso? es mentira|falso|mito|broma / yo? no|ni \
+             sé si eso? es cierto|verdad|así / no sé de dónde sale|salió|sacaron / pero nunca|no es|fue|son|\
+             era|pasa",
     corrects: "quiero|quise decir / digo / perdón / perdona|perdonen|disculpa|disculpen / mejor dicho / o \
                mejor / o sea / no no? / corrijo / miento / ups",
     unless: "a menos que / a no ser / salvo / excepto / menos si|cuando|el|la|los|las|mi|tu|su / pero no \

@@ -893,8 +893,9 @@ fn range(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<(usize, Draft)> 
         let from =
             a.words.start - usize::from(a.words.start > 0 && lang.is(k[a.words.start - 1], lang.between));
         let opens = from < a.words.start;
-        // "1 e 30" could be anything, unless something says that it is a range.
-        if !opens && lang.is(k[between.start], lang.and) {
+        // "1 e 30" could be anything, and "de 100 metros e 200 metros" are two of them.
+        let apart = !opens || a.kind != Kind::Bare && !lang.is(k[from], "entre|between");
+        if apart && lang.is(k[between.start], lang.and) {
             continue;
         }
         let mut end = rest_of_clause(s, b.words.end, 5, lang).end.max(b.words.end);

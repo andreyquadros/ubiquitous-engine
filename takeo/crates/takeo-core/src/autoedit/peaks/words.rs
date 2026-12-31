@@ -419,6 +419,18 @@ impl<'a> Sentence<'a> {
         if turns(start) {
             return start;
         }
+        // "O trânsito não pode ser previsto, | com 100% de certeza", but not "não é caro, | com 50 reais você
+        // resolve".
+        const HOW: &str = "com|with|con";
+        const CERTAIN: &str = "certeza|segurança|precisão|exatidão|garantia|certainty|confidence|accuracy|\
+                               precision|seguridad|precisión|exactitud|garantía";
+        let here = self.clause(i);
+        if start > 0 && lang.is(k[start], HOW) && lang.is(k[here.end - 1], CERTAIN) {
+            let c = self.clause(start - 1);
+            if c.clone().any(turns) {
+                return c.start;
+            }
+        }
         let lead = without_leads(&self.words, start..k.len(), lang).start > start;
         let other = lead || lang.is(k[start], OTHER) || takes(lang.subjects, &k[start..]).is_some();
         let waits = |c: &Range<usize>, aside: bool| {

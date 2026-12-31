@@ -236,7 +236,10 @@ fn stated(c: &Cue, s: &Sentence, lang: &Lang) -> Option<Draft> {
         j >= end || lang.is(k[j], SINCE) || lang.is(k[j], AT) && time()
     };
     let folds = c.icon == "trending-up" && (!grows(i + n) || (clause..x).any(costs));
-    let fine = fine && (named || own(e.start..x.max(e.start))) && !doubted && !folds;
+    // "O simples ganha do complicado", and not "o vaso que você ganha de aniversário".
+    const GIFT: &str = "aniversário|natal|presente|brinde|graça|cortesia|herança|volta|novo";
+    let gets = lang.is(k[x], "ganha") && k.get(i + n).is_some_and(|w| lang.is(w, GIFT));
+    let fine = fine && (named || own(e.start..x.max(e.start))) && !doubted && !folds && !gets;
     fine.then(|| match above {
         Some(r) => phrase(c.score, s, r.end..e.end, &say(&w[r]), c.icon, lang),
         None => phrase(c.score, s, e, "", c.icon, lang),
@@ -904,6 +907,13 @@ pub fn forceful(s: &Sentence, lang: &Lang, out: &mut Vec<Draft>) {
     // "Que coisa linda!", "deu erro", "Thor, para!"
     if (0..k.len()).any(|i| takes(lang.cries, &k[i..]).is_some()) || calls(&w[all.clone()], lang) {
         return;
+    }
+    // "Written by Samuel L. Jackson" was taken for two sentences.
+    if let [.., name, w] = &w[all.clone()] {
+        let capital = |t: &Tok| t.text.starts_with(char::is_uppercase);
+        if w.text.chars().count() == 1 && capital(name) && capital(w) {
+            return;
+        }
     }
     // "45, a Camila tá falando aqui que foi 45"
     if w[all.start].is_number() && w[all.start].stop.is_some() {
