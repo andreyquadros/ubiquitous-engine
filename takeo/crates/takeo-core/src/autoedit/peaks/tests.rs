@@ -526,6 +526,14 @@ fn a_secret_is_not_shown_in_the_sentence_that_answers_either() {
             "{text}: {shown}"
         );
     }
+    // The small line may be of the sentence before.
+    for text in [
+        "Quanto custa a senha girassol azul? O preço é noventa reais.",
+        "São três passos pra senha girassol. Abre o painel, escolhe a região e exporta o arquivo.",
+    ] {
+        let shown = shown(text);
+        assert!(!shown.contains("irassol"), "{text}: {shown}");
+    }
     // Neither of the two says it alone.
     for two in [
         ["Qual é o código?", "4 8 2 1."],
@@ -553,6 +561,8 @@ fn what_opens_something_or_is_of_somebody_is_noticed() {
         "A senha é girassol.",
         "Login: admin.",
         "Senha do wifi: girassol azul.",
+        "Qual é a senha?\nGirassol azul",
+        "Qual é a senha? Girassol azul",
         "Coloquei de senha marina2024",
         "482190 é a senha do wifi",
         "O meu CPF é 123.456.789-00.",
@@ -619,6 +629,8 @@ fn what_opens_something_or_is_of_somebody_is_noticed() {
         "O código mudou de 1234 para 5678.",
         "The code changed from 4821 to 9917.",
         "La clave pasó de 1234 a 5678.",
+        // What counts nothing opens something, or is of somebody.
+        "4821",
     ] {
         assert!(tells_a_secret(s), "{s}");
     }
@@ -657,10 +669,39 @@ fn what_opens_something_or_is_of_somebody_is_noticed() {
         "De 2019 a 2023 a gente abriu 14 lojas.",
         "",
         "é",
-        "4821",
     ] {
         assert!(!tells_a_secret(s), "{s}");
     }
+}
+
+/// Each text of `secrets.txt`, sentence by sentence, as the AI is given them.
+#[test]
+fn what_is_around_a_sentence_tells_whether_it_is_a_secret() {
+    let mut wrong = vec![];
+    let lines = include_str!("secrets.txt").lines();
+    for l in lines.filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let (want, text) = l.split_once(' ').unwrap();
+        let mut all = vec![String::new()];
+        for w in text.split_whitespace() {
+            if all.last().unwrap().ends_with(['.', '?', '!', '…']) {
+                all.push(String::new());
+            }
+            let one = all.last_mut().unwrap();
+            *one += if one.is_empty() { "" } else { " " };
+            *one += w;
+        }
+        let told = tell_secrets(&all);
+        let got: String = told.iter().map(|b| if *b { '+' } else { '-' }).collect();
+        if got != want {
+            wrong.push(format!("{got} {text}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} are told in another way:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
 
 #[test]

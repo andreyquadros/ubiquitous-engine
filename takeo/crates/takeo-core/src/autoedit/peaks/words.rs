@@ -416,6 +416,8 @@ pub struct Sentence<'a> {
     /// Without the words that mean nothing.
     pub words: Vec<&'a Tok>,
     pub question: bool,
+    /// The last word that was said had a question mark, whatever was left out: "qual é a senha, né?"
+    pub asked: bool,
     /// Louder and slower than usual, after a silence: 0 is as always, 3 cannot be missed.
     pub force: f32,
     /// The same of each part that comes after a silence in the middle of it.
@@ -686,6 +688,7 @@ pub fn sentences<'a>(words: &'a [Tok], plan: &TakePlan, lang: &Lang) -> Vec<Sent
         }
         v.push(Sentence {
             question: asks,
+            asked: s.last().is_some_and(|t| t.stop == Stop::Question),
             force: force(s),
             forces,
             busy: used as f32 / at.len().max(1) as f32,

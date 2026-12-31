@@ -2922,11 +2922,21 @@ es: El precio bajó del 14% al 8% este año.
 # A secret in two halves, or in the sentence after the one that names it, is still one.
 pt: O CPF dela, hum hum hum três quatro dois, um cinco nove.
 - nothing
+pt: Anota aí a senha do wifi. hum hum hum Casa branca.
+- nothing
 pt: A senha é o nome do time. hum hum hum Palmeiras.
+- nothing
+pt: Uso a mesma senha hum hum hum que é o nome do meu cachorro hum hum hum Thor 2015.
 - nothing
 en: Text me at 555 um uh um uh 867 um uh um uh 5309 um uh um uh and I'll reply the same day.
 - nothing
+en: Remember the password. um uh um uh Blue sky.
+- nothing
+es: Apunta la clave del wifi. eh em eh em Casa blanca.
+- nothing
 es: La tarjeta termina en 4821 eh em eh em y vence en agosto del 29.
+- nothing
+es: La clave de esta semana es luna llena.
 - nothing
 en: The code of the day is bluebird.
 - nothing
@@ -2952,6 +2962,28 @@ en: The password they sent me um uh um uh sunflower.
 - nothing
 
 # But not all that has a password in it is one.
+pt: Esqueceu a senha? São só três passos: abrir o site, clicar no link e criar outra.
+= Três passos | Abrir o site / Clicar no link / Criar outra |
+pt: Depois da senha hum hum hum você tem três opções: vender, comprar e trocar.
+= Três opções | Vender / Comprar / Trocar |
+pt: Quando o cliente faz o login hum hum hum você ganha 10 pontos.
+= Você ganha | 10 pontos |
+pt: O login é feito com a digital e leva só 3 segundos.
+! Leva só | 3 segundos |
+en: The password is sent by email and lasts 10 minutes.
+! Lasts | 10 minutes |
+en: The key to a good app is keeping people inside it for longer.
+= The key | Keeping people inside it for *longer* |
+es: La clave de Instagram es hablarle a una sola persona cada vez.
+= La clave | Hablarle a una *sola* persona cada vez |
+pt: O maior erro na senha é usar a data de nascimento.
+= O maior erro | *Usar* a data de nascimento |
+pt: Usa o código BLACK50 no carrinho e você leva 50% de desconto.
+! Você leva | 50% | de desconto
+pt: O código passou de 1000 para 200 linhas.
+= O código | 1000 / 200 | linhas
+pt: A marca tem 250.000 seguidores.
+! A marca tem | 250.000 seguidores |
 pt: Em 2019, a senha era a mesma pra 300 pessoas.
 ! A senha era a mesma pra | 300 pessoas |
 pt: Eu já imprimi 500 cartazes com um QR code que não abria nada. hum hum hum 500, foi tudo pro lixo.
@@ -3009,26 +3041,60 @@ es: El costo total de la remodelación de la cocina fue de 80 mil pesos.
 pt: O professor falou pra turma inteira que a nota mínima da prova era 7.
 - nothing
 # Phones, safes and passwords said in words, and what only looks like them.
+en: Call me: ninety nine, twenty three, forty five.
+- nothing
+pt: Liga para noventa e nove, vinte e três, quarenta e cinco.
+- nothing
+es: Llama al noventa y nueve, veintitrés, cuarenta y cinco.
+- nothing
+pt: Digita aí: quarenta e oito, vinte e um, noventa e três.
+- nothing
+pt: O segredo do cofre são três números: quarenta e oito, vinte e um e noventa e três.
+- nothing
+pt: Me liga: noventa e nove, vinte e três, quarenta e cinco.
+- nothing
 pt: O CPF dela é esse. 342. 159. 78.
 - nothing
 pt: Os três números que importam: 40 alunos, 20 aulas e 10 horas.
 = Três números que importam | 40 alunos / 20 aulas / 10 horas |
+pt: Eu levei a marca pra 250.000 seguidores.
+! Eu levei a marca pra | 250.000 seguidores |
+es: La clave de Instagram es publicar todos los días.
+= La clave | Publicar todos los *días* |
 es: La clave de Instagram es luna llena.
 - nothing
 es: La clave del día es llamar a 5 clientes.
 = La clave | Llamar a *5* clientes |
+es: La clave del día es luna llena.
+- nothing
+en: The key to growing on Instagram is posting every single day.
+= The key | Posting every *single* day |
 pt: Qual é a senha? Calma, em 2 minutos você resolve.
 !  | 2 minutos | você resolve
 pt: Você sabe qual é a senha? Olha, o curso custa 90 reais.
 = O curso custa | R$ 90 |
 pt: Anota a senha do wifi, a internet é boa e custa 90 reais por mês.
 = A internet é boa e custa | R$ 90 | por mês
+pt: Com a mesma senha hum hum hum entram 5 pessoas.
+!  | Com a mesma senha, entram 5 *pessoas* |
 pt: Qual é a senha? Girassol 42 hum hum hum com g maiúsculo.
+- nothing
+pt: A senha é girassol hum hum hum e vale por 30 dias.
 - nothing
 pt: São 4 números hum hum hum 7, 3, 9 e 1, essa é a senha.
 - nothing
+pt: Deixa eu digitar a senha que me mandaram hum hum hum lua cheia 22 hum hum hum e pronto.
+- nothing
+pt: Esqueceu a senha? Sem problema, em 2 minutos você resolve.
+!  | Sem problema, em 2 minutos você *resolve* |
 pt: Pra entrar você digita a senha hum hum hum e clica em entrar.
 !  | Pra entrar você digita a senha e *clica* em entrar |
+pt: O login é pelo Google e leva 3 segundos.
+! O login é pelo Google e leva | 3 segundos |
+pt: Qual é a senha? Simples, isso custa 90 reais por mês.
+= Isso custa | R$ 90 | por mês
+en: The key to a good app is keeping people inside.
+= The key | Keeping people *inside* |
 # From how much to how much, for whom, and how old somebody was.
 pt: A gente saiu de 40 pra 15 reclamações.
 =  | 40 / 15 | reclamações
@@ -3171,21 +3237,97 @@ pt: O preço dobrou em um ano hum hum hum acredita?
 es: El curso cuesta 50 euros eh em eh em en serio?
 = El curso cuesta | 50 euros |
 # A secret told before its name, or put in its place.
+pt: Casa branca 77, essa é a senha do wifi.
+- nothing
+pt: Casa branca 77 é a senha do wifi.
+- nothing
+pt: Casa branca 77. Essa é a senha do wifi.
+- nothing
 pt: Casa branca 77 hum hum hum essa é a senha do wifi.
+- nothing
+pt: Lua cheia 22. Essa é a senha.
+- nothing
+pt: Lua cheia 22, que é a senha do cofre, e pronto.
+- nothing
+pt: Girassol é a senha do wifi.
+- nothing
+pt: Girassol amarelo é a senha.
 - nothing
 pt: Girassol, essa é a minha senha nova.
 - nothing
+pt: Girassol amarelo. Essa é a senha.
+- nothing
+pt: Gato azul 42 é a senha mais fácil de lembrar.
+- nothing
 pt: O nome do meu cachorro é a senha de tudo.
 - nothing
+pt: Minha data de aniversário é a senha do cofre.
+- nothing
+en: Full moon 22, that's the wifi password.
+- nothing
+en: Full moon 22 is the password.
+- nothing
+en: Full moon 22 is my new wifi password.
+- nothing
+en: Sunflower is the wifi password.
+- nothing
+en: Sunflower. That's the password for the router.
+- nothing
+en: Yellow sunflower, that's the gate code.
+- nothing
+en: My dog's name is the password.
+- nothing
+es: Luna llena 22, esa es la clave del wifi.
+- nothing
+es: Luna llena 22 es la contraseña.
+- nothing
+es: Girasol es la contraseña del wifi.
+- nothing
+es: Girasol amarillo. Esa es la contraseña.
+- nothing
+pt: Noventa e nove, vinte e três, quarenta e cinco. Esse é o meu telefone.
+- nothing
 pt: Noventa e nove, vinte e três, quarenta e cinco, esse é o meu número.
+- nothing
+en: Ninety nine, twenty three, forty five. That's my number.
 - nothing
 en: Ninety nine, twenty three, forty five, that's my phone.
 - nothing
 es: Noventa y nueve, veintitrés, cuarenta y cinco, ese es mi teléfono.
 - nothing
+pt: Coloca casa branca 77 no campo da senha.
+- nothing
+pt: Usa casa branca 77 como senha.
+- nothing
+pt: Digita casa branca 77 na senha.
+- nothing
+en: Use full moon 22 as the password.
+- nothing
+en: Type full moon 22 in the password field.
+- nothing
+en: I put full moon 22 as my password.
+- nothing
+es: Pon luna llena 22 como contraseña.
+- nothing
+es: Escribe luna llena 22 en la contraseña.
+- nothing
+pt: Coloca girassol no campo da senha.
+- nothing
+pt: Usa girassol como senha.
+- nothing
+en: Type sunflower in the password box.
+- nothing
+en: Use sunflower as the password.
+- nothing
+es: Pon girasol como contraseña.
+- nothing
+pt: Eu sempre uso girassol amarelo como senha.
+- nothing
 # What is said of passwords and tells none.
 pt: O maior erro é a senha fraca.
 = O maior erro | A senha *fraca* |
+pt: O problema não é a senha, é o hábito.
+= O problema | A senha / O hábito |
 pt: O maior risco é a senha repetida.
 = O perigo | A senha *repetida* |
 pt: O segredo é a senha única em cada site.
@@ -3220,6 +3362,14 @@ pt: O sistema bloqueia depois de 3 erros na senha.
 ! O sistema bloqueia depois de | 3 erros | na senha
 pt: Coloca pelo menos 12 caracteres na senha.
 ! Coloca pelo menos | 12 caracteres | na senha
+pt: Eu uso a senha girassol.
+- nothing
+pt: Entra com a senha girassol.
+- nothing
+pt: Digita a senha girassol amarelo.
+- nothing
+pt: Digita a senha girassol e clica em entrar.
+- nothing
 pt: A senha ficou girassol.
 - nothing
 pt: A senha agora é girassol.
@@ -3230,11 +3380,33 @@ pt: A senha continua girassol.
 - nothing
 pt: A senha virou girassol amarelo.
 - nothing
+pt: Mudei a senha pra girassol.
+- nothing
+pt: Troquei a senha do wifi para girassol amarelo.
+- nothing
+pt: Botei a senha girassol amarelo.
+- nothing
 pt: O usuário é marina e a senha girassol.
+- nothing
+pt: Usuário marina, senha girassol.
+- nothing
+en: Log in with the password sunflower.
+- nothing
+en: I changed the password to sunflower.
 - nothing
 en: The password is now sunflower.
 - nothing
+en: I set the password to sunflower.
+- nothing
+en: User marina, password sunflower.
+- nothing
 en: The password will be yellow sunflower.
+- nothing
+es: Entra con la contraseña girasol.
+- nothing
+es: Cambié la contraseña a girasol.
+- nothing
+es: Usuario marina, contraseña girasol.
 - nothing
 es: La contraseña ahora es girasol.
 - nothing
@@ -3310,11 +3482,29 @@ en: The user forgets the password every week.
 en: The user types the wrong password 3 times.
 ! The user types the wrong password | 3 times |
 # The answers that open an account, and documents.
+pt: A resposta da pergunta de segurança hum hum hum é o nome da minha primeira escola hum hum hum Dom Bosco.
+- nothing
+en: The answer to my security question um uh um uh is the name of my first school um uh um uh Saint Mary.
+- nothing
+es: La respuesta a la pregunta de seguridad eh em eh em es el nombre de mi primera escuela eh em eh em Benito Juárez.
+- nothing
+pt: A pergunta secreta é o nome da minha mãe hum hum hum Maria Aparecida.
+- nothing
+en: The secret question is my mother's maiden name um uh um uh Mary Johnson.
+- nothing
+en: When it asks for the password I type my daughter's name um uh um uh Lily um uh um uh and that's it.
+- nothing
 pt: Quando pede a senha eu coloco o nome da minha filha hum hum hum Lívia hum hum hum e pronto.
 - nothing
 es: Cuando pide la contraseña pongo el nombre de mi hija eh em eh em Lucía eh em eh em y listo.
 - nothing
 pt: Meu RG é 1 234 567.
+- nothing
+pt: Meu passaporte é hum hum hum FZ 123456 por mês eu troco uma vez.
+- nothing
+es: Llámame al eh em eh em 555 1234 por mes la cambio una vez.
+- nothing
+es: Mi DNI es eh em eh em 12.345.678 por mes la cambio una vez.
 - nothing
 pt: O nome da minha mãe é Maria Aparecida, essa é a resposta da pergunta secreta.
 - nothing
@@ -3354,6 +3544,12 @@ es: La garantía es de 12 meses eh em eh em menos para la batería.
 pt: Isso aqui aumenta as suas vendas em 300% hum hum hum eu tô brincando, claro.
 - nothing
 es: Esto aumenta tus ventas un 300% eh em eh em estoy bromeando.
+- nothing
+pt: O número do meu apartamento é 302 hum hum hum e o portão abre com 7788.
+- nothing
+en: The gate opens with 7788.
+- nothing
+es: La puerta se abre con 7788.
 - nothing
 pt: A loja abre com 200 clientes na fila.
 ! A loja abre com | 200 clientes | na fila
@@ -3435,7 +3631,15 @@ pt: Vendi um curso de 90 reais, pra 40 pessoas.
 ! Vendi um curso de | R$ 90 | pra 40 pessoas
 pt: Eu larguei o meu emprego hum hum hum acredita?
 !  | Eu larguei o meu *emprego* |
+es: La clave de Instagram es bailar mucho.
+= La clave | *Bailar* mucho |
+es: La clave de Instagram es bailar todos los días.
+= La clave | Bailar todos los *días* |
 es: La clave del wifi es bailar con la luna.
+- nothing
+pt: Digita noventa e nove, trinta.
+- nothing
+pt: Digita noventa e nove, oitenta e trinta.
 - nothing
 pt: O museu abre com 2500 peças.
 ! O museu abre com | 2500 peças |
@@ -3449,13 +3653,29 @@ pt: O que todo hacker adora encontrar é a senha.
 !  | O que todo hacker adora encontrar é a *senha* |
 pt: Segurança não é a senha.
 =  | Segurança não é a *senha* |
+pt: 4821 é o número do meu cartão.
+- nothing
+pt: Quatro oito dois um é o número do cartão.
+- nothing
+pt: Quatro oito, dois um, é o número do cofre.
+- nothing
 pt: Noventa e nove, vinte e três, quarenta e cinco é o meu número.
 - nothing
 pt: Casa branca 77 hum hum hum essa é a senha mais fácil de lembrar.
 - nothing
 pt: Casa branca, sete sete, essa é a senha mais fácil de lembrar.
 - nothing
+pt: Lua cheia. 22. Essa é a senha que eu mais uso.
+- nothing
+pt: Lua cheia, 22, essa é a senha que eu mais uso.
+- nothing
+pt: Casa branca 77. Olha, essa é a senha que eu mais uso.
+- nothing
 pt: Girassol hum hum hum olha, essa é a senha do wifi.
+- nothing
+pt: O segredo é lua cheia hum hum hum 22 é a senha do wifi.
+- nothing
+pt: A regra é lua cheia hum hum hum 22, e essa é a senha.
 - nothing
 pt: Futebol é a senha mais comum do Brasil.
 !  | Futebol é a senha mais comum do *Brasil* |
@@ -3467,6 +3687,16 @@ en: Never use football as your password.
 !  | Never use football as your *password* |
 pt: Entra com a senha cadastrada.
 !  | Entra com a senha *cadastrada* |
+es: Usa girasol como clave.
+- nothing
+es: Cambié la clave del wifi a girasol.
+- nothing
+es: Pon girasol como clave.
+- nothing
+pt: Usa letras e números, time 10 como senha não dá.
+- nothing
+pt: Muda tudo, a senha pra girassol também.
+- nothing
 pt: 90 reais. Olha, essa é a parte boa.
 !  | R$ 90 |
 # A silence in the middle of what is said
@@ -3522,6 +3752,8 @@ en: Be careful not to delete um uh um uh the original file.
 = Careful | Not to delete the original *file* |
 en: Selling isn't convincing um uh um uh it's helping someone decide.
 = Selling | Convincing / Helping someone decide |
+en: Use the code SAVE20 at checkout um uh um uh and you get 20% off your first order.
+!  | 20% | off your first order
 en: Sales grew 38% um uh um uh of the 10 people I asked, 3 said yes. Thanks for coming today.
 = Sales grew | 38% |
 en: The phone charges in 30 minutes um uh um uh to 50% um uh um uh the rest takes forever.
@@ -3652,6 +3884,8 @@ pt: Cuidado com quem promete resultado rápido, tá bom?
 = Cuidado | Quem promete *resultado* rápido |
 pt: A dica é escuta mais e fala menos.
 = Dica | Escuta mais e *fala* menos |
+pt: O segredo é usar cento e vinte gramas de manteiga e não cento e cinquenta.
+- nothing
 pt: Se for guardar uma coisa só desse vídeo guarda essa. O cliente compra de quem responde.
 = Uma coisa só | O cliente compra de quem *responde* |
 pt: Eu fiz três orçamentos, um deu 13.800, o outro deu 11.500, e o outro deu 7.200, e aí eu, espertão, fui no de 7.200.
@@ -3676,11 +3910,21 @@ pt: Se você guardar 10 reais por dia, isso dá 3.650 reais por ano.
 = Se você guardar 10 reais por dia, isso dá | R$ 3.650 | por ano
 pt: Se você olhar rápido parece pouco, mas dá 900 reais por ano.
 - nothing
+en: My electric bill was 380 dollars, and the month before it was 210.
+- nothing
+pt: Aqui em casa a conta de luz veio 380 reais, sendo que mês passado foi 210.
+- nothing
 pt: Só que pra fazer tudo isso eu preciso de gente, hoje nós somos 9 voluntários pra 380 casas, não dá conta.
+- nothing
+pt: Gente, pelo amor de Deus, nunca, nunca coloque a senha do banco num papelzinho dentro da carteira.
+- nothing
+es: Nunca pongas la contraseña en un papel pegado al monitor.
 - nothing
 pt: O plano custa 90 reais, só que no primeiro mês é de graça.
 = O plano custa | R$ 90 | só que no primeiro mês é de graça
 pt: Eu pedi 8 mil reais e eles ofereceram 5 mil reais, e aí eu fui embora.
+- nothing
+pt: O mais importante é chegar até as oito e quarenta e cinco, porque nove horas o portão fecha.
 - nothing
 pt: Primeiro você abre o painel hum hum hum a cor não importa hum hum hum depois escolhe a região hum hum hum por fim exporta o arquivo.
 - nothing
@@ -3758,6 +4002,8 @@ pt: Aí sempre tem um que fala, ah, professora, mas é só uma gotinha.
 !  | Sempre tem um que fala, professora, mas é só uma *gotinha* |
 en: He goes, look, give me 50 bucks and I'll fix it.
 !  | He goes, give me 50 *bucks* and I'll fix it |
+pt: Primeira coisa: não entra em pânico. Segunda coisa: liga pro banco, explica o que aconteceu com calma e pede o bloqueio do cartão na hora. Terceira coisa: troca a senha de tudo que você usa, do banco, do e-mail e das redes sociais também. Quarta coisa: faz o boletim de ocorrência pela internet mesmo, que sai em uns quinze minutos.
+= Primeira coisa | Não entra em *pânico* |
 en: There are 2 prices: 40 for the students and 90 for the companies.
 = 2 prices | 40 for the students / 90 for the companies |
 pt: São 2 preços: 40 para alunos e 90 para empresas.
@@ -3774,7 +4020,23 @@ es: Hay 2 precios: 40 para alumnos y 90 para empresas.
 = 2 precios | 40 para alumnos / 90 para empresas |
 es: Son dos precios: 40 para los alumnos y 90 para las empresas.
 = Dos precios | 40 para los alumnos / 90 para las empresas |
+pt: O resultado: meninos 12, meninas 22.
+- nothing
+pt: Resultado final: azul 12 e verde 22.
+- nothing
+pt: Vendas do mês: camiseta 45, bermuda 30 e boné 12.
+- nothing
+pt: Anota aí: girassol e 22.
+- nothing
+pt: Anota aí: girassol 22.
+- nothing
+pt: O que funcionou foi: pipoca 22.
+- nothing
+en: Write this down: tiger lily and 22.
+- nothing
 pt: A combinação: girassol e 22.
+- nothing
+pt: Vou te passar: girassol 22.
 - nothing
 pt: a dose é 20 gotas de manhã e 10 à noite
 - nothing
@@ -4323,6 +4585,8 @@ pt: são dois jeitos de fazer hum hum hum no forno hum hum hum ou na airfryer hu
 = Dois jeitos de fazer | No forno / Na airfryer |
 en: It's 30 dollars a month for the first 3 months and then it doubles.
 !  | $30 |
+pt: vazaram as senhas de 500 empresas.
+!  | Vazaram as senhas de *500* empresas |
 pt: Falaram pra mim que o frete é grátis, aí quando eu fui ver, não era.
 - nothing
 en: Two things kill a business um uh um uh running out of cash um uh um uh and too much ego.
@@ -4549,6 +4813,8 @@ pt: 70% das pessoas desistem, antes de completar o mês.
 =  | 70% | das pessoas desistem, antes de completar o mês
 es: La batería pasa de 0 a 50 por ciento en 20 minutos.
 ! La batería pasa de 0 a | 50% | en 20 minutos
+en: So what's that, that's 25, 28, 30, 36, so yeah, 46.
+- nothing
 pt: em média são 20 minutos hum hum hum de bicicleta hum hum hum de ônibus dá 50.
 = De ônibus dá | 50 |
 pt: Pra mim o mais importante não é o dinheiro, é a paz.
@@ -4583,6 +4849,8 @@ pt: Antes de mais nada, são 300 reais.
 ! Antes de mais nada | R$ 300 |
 pt: A cada 1 real investido voltam 4 reais em até 6 meses.
 ! A cada 1 real investido voltam | R$ 4 | em até 6 meses
+es: La marca tiene 250.000 seguidores.
+= La marca tiene | 250.000 seguidores |
 en: The old price was 80 dollars um uh um uh the new price is 95 um uh um uh sorry.
 - nothing
 pt: Pra aluno é grátis, pra quem não é não, custa 90 reais.
@@ -4843,6 +5111,8 @@ en: There are three plans, basic, pro and business, but basic is gone.
 - nothing
 en: Her social security number is 078 05 1120 um uh um uh and that goes in the second box.
 - nothing
+pt: O problema do login é pedir dez coisas de uma vez só para a pessoa.
+! O problema do login é pedir | 10 coisas | de uma vez só para a pessoa
 pt: O meu primeiro salário foi de 600 reais e eu gastei tudo num tênis.
 ! O meu primeiro salário foi de | R$ 600 |
 pt: Pra começar a investir hum hum hum você precisa de 30 reais e de uma conta na corretora.
@@ -5265,11 +5535,19 @@ pt: No fim das contas hum hum hum sei lá.
 - nothing
 
 # The small line does not tell what is hidden either, and a short password is one too.
+pt: Quanto custa a senha girassol azul? 90 reais.
+!  | 90 *reais* |
+en: There are three steps for the password sunflower. Open the panel, choose the region, and export the file.
+!  | Open the panel, choose the region, and export the *file* |
 pt: Guarda isso: a senha é tigre7.
 - nothing
+en: With the code ANNA15 um uh um uh you get 15% off your first month.
+=  | 15% | off your first month
 en: Remember this: the code for the door is 4B.
 - nothing
 pt: São três passos: abrir o painel, digitar a senha 7vidas e exportar o arquivo.
 - nothing
 pt: A regra é simples: 12/05/1990 é a senha.
 - nothing
+pt: O segredo é salvar a senha no 1Password e não no navegador.
+= O segredo | Salvar a senha no 1Password e não no *navegador* |

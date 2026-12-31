@@ -1,137 +1,78 @@
 //! What nobody wants in big letters: a password, the code that has just arrived, the number of a card or of a
 //! document. Whoever records may not even notice that they said it, and a highlight would hold it in front of
 //! everybody. Here a doubt is enough to leave it out: in the captions it goes by, and they can be corrected.
+//!
+//! Nobody can list what people choose for a password, but what is said *of* one is said with few words. So it
+//! goes the other way around: beside the name of a password, whatever is not among those words (`known`) is
+//! taken for it. And a number is of somebody, or opens something, when it counts nothing.
+
+mod beside;
+mod cues;
+mod known;
+mod lists;
+mod numbers;
+mod written;
 
 use super::words::{Sentence, Stop, Tok};
 use crate::time::TimeRange;
+use known::{describes, is, is_known, is_small, FIELDS};
+use lists::*;
 use std::ops::Range;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
-// All the languages together: people say "o password" and "el login".
-
-/// Opens something, whatever it is made of.
-const SECRET: &str =
-    "senha|senhas|password|passwords|passcode|passphrase|contraseña|contraseñas|pin|cvv|cvc|login";
-/// Followed by a long number, it is the one of somebody.
-const NAMES: &str = "cpf|cnpj|rg|cnh|ssn|dni|nie|nif|nit|rfc|curp|cuit|rut|documento|document|passaporte|\
-                     passport|pasaporte|license|licence|licencia|habilitação|security|matrícula|matricula|protocolo|cartão|card|tarjeta|conta|\
-                     account|cuenta|agência|agencia|iban|pix|chave|key|clave|código|code|codigo|token|otp|\
-                     id|identidade|identidad|identity|cédula|cedula|carteira|carnet|carné|cuil|ine|\
-                     ramal|telefone|phone|teléfono|celular|móvil|whatsapp|zap|cep|zip|cofre|safe|cadeado|\
-                     candado|padlock|alarme|alarma|alarm|combinação|combinación|combination";
-const IS: &str = "é|is|es|foi|era|was|fue|será|são|son|are";
-const ENDS: &str = "termina|terminam|terminado|terminada|acaba|ends|ending|terminan";
-/// "O código mudou de 1234 para 5678", "la clave pasó de 1234 a 5678"
-const CHANGED: &str =
-    "mudou|mudei|mudaram|mudamos|trocou|troquei|trocaram|trocamos|passou|virou|ficou|changed|\
-                       went|became|pasó|cambió|cambié|cambiaron|cambiamos|quedó";
-/// From the digits back to what they are: "7 3 9 1, e essa é a senha".
-const THAT: &str = "e|and|y|que|which|that|this|it|essa|esse|esta|este|isso|esa|ese|eso|aí|aqui|só";
-/// Before a number that is asked for: "digita aí 482190".
-const TYPES: &str = "digita|digite|digitem|digitar|type|enter|dial|disca|disque|marca|marque|teclea|teclee|\
-                     tecleen|escribe|escriba|escriban|ingresa|ingrese|ingresen";
-/// What follows digits that count nothing: "coloca 7391 no campo da senha", "1234 to 5678, the password".
-const LINKS: &str =
-    "a|o|the|la|el|minha|meu|nossa|nosso|my|our|mi|nuestra|nuestro|que|which|that|this|essa|esse|\
-                     esta|este|esa|ese|como|as|in|no|na|en|for|para|pra|to|de|da|do|del|e|and|y|mas|but|pero|ou|\
-                     or";
-/// Seven digits after one of these are a phone.
-const CALLS: &str = "call|text|ring|liga|ligue|liguem|ligar|chama|chame|llama|llame|llamen|llámame|llámanos|\
-                     llamar";
-/// These open something when it is said what: "la clave del wifi", "o código do portão".
-const KEYS: &str = "clave|claves|chave|key|código|codigo|code|combinação|combinación|combination";
-const DOORS: &str = "wifi|cuenta|conta|account|correo|email|gmail|red|rede|network|usuario|usuário|user|\
-                     acceso|acesso|access|tarjeta|cartão|card|computadora|computador|computer|celular|\
-                     servidor|server|router|roteador|modem|cofre|safe|alarme|alarma|alarm|puerta|porta|door|\
-                     portão|gate|instagram|facebook";
-/// And these too, though there "the code" is what somebody wrote.
-const PROGRAMS: &str = "sistema|system|app|aplicativo|banco|bank|programa";
-/// What comes after "is" when somebody explains, and not when they spell.
-const EXPLAINS: &str =
-    "a|o|os|as|the|la|el|los|las|lo|que|to|that|um|uma|un|una|an|não|no|not|muito|muy|very|mais|más|more|de|\
-     do|da|del|of|sempre|always|siempre|ter|tener|having|como|how|bem|so|in|em|en";
-/// And what is said of one by who does not tell it: "a senha é fraca", "the pin is required".
-const DESCRIBES: &str =
-    "fraca|fracas|forte|fortes|obrigatória|obrigatório|opcional|segura|seguro|insegura|única|único|secreta|\
-     secreto|pessoal|temporária|importante|essencial|longa|curta|igual|iguais|diferente|diferentes|nova|\
-     velha|antiga|simples|fácil|difícil|rápido|rápida|sensível|válida|inválida|correta|errada|certa|boa|\
-     ruim|sua|seu|minha|meu|só|algo|quem|onde|quando|para|pra|pro|por|porque|se|weak|strong|required|\
-     optional|safe|secure|unique|secret|personal|temporary|important|essential|long|short|different|new|old|\
-     simple|easy|hard|sensitive|case|valid|invalid|correct|wrong|right|good|bad|your|yours|my|mine|what|\
-     where|when|who|something|only|just|too|at|on|for|from|if|because|between|with|débil|fuerte|\
-     obligatoria|obligatorio|temporal|esencial|larga|corta|nueva|vieja|sencilla|sencillo|correcta|\
-     incorrecta|buena|mala|tu|su|mi|quien|donde|cuando|solo|sólo|si";
-const DONE: [&str; 5] = ["ada", "ado", "ida", "ido", "ed"];
-/// In Spanish it is also what everything depends on: "la clave es la constancia", "la clave es practicar".
-const CLAVE: &str = "clave|claves";
-const ABSTRACT: [&str; 14] = [
-    "ar", "er", "ir", "arse", "erse", "irse", "cia", "dad", "ción", "sión", "tud", "anza", "ismo", "ina",
-];
-/// With these three digits are enough.
-const CHECKS: &str =
-    "segurança|security|seguridad|verificação|verification|verificación|confirmação|confirmation|\
-     confirmación|acesso|access|acceso";
 /// As many digits as a phone, a card or a document has. A year and an hour have fewer.
 const LONG: usize = 8;
-/// Between the name of a number and the number.
-const SMALL: &str =
-    "o|a|the|el|la|número|number|num|n|nº|my|meu|minha|mi|tu|your|seu|sua|su|esse|este|essa|esta|this|aqui|\
-     assim|do|da|de|del|of|cliente|sistema";
-/// After a number that counts something.
-const UNITS: &str = "reais|real|dólares|dólar|dollars|dollar|bucks|euros|euro|pesos|peso|mil|milhão|milhões|\
-                     thousand|million|billion|bilhões|bilhão|millón|millones|por|per|horas|hora|hours|hour|\
-                     dias|dia|days|day|días|día|semanas|semana|weeks|week|meses|mês|months|month|mes|anos|\
-                     ano|years|year|años|año|minutos|minuto|minutes|minute|segundos|segundo|seconds|second|\
-                     vezes|times|veces|linhas|lines|líneas|pessoas|people|personas|clientes|customers|\
-                     usuários|users|usuarios|caracteres|characters|dígitos|digits|bits|bytes|kb|mb|gb|ms|\
-                     pixels|px";
-/// After "por", when it counts nothing.
-const BY: &str = "favor|mensagem|mensaje|message|sms|email|mail|correo|whatsapp|zap|telefone|teléfono";
-/// A number as large as the one of a document, said in one go.
-const BIG: &str = "mil|milhão|milhões|thousand|million|millón|millones";
-const WORDS: &str =
-    "mil|milhão|milhões|thousand|million|millón|millones|e|y|and|um|uno|un|one|dois|dos|two|três|tres|three|\
-     quatro|cuatro|four|cinco|five|seis|six|sete|siete|seven|oito|ocho|eight|nove|nueve|nine|dez|diez|ten|\
-     onze|once|eleven|doze|doce|twelve|treze|trece|thirteen|catorze|quatorze|catorce|fourteen|quinze|quince|\
-     fifteen|dezesseis|dieciséis|sixteen|dezessete|diecisiete|seventeen|dezoito|dieciocho|eighteen|dezenove|\
-     diecinueve|nineteen|vinte|veinte|twenty|trinta|treinta|thirty|quarenta|cuarenta|forty|cinquenta|\
-     cincuenta|fifty|sessenta|sesenta|sixty|setenta|seventy|oitenta|ochenta|eighty|noventa|ninety|cem|cento|\
-     cien|ciento|hundred|duzentos|doscientos|trezentos|trescientos|quatrocentos|cuatrocientos|quinhentos|\
-     quinientos|seiscentos|seiscientos|setecentos|setecientos|oitocentos|ochocientos|novecentos|novecientos|\
-     veintiuno|veintidós|veintitrés|veinticuatro|veinticinco|veintiséis|veintisiete|veintiocho|veintinueve";
-/// How the digits of a number are said one by one.
-const DIGITS: &str =
-    "zero|cero|oh|um|uno|one|dois|dos|two|três|tres|three|quatro|cuatro|four|cinco|five|seis|six|meia|sete|\
-     siete|seven|oito|ocho|eight|nove|nueve|nine";
 
-fn is(word: &str, list: &str) -> bool {
-    list.split('|').any(|w| w == word)
-}
-
-/// Whether a text tells one of these. In any language that the finder knows.
+/// Whether a text tells one of these, in one of its lines or in all of them together. In any language that the
+/// finder knows.
 pub fn tells_a_secret(text: &str) -> bool {
-    let words: Vec<Tok> = text.split_whitespace().map(Tok::written).collect();
-    told(&words.iter().collect::<Vec<_>>())
+    let mut all = vec![text.to_owned()];
+    for line in text.lines() {
+        all.push(String::new());
+        for w in line.split_whitespace() {
+            // "Qual é a senha? Girassol."
+            if all.last().is_some_and(|s| s.ends_with(['.', '?', '!', '…'])) {
+                all.push(String::new());
+            }
+            if let Some(s) = all.last_mut() {
+                *s += if s.is_empty() { "" } else { " " };
+                *s += w;
+            }
+        }
+    }
+    all.retain(|s| !s.is_empty());
+    let parts = all.get(1..).unwrap_or_default();
+    all.first()
+        .is_some_and(|s| tell_secrets(std::slice::from_ref(s))[0])
+        || tell_secrets(parts).contains(&true)
 }
-
 /// Which of the sentences of a video tell one of these: one may ask for it, and the next one answer.
 pub fn tell_secrets(all: &[String]) -> Vec<bool> {
     let words: Vec<Vec<Tok>> = all
         .iter()
         .map(|s| s.split_whitespace().map(Tok::written).collect())
         .collect();
-    hidden(&words.iter().map(|w| w.iter().collect()).collect::<Vec<_>>())
+    let asks = |w: &Vec<Tok>| w.last().is_some_and(|t| t.stop == Stop::Question);
+    or_all(all.len(), || {
+        hidden(words.iter().map(|w| (w.iter().collect(), asks(w))).collect())
+    })
+}
+/// What `f` hides, or everything if it fails: what nobody thought of is not shown.
+fn or_all(n: usize, f: impl FnOnce() -> Vec<bool>) -> Vec<bool> {
+    let made = catch_unwind(AssertUnwindSafe(f));
+    debug_assert!(made.is_ok(), "nobody can tell whether a secret is said");
+    made.unwrap_or_else(|_| vec![true; n])
 }
 /// When something that must not be shown is said in the video.
 pub fn secrets(all: &[Sentence]) -> Vec<TimeRange> {
-    let whole: Vec<Vec<&Tok>> = all.iter().map(|s| s.words.clone()).collect();
-    let mut hide = hidden(&whole);
-    // "Minha senha é girassol | quarenta e dois": it was all said before the silence, and it is of the whole.
-    let of = |(i, s): (usize, &Vec<&'_ Tok>)| vec![i; s.chunk_by(|a, b| a.part == b.part).count()];
-    let of = whole.iter().enumerate().flat_map(of);
-    let parts = whole.iter().flat_map(|s| s.chunk_by(|a, b| a.part == b.part));
-    let parts: Vec<Vec<&Tok>> = parts.map(<[_]>::to_vec).collect();
-    for (i, part) in of.zip(hidden(&parts)) {
-        hide[i] |= part;
+    let mut hide = hidden(all.iter().map(|s| (s.words.clone(), s.asked)).collect());
+    // "La tarjeta termina en 4821 | y vence en agosto del 29"
+    let half = |i: usize| i > 0 && all[i].halves.0;
+    for i in 1..all.len() {
+        hide[i] |= half(i) && hide[i - 1];
+    }
+    for i in (1..all.len()).rev() {
+        hide[i - 1] |= half(i) && hide[i];
     }
     let time = |s: &Sentence| {
         Some(TimeRange::new(
@@ -146,224 +87,328 @@ pub fn secrets(all: &[Sentence]) -> Vec<TimeRange> {
         .collect()
 }
 
-fn hidden(all: &[Vec<&Tok>]) -> Vec<bool> {
-    let alone: Vec<bool> = all.iter().map(|w| told(w)).collect();
-    let mut hidden = alone.clone();
-    for (i, two) in all.windows(2).enumerate() {
-        let (s, n) = (&two[0], &two[1]);
-        let question = s.last().is_some_and(|t| t.stop == Stop::Question);
-        let any = |list: &str| s.iter().any(|t| is(&t.key, list));
-        let asked = question && (any(SECRET) || any(KEYS) && any(DOORS));
-        // "Qual é a senha? Girassol." and "A senha é essa. 4 8 2 1.", "qual é a senha? Girassol, e o plano…"
-        let first = n.iter().position(|t| t.stop.is_some()).unwrap_or(n.len());
-        let short = n.len() <= 4 || asked && first < 4;
-        let short = short || codes(n).first().is_some_and(|c| c.0.start == 0);
-        // "Não esqueçam a senha | girassol azul", but not "digita a senha | e clica em entrar".
-        let of = |t: &Tok| [EXPLAINS, DESCRIBES, LINKS].iter().any(|l| is(&t.key, l));
-        let goes_on = |t: &&Tok| t.text.starts_with(char::is_lowercase) && !of(t);
-        let named = s.last().is_some_and(|t| is(&t.key, SECRET)) && n.first().is_some_and(goes_on);
-        let both: Vec<&Tok> = s.iter().chain(n).copied().collect();
-        if (alone[i] || asked) && short || named || !alone[i] && !alone[i + 1] && told(&both) {
-            (hidden[i], hidden[i + 1]) = (true, true);
+/// What a sentence, or the ones around it, speak of: something that opens, so that a number may be what opens
+/// it, and so may be words that nobody expects.
+#[derive(Clone, Copy, Default)]
+struct Near {
+    digits: bool,
+    words: bool,
+}
+impl Near {
+    fn or(self, o: Near) -> Near {
+        Near {
+            digits: self.digits || o.digits,
+            words: self.words || o.words,
         }
     }
-    hidden
 }
 
-fn told(w: &[&Tok]) -> bool {
-    const NEAR: usize = 8;
-    let any = |r: Range<usize>, list: &str| w[r].iter().any(|t| is(&t.key, list));
-    let same_sentence = |r: Range<usize>| w[r].iter().all(|t| !matches!(t.stop, Stop::End | Stop::Question));
-    // "O código que chegou foi o 482 190", "CPF número 123…"
-    let named = |at: usize| {
-        let first = at.saturating_sub(NEAR);
-        let mut i = at;
-        // "Meu passaporte é FZ 123456", "mi RFC es GOMA 800101 AB1"
-        let letters = |t: &Tok| t.text.chars().count() <= 4 && t.text.chars().all(char::is_uppercase);
-        let small = |t: &Tok| is(&t.key, SMALL) || letters(t) && !is(&t.key, NAMES) && !is(&t.key, IS);
-        while i > first && at - i < 3 && small(w[i - 1]) {
-            i -= 1;
-        }
-        // "Tem o número FZ 123456", "termina com 4821", "ends in 4821"
-        let before = |n: usize, list: &str| i >= n && is(&w[i - n].key, list);
-        let ends = before(1, "em|com|en|in|with|con") && before(2, ENDS);
-        let verb = before(1, IS) || ends || i < at && before(1, "tem|has|tiene");
-        let changed = before(1, CHANGED) || before(1, "from|to|para|pra") && before(2, CHANGED);
-        // "O código de verificação 482190"
-        let checks = before(1, CHECKS) || changed;
-        before(1, NAMES) || verb && any(first..i, NAMES) || checks && any(first..i, KEYS)
-    };
-    for (at, digits) in codes(w) {
-        let before = at.start.saturating_sub(NEAR)..at.start;
-        // "A senha é o gato azul 42", "eu uso a senha girassol 42"
-        let secret = before.clone().rev().find(|i| is(&w[*i].key, SECRET));
-        let last = at.end == w.len() || w[at.end - 1].stop.is_some();
-        let spelt = |i: usize| any(i..at.start, IS) || last && at.start - i <= 3;
-        let least = if secret.is_some_and(spelt) { 2 } else { 3 };
-        if digits >= least && secret.is_some() || long(&w[at.clone()]) {
-            return true;
-        }
-        // "482 190 é o código", "4 5 6 1, que é a senha do cofre"
-        let that = w[at.end..].iter().take_while(|t| is(&t.key, THAT)).count().min(3);
-        let then = w
-            .get(at.end + that)
-            .is_some_and(|t| is(&t.key, IS) || is(&t.key, "thats|its"));
-        let after = at.end + that..(at.end + that + 4).min(w.len());
-        let names = if that == 0 { NAMES } else { KEYS };
-        // "Coloca 7391 no campo da senha", but not "em 2019, a senha era a mesma" nor "1500 alunos usam a mesma
-        // senha".
-        let years = w[at.clone()].iter().all(|t| year(&t.text));
-        let links = w.get(at.end).is_some_and(|t| is(&t.key, LINKS)) && !years;
-        let mut near = at.end..(at.end + 6).min(w.len());
-        let beside = links && near.any(|i| is(&w[i].key, SECRET) && same_sentence(at.end - 1..i));
-        let least = if any(before.clone(), CHECKS) { 3 } else { 4 };
-        let phone = digits >= 7 && any(before.clone(), CALLS) || digits >= 6 && any(before.clone(), TYPES);
-        if digits >= least && named(at.start)
-            || phone
-            || digits >= 3 && (beside || then && (any(after.clone(), names) || any(after, SECRET)))
-        {
-            return true;
-        }
+/// What a number says.
+#[derive(Clone, Copy, PartialEq)]
+enum Of {
+    /// Nothing is counted by it: "4482".
+    Nothing,
+    /// It says itself that it is how much there is of something: "R$ 50", "90%", "2 mil".
+    Amount,
+    /// "4482 pessoas", "8 caracteres"
+    Things,
+    /// "312 mendes", "4482 certinho"
+    Unknown,
+}
+/// A number as it was said, in figures or in words.
+struct Number {
+    at: Range<usize>,
+    /// As somebody would type it.
+    digits: String,
+    of: Of,
+    /// It may be a row of digits that was written like an amount: "12.345.678".
+    grouped: bool,
+    /// Nothing but digits and what parts them: "4,482", "48-21", "14:03".
+    plain: bool,
+}
+impl Number {
+    fn value(&self) -> u64 {
+        self.digits.parse().unwrap_or(u64::MAX)
     }
-    // "Mi DNI es treinta y dos millones ciento cuarenta mil…", "o CPF é 123 milhões 456 mil 789"
-    let whole = |i: usize| {
-        let of = |t: &&&Tok| is(&t.key, WORDS) || t.is_number();
-        let n = w[i..].iter().take_while(of).count();
-        let big = w[i..i + n].iter().any(|t| is(&t.key, BIG));
-        let counts = w
-            .get(i + n)
-            .is_some_and(|t| is(&t.key, UNITS) || is(&t.key, "de"));
-        n > 2 && big && !counts
-    };
-    if (1..w.len()).any(|i| whole(i) && named(i)) {
-        return true;
+    fn is_year(&self) -> bool {
+        self.digits.len() == 4 && (self.digits.starts_with("19") || self.digits.starts_with("20"))
     }
-    // "O código é B7K9X2", "the token ghp12ab34cd"
-    let coded = |t: &Tok, least: usize| {
-        let digits = t.key.chars().filter(char::is_ascii_digit).count();
-        digits >= least && t.key.chars().count() >= 2 * least && t.key.contains(char::is_alphabetic)
-    };
-    let is_it = |i: usize| i > 0 && is(&w[i - 1].key, IS);
-    if (0..w.len()).any(|i| coded(w[i], 2) && named(i) || coded(w[i], 3) && is_it(i)) {
-        return true;
-    }
-    // What comes after the verb `j`, however the sentence goes on: "a senha é girassol e vale pra todo mundo".
-    let spelt = |j: usize| {
-        let done =
-            |x: &str| x.chars().count() > 4 && DONE.iter().any(|e| x.trim_end_matches('s').ends_with(e));
-        let of = |x: &str| is(x, EXPLAINS) || is(x, DESCRIBES) || done(x);
-        w.get(j + 1).is_some_and(|t| !of(&t.key))
-    };
-    // "La clave del wifi es girasol azul"
-    let opens = |i: usize| {
-        let near = i + 1..(i + 6).min(w.len());
-        let program = !is(&w[i].key, "código|codigo|code") && any(near.clone(), PROGRAMS);
-        let of = is(&w[i].key, KEYS) && (any(near, DOORS) || program);
-        let verb = (i + 1..(i + 8).min(w.len())).find(|j| of && is(&w[*j].key, IS) && same_sentence(i..*j));
-        verb.is_some_and(|j| {
-            let end = (j + 1..w.len())
-                .find(|k| w[*k].stop != Stop::None)
-                .map_or(w.len(), |k| k + 1);
-            spelt(j) || (j + 2..=j + 5).contains(&end) && !is(&w[j + 1].key, EXPLAINS)
-        })
-    };
-    // "La clave es girasol azul"
-    let password = |i: usize| {
-        let verb = (i + 1..(i + 3).min(w.len())).find(|j| is(&w[*j].key, IS) && same_sentence(i..*j));
-        let what = verb.and_then(|j| Some(&w.get(j + 1)?.key));
-        what.is_some_and(|x| !is(x, EXPLAINS) && !ABSTRACT.iter().any(|e| x.ends_with(e)))
-    };
-    if (0..w.len()).any(|i| is(&w[i].key, CLAVE) && password(i)) {
-        return true;
-    }
-    if (0..w.len()).any(opens) {
-        return true;
-    }
-    // "A senha do sistema é girassol", "login: admin"
-    (0..w.len()).filter(|i| is(&w[*i].key, SECRET)).any(|i| {
-        let mixed = |t: &&Tok| t.is_number() && t.text.contains(char::is_alphabetic);
-        if w[i + 1..(i + 1 + NEAR).min(w.len())].iter().any(mixed) {
-            return true;
-        }
-        let verb = (i + 1..(i + 5).min(w.len())).find(|j| is(&w[*j].key, IS) && same_sentence(i..*j));
-        let colon = (i..(i + 4).min(w.len())).find(|j| w[*j].colon && same_sentence(i..*j));
-        verb.or(colon).is_some_and(|j| {
-            let end = (j + 1..w.len())
-                .find(|k| w[*k].stop != Stop::None)
-                .map_or(w.len(), |k| k + 1);
-            let short = (j + 2..=j + 4).contains(&end);
-            verb.is_some_and(spelt) || short && (verb.is_some() || !is(&w[j + 1].key, EXPLAINS))
-        })
-    })
 }
 
-fn year(t: &str) -> bool {
-    let t = t.trim_end_matches([',', '.']);
-    t.len() == 4 && (t.starts_with("19") || t.starts_with("20"))
+/// The words of a sentence, and the numbers in them.
+struct Said<'a> {
+    w: Vec<&'a Tok>,
+    numbers: Vec<Number>,
+    /// Which of the words are said of passwords.
+    known: Vec<bool>,
+    english: bool,
+    /// It is a question, also with a "né?" at the end.
+    asked: bool,
 }
-/// Whether digits in a row can only be the number of something, whatever is said around them: a phone, a card, a
-/// document. Not a date, some years or a large amount.
-fn long(run: &[&Tok]) -> bool {
-    let date = |t: &str| {
-        let parts: Vec<usize> = t.split(['/', '-', '.']).map(str::len).collect();
-        matches!(parts[..], [1 | 2, 1 | 2, 2 | 4] | [4, 1 | 2, 1 | 2])
-    };
-    let amount = |t: &str| {
-        let mut parts = t.split(['.', ',']);
-        let first = parts.next().map_or(0, str::len);
-        t.ends_with("000")
-            || t.contains(['.', ',']) && (1..=3).contains(&first) && parts.all(|p| p.len() == 3)
-    };
-    let digits = |t: &Tok| match t.text.chars().filter(char::is_ascii_digit).count() {
-        0 => 1,
-        n => n,
-    };
-    run.split_inclusive(|t| t.stop.is_some()).any(|part| {
-        let counts = part
-            .iter()
-            .all(|t| year(&t.text) || date(&t.text) || amount(&t.text));
-        !counts && part.iter().map(|t| digits(t)).sum::<usize>() >= LONG
-    })
-}
-/// Digits that are read one after the other and count nothing, and how many of them there are.
-fn codes(w: &[&Tok]) -> Vec<(Range<usize>, usize)> {
-    let digits = |t: &Tok| {
-        let plain = t
-            .text
-            .chars()
-            .all(|c| c.is_ascii_digit() || "+.-/,()".contains(c));
-        let n = t.text.chars().filter(char::is_ascii_digit).count();
-        if n > 0 {
-            plain.then_some(n)
-        } else {
-            is(&t.key, DIGITS).then_some(1)
-        }
-    };
-    let mut v = vec![];
-    let mut i = 0;
-    while i < w.len() {
-        let Some(mut n) = digits(w[i]) else {
-            i += 1;
-            continue;
+impl<'a> Said<'a> {
+    fn new((w, asked): (Vec<&'a Tok>, bool)) -> Self {
+        const ENGLISH: &str = "the|its|is|and|with|to|it|you|my|of|this|that|are|was|we|i|your|thats|dont";
+        const SAID: [&str; 6] = [IS, BECOMES, TURNED, PUTS, TYPES, ENTERS];
+        let known = |t: &&Tok| is_known(&t.key) || is(&t.key, FIELDS) || SAID.iter().any(|l| is(&t.key, l));
+        let mut s = Self {
+            known: w.iter().map(known).collect(),
+            w,
+            numbers: vec![],
+            english: false,
+            asked,
         };
-        let start = i;
-        i += 1;
-        while w[i - 1].stop != Stop::End {
-            // "7, 3, 9 e 1"
-            let one = |i: usize| w.get(i).is_some_and(|t| digits(t) == Some(1));
-            let and = one(i - 1) && one(i + 1) && is(&w[i].key, "e|and|y");
-            let Some(more) = w.get(i + usize::from(and)).and_then(|t| digits(t)) else {
-                break;
-            };
-            n += more;
-            i += 1 + usize::from(and);
+        s.numbers = s.find_numbers();
+        s.english = s.any(ENGLISH);
+        s
+    }
+    fn len(&self) -> usize {
+        self.w.len()
+    }
+    fn key(&self, i: usize) -> &str {
+        self.w.get(i).map_or("", |t| t.key.as_str())
+    }
+    fn is(&self, i: usize, list: &str) -> bool {
+        self.w.get(i).is_some_and(|t| is(&t.key, list))
+    }
+    /// The word `n` words before word `i`.
+    fn before(&self, i: usize, n: usize, list: &str) -> bool {
+        i >= n && self.is(i - n, list)
+    }
+    fn has(&self, r: Range<usize>, list: &str) -> bool {
+        r.into_iter().any(|i| self.is(i, list))
+    }
+    fn any(&self, list: &str) -> bool {
+        self.has(0..self.len(), list)
+    }
+    /// Whether something else begins after word `i`: a comma, a full stop or a silence.
+    fn stops(&self, i: usize) -> bool {
+        let next = self.w.get(i + 1);
+        self.w
+            .get(i)
+            .is_none_or(|t| t.stop != Stop::None || next.is_none_or(|n| n.part != t.part))
+    }
+    /// The words around word `i` where nothing else begins.
+    fn start(&self, i: usize) -> usize {
+        (0..i.min(self.len()))
+            .rev()
+            .find(|j| self.stops(*j))
+            .map_or(0, |j| j + 1)
+    }
+    fn end(&self, i: usize) -> usize {
+        (i..self.len())
+            .find(|j| self.stops(*j))
+            .map_or(self.len(), |j| j + 1)
+    }
+    fn pieces(&self) -> Vec<Range<usize>> {
+        let mut v = vec![];
+        let mut i = 0;
+        while i < self.len() {
+            v.push(i..self.end(i));
+            i = self.end(i);
         }
-        // Not "482 190 por favor", "482190 por mensagem" nor "12345678 dias".
-        let by = w.get(i + 1).is_some_and(|t| is(&t.key, BY));
-        let of = |t: &&&Tok| w[i - 1].stop == Stop::None && is(&t.key, UNITS) && !by;
-        if w.get(i).filter(of).is_none() || long(&w[start..i]) {
-            v.push((start..i, n));
+        v
+    }
+    fn number(&self, i: usize) -> Option<&Number> {
+        self.numbers.iter().find(|n| n.at.contains(&i))
+    }
+    /// Numbers of two digits or more that count nothing.
+    fn bare(&self, r: Range<usize>) -> impl Iterator<Item = &Number> {
+        let inside = move |n: &&Number| r.start <= n.at.start && n.at.end <= r.end;
+        self.numbers
+            .iter()
+            .filter(inside)
+            .filter(|n| n.of == Of::Nothing && n.digits.len() > 1 || self.is_a_row(n))
+    }
+    /// "1.234", "12/05/1990": written like an amount or a date, and it counts nothing.
+    fn is_a_row(&self, n: &Number) -> bool {
+        let long = n.grouped || n.plain && n.digits.len() > 3;
+        long && n.of == Of::Amount && self.counted(&self.numbers, n.at.end) == Of::Nothing
+    }
+    /// A word that nobody says of a password, nor praises: "jabuticaba", "tiger".
+    fn is_odd(&self, i: usize) -> bool {
+        self.strange(i) && !is_abstract(self.key(i))
+    }
+    /// Whether word `i` is of what nobody says of a password.
+    fn strange(&self, i: usize) -> bool {
+        self.known.get(i).is_some_and(|known| !known) && self.number(i).is_none()
+    }
+    fn is_an_act(&self, i: usize) -> bool {
+        is_an_act(self.key(i), self.english)
+    }
+    /// A name. The first word of a sentence is one when it stands by itself: "Notion é…", but not "Luna llena
+    /// es…".
+    fn capital(&self, i: usize) -> bool {
+        let lower = |i: usize| self.w[i].text.starts_with(char::is_lowercase);
+        if i >= self.len() {
+            return false;
+        }
+        let first = i == 0 || self.w[i - 1].stop.ends();
+        let goes_on = first
+            && !self.stops(i)
+            && lower(i + 1)
+            && (self.strange(i + 1) || describes(self.key(i + 1)) && !is_small(self.key(i + 1)));
+        self.w[i].text.starts_with(char::is_uppercase) && !goes_on
+    }
+
+    /// Whether a secret is told, or may be. `around`: what the sentences around it speak of.
+    fn tells(&self, around: Near) -> bool {
+        let near = self.near().or(around);
+        self.has_a_code(near)
+            || self.is_written(near)
+            || self.is_personal()
+            || self.logs_in(near.words)
+            || self.has_a_number_beside(near.words)
+            || self.types(near.words)
+            || (0..self.len()).any(|i| self.is_said_after(i) || self.is_said_before(i) || self.is_put(i))
+            || self.is_told_as_it()
+            || self.is_the_same_one()
+            || self.is_said_where_it_opens()
+            || self.is_the_answer()
+            || self.is_for_everything()
+            || self.is_made_up()
+            || self.is_above_or_below()
+            || self.says_the_words()
+            || self.lists_them()
+    }
+    fn near(&self) -> Near {
+        let words = (0..self.len()).any(|i| self.is(i, PASSWORD) || self.is(i, LOCKS) || self.is_open(i));
+        let words = words || self.enters() || self.any("campos|fields") && self.any(TYPES);
+        let codes = || (0..self.len()).any(|i| (self.is(i, CODES) || self.is(i, KEYS)) && !self.is_other(i));
+        Near {
+            digits: words || codes() && !self.is_offered(),
+            words,
         }
     }
-    v
+    /// "Usa o código BLACK50 no carrinho": who says it wants everybody to know it. But not "o código do portão é
+    /// X7K2, e a compra chega amanhã".
+    fn is_offered(&self) -> bool {
+        let of = |p: &Range<usize>| self.has(p.clone(), CODES) || self.has(p.clone(), OFFERED);
+        let bought = |p: Range<usize>| of(&p) && self.has(p, OFFERS);
+        // "With the code ANNA15, you get 15% off", "… 20 dollars off"
+        let less = |n: &Number| {
+            let unit = usize::from(self.is(n.at.end, "dollars|bucks|percent"));
+            (unit > 0 || n.of == Of::Amount) && self.is(n.at.end + unit, "off")
+        };
+        let offered = self.any(OFFERED) || self.numbers.iter().any(less);
+        !self.any(PASSWORD) && (offered || self.pieces().into_iter().any(bought))
+    }
+}
+
+/// Which of the sentences tell a secret, each one with what is said around it.
+fn hidden(all: Vec<(Vec<&Tok>, bool)>) -> Vec<bool> {
+    let all: Vec<Said> = all.into_iter().map(Said::new).collect();
+    let near: Vec<Near> = all.iter().map(Said::near).collect();
+    let few = |i: usize, most: usize| all[i].len() <= most;
+    let mut hide = vec![false; all.len()];
+    let mut only = vec![false; all.len()];
+    for (i, s) in all.iter().enumerate() {
+        let mut around = Near::default();
+        // "Qual é a senha? Peraí. Girassol." And "coloca maria. Depois, tapioca 22. Por fim, clica em
+        // entrar."
+        for k in 1..=2 {
+            if i >= k && (k == 1 || few(i - 1, 9)) {
+                around = around.or(near[i - k]);
+            }
+        }
+        let clicks = |j: usize| all.get(j).is_some_and(|s| s.enters() && s.any(CLICKS));
+        around.words |= (i + 1..i + 4).any(clicks);
+        around.digits |= around.words || i > 0 && hide[i - 1] && all[i - 1].is_written(Near::default());
+        let asked = i > 0 && all[i - 1].asks() || i > 1 && all[i - 2].asks() && few(i - 1, 4) && few(i, 8);
+        let first = s.end(0);
+        let loose = around.words || asked;
+        let alone = loose
+            && s.pieces()
+                .into_iter()
+                .take(3)
+                .any(|p| s.is_loose(p.clone(), asked && p.end == first));
+        // "O CPF dela é esse. 342. 159. 78."
+        let named = |s: &Said| [DOCUMENTS, CALLS, NAMES].iter().any(|l| s.any(l));
+        let noted = |s: &Said| s.len() < 6 && s.any(KEEP);
+        only[i] = i > 0
+            && s.is_only_numbers()
+            && (around.digits || only[i - 1] || named(&all[i - 1]) || noted(&all[i - 1]) && s.len() > 1);
+        let kept = i > 0
+            && few(i - 1, 5)
+            && all[i - 1].any(KEEP)
+            && s.bare(0..first).next().is_some()
+            && s.strange(0);
+        hide[i] = s.tells(around) || alone || only[i] || kept;
+        if i > 0 {
+            let told = all[i - 1].asks() || few(i - 1, 9) && all[i - 1].any(KEEP);
+            hide[i - 1] |= only[i] || alone && told;
+            // Who asks what only one person knows is told it next.
+            let asked = all[i - 1].questions() || all[i - 1].any(ASKED) || i > 1 && all[i - 2].any(ASKED);
+            hide[i] |= asked && all[i - 1].any(OWN) && all[i - 1].any(CALLED) && first < 8;
+        }
+    }
+    // "Girassol 42. Olha, essa é a senha", "tapioca com queijo. Tudo junto."
+    for i in 1..all.len() {
+        let how = few(i, 6) && all[i].is_written(Near::default());
+        // "Practicar todos los días. Esa es la clave."
+        let clave = !all[i].any(PASSWORD) && all[i].any(CLAVE);
+        let advice = clave && (all[i - 1].is_a_virtue(0) || all[i - 1].is(0, ARTICLES));
+        if how || all[i].points_back() && !advice {
+            hide[i] |= few(i - 1, 8);
+            hide[i - 1] |= few(i - 1, 8);
+            // "Lua cheia. 22. Essa é a senha"
+            if i > 1 && few(i - 1, 2) {
+                hide[i - 2] |= few(i - 2, 5);
+            }
+            if how && i + 1 < all.len() {
+                hide[i + 1] |= few(i + 1, 5);
+            }
+        }
+    }
+    hide
+}
+impl Said<'_> {
+    fn is_only_numbers(&self) -> bool {
+        let n: usize = self.numbers.iter().map(|n| n.at.len()).sum();
+        n > 0 && self.len() <= n + usize::from(self.any(AND))
+    }
+    /// "Essa é a senha", "that's the code for the gate": what was said before is it.
+    fn points_back(&self) -> bool {
+        const THAT: &str = "essa|esse|esta|este|isso|that|this|it|esa|ese|eso|aí";
+        let is_it = |i: usize| self.is(i, "é|es") && self.is(i + 1, ARTICLES);
+        let from = (0..self.len())
+            .take_while(|i| self.is(*i, ASIDE) && !self.is(*i, THAT) && !is_it(*i))
+            .count();
+        let n = match () {
+            _ if self.is(from, THAT) && self.is(from + 1, IS) => 2,
+            _ if self.is(from, "thats|its") || is_it(from) => 1,
+            _ => return false,
+        };
+        let near = from + n..(from + n + 4).min(self.len());
+        let named = near
+            .clone()
+            .find(|i| self.is(*i, PASSWORD) || self.is(*i, CLAVE) || self.is_open(*i));
+        named.is_some_and(|i| i > near.start)
+    }
+    fn questions(&self) -> bool {
+        self.asked
+    }
+    fn asks(&self) -> bool {
+        const WHAT: &str = "o|que|qué|qual|cuál|what|which|how|como|cómo|com|con";
+        let short = self.len() < 8;
+        // "O que eu digito aqui?", "¿con qué entro?"
+        let typed =
+            || self.has(0..2, WHAT) && (self.any(TYPES) || self.any(ENTERS) || self.any("pongo|ponho"));
+        // "What was it again?", "¿te acuerdas cuál era?"
+        let again = || {
+            self.any("what|cuál|qual")
+                && self.any("was|era")
+                && (self.any("again|mesmo|acuerdas|lembra") || self.len() < 5)
+        };
+        // "Qual é o código?"
+        let code = || (0..self.len()).any(|i| self.is(i, CODES) && self.stops(i) && !self.is_other(i));
+        self.questions()
+            && (self.near().words
+                // "What's our Netflix?"
+                || short && self.any(DEVICES) && self.any("our|nosso|nossa|nuestro|nuestra|my|meu|minha")
+                || short && (self.any(CLAVE) || self.changes_it() || typed() || again() || code())
+                || self.is_the_pass())
+    }
+    fn is_the_pass(&self) -> bool {
+        (0..self.len()).any(|i| self.is_short_for_it(i))
+    }
 }
