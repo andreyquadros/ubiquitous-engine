@@ -1179,6 +1179,55 @@ fn a_highlight_shows_only_what_was_heard_well() {
         ("pt", "As vendas cresceram 38% a ~cada três meses.", ""),
         ("pt", "O preço cai 10% ~por ano.", ""),
         ("pt", "Custa 90 reais ~em três meses.", ""),
+        // How many they are can be counted: "3" and "três" are said in the same way.
+        (
+            "pt",
+            "São ~3 passos: abrir a caixa, medir a peça e chamar o cliente.",
+            "3 passos | Abrir a caixa / Medir a peça / Chamar o cliente | ",
+        ),
+        (
+            "en",
+            "There are ~three steps: open the box, measure the part and call the customer.",
+            "Three steps | Open the box / Measure the part / Call the customer | ",
+        ),
+        ("pt", "Você precisa de três coisas: ~3 ovos, leite e farinha.", ""),
+        (
+            "pt",
+            "São três passos em ~três dias: abrir a caixa, medir a peça e chamar o cliente.",
+            "",
+        ),
+        // A list that goes does not leave a piece of itself behind.
+        (
+            "en",
+            "There are three ways to pay, there's the card, there's cash, and there's the ~transfer.",
+            "",
+        ),
+        // What is not shown, or is only what it is called, takes nothing with it.
+        (
+            "pt",
+            "As vendas cresceram trinta ~e oito por cento este ano.",
+            "As vendas cresceram | 38% | este ano",
+        ),
+        (
+            "pt",
+            "Esse é o ~segredo da casa. O truque é repetir todo dia.",
+            "O segredo | *Repetir* todo dia | ",
+        ),
+        (
+            "pt",
+            "Antes eu levava 4 horas pra fechar as ~duas caixas, agora eu levo 30 minutos.",
+            " | 4 horas / 30 minutos | ",
+        ),
+        (
+            "pt",
+            "A gente abre ~30 caixas aqui. As vendas cresceram trinta por cento este ano.",
+            "As vendas cresceram | 30% | este ano",
+        ),
+        (
+            "en",
+            "You need two things: an hour and a half ~and a good chair.",
+            "You need two things | An hour and a half / A good chair | ",
+        ),
     ] {
         assert_eq!(shown(lang, text), want, "{text}");
         // It is the doubt that takes it away.
@@ -1707,6 +1756,29 @@ fn what_is_said_with_force_is_a_point() {
     r.edit();
     let what = |v: Vec<(TimeRange, usize, Highlight)>| v.into_iter().map(|x| (x.1, x.2)).collect::<Vec<_>>();
     assert_eq!(what(r.shown()), what(v));
+    // When nothing in it says that it matters, it has to be heard better than what does.
+    let mut only = lesson(&plain);
+    only.told[4] = Told(
+        "Quem compra de longe devolve pelo peso.".into(),
+        1500,
+        3,
+        vec![],
+        "still".into(),
+    );
+    let heard = |n: &Narration, word: &str, sure: f32| {
+        let mut r = record(n, false);
+        let at = r.at[4];
+        let words = &mut r.project.takes[0].transcript.as_mut().unwrap().words;
+        let mut words = words.iter_mut().filter(|w| at.contains(w.start));
+        let word = words.find(|w| w.text.trim_end_matches('.') == word);
+        word.unwrap().confidence = sure;
+        r.edit();
+        r.shown().len()
+    };
+    let sure = [("peso", 0.6), ("peso", 0.7), ("de", 0.6)];
+    assert_eq!(sure.map(|(word, sure)| heard(&only, word, sure)), [0, 1, 1]);
+    let sure = [("desconhecido", 0.45), ("desconhecido", 0.6)];
+    assert_eq!(sure.map(|(word, sure)| heard(&n, word, sure)), [0, 1]);
     // Whoever works on the screen meanwhile is telling what they do, unless they stop to say it.
     let mut while_working = |pause, force| {
         n.told[4].4 = "busy".into();

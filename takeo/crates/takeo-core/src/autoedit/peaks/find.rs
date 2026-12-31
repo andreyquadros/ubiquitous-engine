@@ -964,7 +964,8 @@ pub fn forceful(s: &Sentence, lang: &Lang, out: &mut Vec<Draft>) {
     // Numbers have their own way, and "delta igual a 1" is only said slowly because it is being written.
     let counts = w.iter().any(|t| t.is_number());
     let score = 0.9 + if e.len() <= 6 { 0.4 } else { 0.0 } + 0.8 * s.force - if counts { 1.2 } else { 0.0 };
-    out.push(phrase(score, s, e, "", "", lang));
+    let d = phrase(score, s, e, "", "", lang);
+    out.push(Draft { stressed: true, ..d });
 }
 /// "Salvar não é enviar, gente, salvar não é enviar": what is said twice in a row is what matters.
 pub fn repeated(s: &Sentence, lang: &Lang, out: &mut Vec<Draft>) {

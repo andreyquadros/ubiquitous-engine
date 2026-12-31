@@ -60,6 +60,8 @@ const LEAST: f32 = 3.6;
 /// has to be still less sure to be wrong as often: "3" and "três" share what it is sure of.
 const SURE: f32 = 0.5;
 const SURE_NUMBER: f32 = 0.3;
+/// What is only shown for the way it was said has nothing else that speaks for it.
+const SURE_STRESSED: f32 = 0.65;
 
 /// What `f` makes, or nothing if it fails: a sentence that nobody thought of costs its own highlights, and
 /// not the edit of a whole video. While Takeo is being made, a failure is a failure.
@@ -84,6 +86,8 @@ struct Draft {
     made_of: Vec<TimeRange>,
     /// The small line is a name for what was said: "O segredo", after "o truque é".
     named: bool,
+    /// It is here for the way it was said, and not for what it says.
+    stressed: bool,
 }
 impl Draft {
     /// With what the words `at` of a sentence say. Never without a "não" that is among them, nor without a
@@ -105,6 +109,7 @@ impl Draft {
             looks: s.looks,
             made_of: vec![],
             named: false,
+            stressed: false,
         }
     }
     /// The words `r` of `s` are in it in another way: "trinta e oito por cento" is "38%", and a "não" crosses
@@ -197,7 +202,12 @@ fn drafts(words: &[Tok], plan: &TakePlan, lang: &Lang, opens: bool) -> Vec<Draft
     let mut gone: Vec<(TimeRange, f32)> = vec![];
     v.retain_mut(|d| {
         let well = heard_well(d, words, lang);
-        if !well {
+        // What is here for the way it was said asks for more, and takes nothing with it for that.
+        let plain = |d: &Draft| Draft {
+            stressed: false,
+            ..d.clone()
+        };
+        if !well && !(d.stressed && heard_well(&mut plain(d), words, lang)) {
             gone.push((d.said, d.score));
         }
         well
@@ -226,7 +236,15 @@ fn heard_well(d: &mut Draft, words: &[Tok], lang: &Lang) -> bool {
     let near = words.get(from..to).unwrap_or_default();
     let counts = |t: &Tok| t.is_number() || lang.counts(&t.key);
     let way = |t: &Tok| lang.is(&t.key, lang.turns) || lang.is(&t.key, WAYS);
-    let sure = |t: &Tok| t.sure >= if counts(t) { SURE_NUMBER } else { SURE };
+    let stressed = d.stressed;
+    let sure = |t: &Tok| {
+        let least = match (counts(t), stressed && means(t, lang)) {
+            (true, _) => SURE_NUMBER,
+            (_, true) => SURE_STRESSED,
+            _ => SURE,
+        };
+        t.sure >= least
+    };
     let capitals = |t: &Tok| t.text.chars().count() > 1 && t.text.chars().all(char::is_uppercase);
     let says = |t: &Tok| means(t, lang) || way(t) || capitals(t);
     // What is said twice only has to be heard once. But another "30", "não" or "mais" is of something else, and
@@ -250,6 +268,12 @@ fn heard_well(d: &mut Draft, words: &[Tok], lang: &Lang) -> bool {
     let here = near.iter().filter(|t| inside(t)).map(|t| t.key.as_str());
     let here: HashSet<&str> = here.collect();
     let missed = |t: &Tok| !sure(t) && !again(t);
+    // "São 3 passos", which could have been written "três", and there they are, three of them. But the other
+    // one of "três passos em três dias" may be of anything.
+    let items = d.what.text.lines().count() as f64;
+    let above = d.what.kicker.split_whitespace().map(Tok::written);
+    let list = d.what.look == HighlightLook::List && above.filter(counts).count() == 1;
+    let there = |t: &Tok| list && lang.in_words(&[t]).map(|n| n.0).or(t.key.parse().ok()) == Some(items);
     let keys = |line: &str| -> Vec<String> {
         let k = line.split_whitespace().map(|w| Tok::written(w).key);
         k.filter(|k| !k.is_empty()).collect()
@@ -258,6 +282,7 @@ fn heard_well(d: &mut Draft, words: &[Tok], lang: &Lang) -> bool {
     let doubted = |line: &str, beside: bool| {
         let k = keys(line);
         let as_said = |w: &[Tok]| w.iter().map(|t| &t.key).eq(&k) && (beside || inside(&w[0]));
+        let missed = |t: &Tok| missed(t) && !(beside && there(t));
         if let Some(i) = near.windows(k.len().max(1)).rposition(as_said) {
             return near[i..i + k.len()].iter().any(missed);
         }
