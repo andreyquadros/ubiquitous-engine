@@ -70,21 +70,22 @@ inteiro.
   telefone, em português, inglês ou espanhol, o Takeo procura não fazer destaque disso. Ele pode deixar passar algum, e o
   áudio e as legendas continuam com o que foi dito: confira os três antes de publicar.
 - **Quanto acerta**, sem IA. A última medida usou 12 narrações que uma IA escreveu para este teste; não são gravações de
-  pessoas, e nelas todas as palavras chegaram certas ao Takeo. Foram 69 destaques:
-  - **O lugar:** 87% estavam em pontos que a mesma IA tinha marcado como os que um editor escolheria, 13% não faziam
-    diferença e nenhum estava em um lugar errado. Nas duas medidas anteriores, 2 de 92 e 5 de 75 estavam.
+  pessoas, e nelas todas as palavras chegaram certas ao Takeo. Foram 73 destaques:
+  - **O lugar:** 95% estavam em pontos que a mesma IA tinha marcado como os que um editor escolheria, 5% não faziam
+    diferença e nenhum estava em um lugar errado. Nas quatro medidas anteriores, 9 de 294 estavam.
   - **O texto:** para dois leitores, também de IA, cerca de 6 em cada 10 estavam prontos, 3 em cada 10 diziam pouco e 1 em
-    cada 8 dizia algo errado. Parte desses textos foi corrigida depois da medida.
+    cada 9 dizia algo errado. Os textos errados que eles acharam foram corrigidos depois da medida; em outros vídeos vão
+    aparecer outros.
   - **As palavras trocadas:** em outro teste, o menor modelo de voz do Takeo ouviu 7 horas de pessoas lendo frases soltas
     em português, inglês e espanhol, do acervo público [FLEURS](https://huggingface.co/datasets/google/fleurs)
-    (CC BY 4.0). Dessas gravações saíram 28 destaques, e 4 mostravam uma palavra ou um número que ninguém disse. Sem
-    conferir a certeza de cada palavra, sairiam 70, e 30 teriam esse erro. Com 16 narrações lidas por vozes sintéticas,
+    (CC BY 4.0). Dessas gravações saíram 24 destaques, e 4 mostravam uma palavra ou um número que ninguém disse. Sem
+    conferir a certeza de cada palavra, sairiam 67, e 32 teriam esse erro. Com 16 narrações lidas por vozes sintéticas,
     foram 4 de 31. Parte das regras foi ajustada com as gravações desses dois testes. Falta medir com uma pessoa
     explicando algo do começo ao fim.
 
-  Leia cada destaque antes de publicar. Essas narrações estão em
-  `crates/takeo-core/src/autoedit/peaks/narrations.json` com as 28 das duas anteriores, e um teste falha se uma mudança
-  baixar de 80% os acertos de lugar.
+  Leia cada destaque antes de publicar. As narrações das cinco medidas estão em
+  `crates/takeo-core/src/autoedit/peaks/narrations.json`, e um teste falha se uma mudança baixar de 80% os acertos de
+  lugar.
 
 ## Privacidade
 

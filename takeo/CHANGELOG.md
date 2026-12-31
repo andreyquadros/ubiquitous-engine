@@ -6,7 +6,7 @@ Cada entrega ganha uma seção no alto: frases curtas, para quem usa o Takeo, ca
 primeiro em português e depois em inglês.
 -->
 
-## 30 de dezembro de 2026
+## 31 de dezembro de 2026
 
 - A edição automática agora anima os pontos principais do vídeo: números que contam, listas que se montam, antes e depois lado a lado e frases que entram junto com a sua voz.
 - Os destaques são uma primeira versão: alguns dizem pouco, ou dizem algo errado. Leia cada um antes de publicar.
