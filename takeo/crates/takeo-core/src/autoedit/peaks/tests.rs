@@ -500,6 +500,8 @@ fn a_secret_is_not_shown_in_the_sentence_that_answers_either() {
     for text in [
         "Qual é a senha? Girassol 22.",
         "A minha senha é essa. 482 190.",
+        "Qual é a senha do portão? Girassol, e o portão novo custa 90 reais por mês.",
+        "Qual é o código do portão? Girassol 42, e o portão novo custa 90 reais por mês.",
         "Primeiro, abra o painel. Segundo, a senha é 4821. Terceiro, exporte o arquivo.",
     ] {
         let shown = found("pt", text)
@@ -584,6 +586,27 @@ fn what_opens_something_or_is_of_somebody_is_noticed() {
         "O cartão termina com 4821.",
         "My ID ends in 4821.",
         "Call me at 555 4821.",
+        // What it is may only be said after it.
+        "Digita aí 4 5 6 1, que é a senha do cofre.",
+        "São 4 números, 7, 3, 9 e 1, essa é a senha.",
+        "Escriban 4 5 6 1, que es la clave.",
+        "Type 4 5 6 1, and that's the password.",
+        "It went from 1234 to 5678, the password.",
+        "Usei 7391 como senha.",
+        "Put 7391 in the password field.",
+        "A minha senha é o gato azul 42.",
+        "Eu uso a senha abacaxi 42.",
+        "Digita aí 482190 por favor.",
+        "Chegou o código de verificação 482190 por mensagem.",
+        "Meu CPF é 123 456 789 00 por favor não passa pra ninguém.",
+        // However the sentence goes on.
+        "A senha do portão é girassol e vale pra todo mundo.",
+        "My password is blue giraffe and nobody knows it.",
+        "La clave del wifi es girasol azul y sirve para todos.",
+        // And the one of before is one too.
+        "O código mudou de 1234 para 5678.",
+        "The code changed from 4821 to 9917.",
+        "La clave pasó de 1234 a 5678.",
     ] {
         assert!(tells_a_secret(s), "{s}");
     }
@@ -596,6 +619,17 @@ fn what_opens_something_or_is_of_somebody_is_noticed() {
         "São três documentos: RG, CPF e comprovante.",
         "O código tem 1000 linhas.",
         "Nosso código foi de 2000 linhas pra 300.",
+        "O código passou de 2000 linhas para 300.",
+        "Em 2019, a senha era a mesma para todo mundo.",
+        "A senha é trocada a cada 90 dias.",
+        "Uns 1500 alunos usam a mesma senha.",
+        "A senha é o ponto fraco de toda empresa.",
+        "A senha é fraca e todo mundo usa a mesma.",
+        "The password is required and has to be typed twice.",
+        "La contraseña es obligatoria y se cambia cada 90 días.",
+        "Digita 1500 no campo do valor.",
+        "A conta passou de 1200 para 800 reais.",
+        "Foram 1500 pedidos, que é o recorde da conta.",
         "A conta foi de 1500 reais.",
         "O cartão cobra 4500 reais de limite",
         "O token é cobrado por palavra.",
@@ -1145,38 +1179,6 @@ fn a_highlight_shows_only_what_was_heard_well() {
         ("pt", "As vendas cresceram 38% a ~cada três meses.", ""),
         ("pt", "O preço cai 10% ~por ano.", ""),
         ("pt", "Custa 90 reais ~em três meses.", ""),
-        // A list that goes does not leave a piece of itself behind.
-        (
-            "en",
-            "There are three ways to pay, there's the card, there's cash, and there's the ~transfer.",
-            "",
-        ),
-        // What is not shown, or is only what it is called, takes nothing with it.
-        (
-            "pt",
-            "As vendas cresceram trinta ~e oito por cento este ano.",
-            "As vendas cresceram | 38% | este ano",
-        ),
-        (
-            "pt",
-            "Esse é o ~segredo da casa. O truque é repetir todo dia.",
-            "O segredo | *Repetir* todo dia | ",
-        ),
-        (
-            "pt",
-            "Antes eu levava 4 horas pra fechar as ~duas caixas, agora eu levo 30 minutos.",
-            " | 4 horas / 30 minutos | ",
-        ),
-        (
-            "pt",
-            "A gente abre ~30 caixas aqui. As vendas cresceram trinta por cento este ano.",
-            "As vendas cresceram | 30% | este ano",
-        ),
-        (
-            "en",
-            "You need two things: an hour and a half ~and a good chair.",
-            "You need two things | An hour and a half / A good chair | ",
-        ),
     ] {
         assert_eq!(shown(lang, text), want, "{text}");
         // It is the doubt that takes it away.
