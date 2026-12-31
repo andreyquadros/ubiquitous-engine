@@ -840,6 +840,12 @@ impl Halves<'_, '_> {
         // All of it, with the colour on what it comes down to.
         let mut all: Vec<&Tok> = w[from..a.end].to_vec();
         let first = all.len();
+        // "Não é preço | é valor"
+        let mut last = all[first - 1].clone();
+        if last.stop == Stop::Breath {
+            last.stop = Stop::Comma;
+        }
+        all[first - 1] = &last;
         // "Não é sorte. É treino."
         let begins = x[self.then.start];
         let mut lower = begins.clone();

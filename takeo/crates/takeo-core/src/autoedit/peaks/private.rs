@@ -123,7 +123,16 @@ pub fn tell_secrets(all: &[String]) -> Vec<bool> {
 }
 /// When something that must not be shown is said in the video.
 pub fn secrets(all: &[Sentence]) -> Vec<TimeRange> {
-    let hidden = hidden(&all.iter().map(|s| s.words.clone()).collect::<Vec<_>>());
+    let whole: Vec<Vec<&Tok>> = all.iter().map(|s| s.words.clone()).collect();
+    let mut hide = hidden(&whole);
+    // "Minha senha é girassol | quarenta e dois": it was all said before the silence, and it is of the whole.
+    let of = |(i, s): (usize, &Vec<&'_ Tok>)| vec![i; s.split_inclusive(|t| t.rests).count()];
+    let of = whole.iter().enumerate().flat_map(of);
+    let parts = whole.iter().flat_map(|s| s.split_inclusive(|t| t.rests));
+    let parts: Vec<Vec<&Tok>> = parts.map(<[_]>::to_vec).collect();
+    for (i, part) in of.zip(hidden(&parts)) {
+        hide[i] |= part;
+    }
     let time = |s: &Sentence| {
         Some(TimeRange::new(
             s.words.first()?.out.start,
@@ -131,7 +140,7 @@ pub fn secrets(all: &[Sentence]) -> Vec<TimeRange> {
         ))
     };
     all.iter()
-        .zip(hidden)
+        .zip(hide)
         .filter(|x| x.1)
         .filter_map(|x| time(x.0))
         .collect()

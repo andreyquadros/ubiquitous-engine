@@ -1268,6 +1268,54 @@ fn what_is_left_of_a_sentence_that_was_cut_ends_there() {
     }
 }
 
+/// Whoever stops to breathe has not ended the sentence, and a recogniser that writes full stops wrote none there.
+/// For one that never does, or that forgot them for a while, a silence is all that there is. A long one is always
+/// an end.
+#[test]
+fn a_breath_does_not_end_a_sentence() {
+    const BREATH: i64 = 800;
+    let shown = |parts: [&str; 2], pause: i64, forgot: Range<usize>| {
+        let mut n = lesson(&[HELLO, TALK, MORE, TALK, parts[0], parts[1], TALK, MORE, TALK]);
+        for (i, t) in n.told.iter_mut().enumerate() {
+            t.1 = pause;
+            if forgot.contains(&i) {
+                t.0 = t.0.replace(['.', '?'], "");
+            }
+        }
+        let mut r = record(&n, false);
+        r.edit();
+        let all = r.shown().into_iter();
+        all.map(|(_, _, h)| [h.kicker, h.text.replace('\n', " / "), h.detail].join(" | "))
+            .collect::<Vec<_>>()
+            .join(" + ")
+    };
+    let fell = ["O prazo de entrega caiu de 30 dias", "para 2 dias."];
+    let steps = [
+        "São três passos: abrir a caixa,",
+        "medir a peça e chamar o cliente.",
+    ];
+    // A capital letter begins another one.
+    let two = ["O preço caiu 38%", "Neste ano a gente abre outra loja."];
+    let (fall, three) = (
+        "O prazo de entrega | 30 dias / 2 dias | ",
+        "Três passos | Abrir a caixa / Medir a peça / Chamar o cliente | ",
+    );
+    for (parts, pause, forgot, want) in [
+        (fell, BREATH, 0..0, fall),
+        (steps, BREATH, 0..0, three),
+        (two, BREATH, 0..0, "O preço caiu | 38% | "),
+        (fell, BREATH, 0..9, ""),
+        (fell, BREATH, 2..7, ""),
+        (fell, 1300, 0..0, ""),
+    ] {
+        assert_eq!(
+            shown(parts, pause, forgot.clone()),
+            want,
+            "{parts:?} {pause} {forgot:?}"
+        );
+    }
+}
+
 /// "Foto boa, preço com conta e a caixa medida" was once written down as "preso com conta e acacha medida".
 #[test]
 fn a_word_that_was_not_heard_well_is_not_shown() {

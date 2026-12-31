@@ -25,6 +25,8 @@ pub struct Tok {
     loud: f32,
     /// Silence before it, as it was recorded.
     pause: Us,
+    /// Who speaks was silent after it, and the sentence seems to go on.
+    pub rests: bool,
 }
 impl Tok {
     /// Without knowing when it was said.
@@ -53,10 +55,15 @@ impl Tok {
             sure: 1.0,
             loud: 0.0,
             pause: 0,
+            rests: false,
         }
     }
     pub fn is_number(&self) -> bool {
         self.text.contains(|c: char| c.is_ascii_digit())
+    }
+    /// Whether a sentence ends with it, or may: who looks for a reason to show nothing looks at both.
+    fn may_end(&self) -> bool {
+        self.stop.ends() || self.rests
     }
 }
 /// How often a text has one of the words with which a meaning turns around: "nunca", "sem", "é mito".
@@ -68,6 +75,8 @@ pub fn turns(text: &str, lang: &Lang) -> usize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
     None,
+    /// Only a silence, with nothing written. It parts what is said like a comma, and is not read as one.
+    Breath,
     Comma,
     End,
     Question,
@@ -87,30 +96,74 @@ impl Stop {
 pub fn words_of(r: &Run, spoken: &[Spoken], levels: Option<(&LevelTrack, Us)>, lang: &Lang) -> Vec<Tok> {
     /// Faster than this nobody understands it.
     const FASTEST: f64 = 1.6;
-    /// Not every recogniser writes full stops.
     const SILENCE: Us = 700 * MS;
+    /// To breathe takes less. After more than this something else begins.
+    const BREATH: Us = 1200 * MS;
+    /// Not every recogniser writes full stops, and one that does may forget them for a while: nobody says a
+    /// sentence of more words than this.
+    const WORDS: usize = 40;
     /// Nobody ends a sentence there: "nunca… misture estas três coisas".
     const WAITS: &str = "não|nunca|jamais|nem|sem|not|never|dont|doesnt|didnt|cant|couldnt|wont|wouldnt|\
                          shouldnt|without|no|jamás|ni|sin";
+    let ends = |w: &Spoken| Tok::written(&w.text).stop.ends();
+    let full: Vec<usize> = (0..spoken.len()).filter(|i| ends(&spoken[*i])).collect();
+    // Whether the sentence of word `i` ends with a full stop, and not long after the one before.
+    let written = |i: usize| {
+        let n = full.partition_point(|e| *e < i);
+        let from = n.checked_sub(1).map_or(0, |n| full[n] + 1);
+        full.get(n).is_some_and(|to| to + 1 - from <= WORDS)
+    };
+    // "38 | por cento", "cento | e vinte reais": it is one amount.
+    let counts = |t: &Tok| t.is_number() || lang.counts(&t.key);
+    let next = |i: usize| spoken.get(i).map(|w| Tok::written(&w.text));
+    let of_it = |i: usize| {
+        let Some(t) = next(i) else { return false };
+        let and = lang.is(&t.key, lang.and);
+        lang.is(&t.key, lang.money)
+            || lang.is(&t.key, lang.time)
+            || lang.is(&t.key, "percent")
+            || lang.is(&t.key, "por|per") && next(i + 1).is_some_and(|t| lang.is(&t.key, "cento|ciento|cent"))
+            || and && next(i + 1).is_some_and(|t| counts(&t) || lang.is(&t.key, lang.half))
+    };
     let mut v: Vec<Tok> = vec![];
     let mut before: Option<Us> = None;
     // "O segredo é treinar com calma | e sem pressa. | Depois…": the full stop may be in what was cut.
     let mut ended = false;
-    for w in spoken {
+    for (i, w) in spoken.iter().enumerate() {
         let pause = before.map_or(0, |b| (w.at.start - b).max(0));
         before = Some(w.at.end);
         let place = r.place(w.at).filter(|_| r.src.overlaps(&w.at));
         let Some(p) = place.filter(|p| p.kept * 2 >= w.at.len() && p.max_speed <= FASTEST) else {
-            ended |= Tok::written(&w.text).stop.ends();
+            ended |= ends(w);
             continue;
         };
-        if std::mem::take(&mut ended) || pause >= SILENCE {
+        let stopped = std::mem::take(&mut ended);
+        if stopped || pause >= SILENCE {
             // "I don't know what that is in, like, real life terms": who heard a comma there heard it go on.
             let goes_on = w.text.starts_with(char::is_lowercase);
             let open = |t: &Tok| lang.is(&t.key, WAITS) || t.stop == Stop::Comma && lang.is(&t.key, OPEN);
+            // "O prazo caiu de 30 dias | para 2 dias": so did who writes full stops and wrote none.
+            let breath = goes_on && !stopped && pause < BREATH && written(i);
             let ends = |t: &&mut Tok| !t.stop.ends() && !(goes_on && open(t));
-            if let Some(last) = v.last_mut().filter(ends) {
-                last.stop = Stop::End;
+            match v.last_mut().filter(ends) {
+                Some(last) if !breath => last.stop = Stop::End,
+                Some(last) => {
+                    let one = lang.is(&last.key, OPEN) || counts(last) && of_it(i);
+                    // "Girassol, né, | e…": that is not kept, and the silence is.
+                    for i in (0..v.len()).rev() {
+                        let after = i == 0 || v[i - 1].stop.is_some();
+                        let t = &mut v[i];
+                        t.rests = true;
+                        if t.stop.is_none() && !one {
+                            t.stop = Stop::Breath;
+                        }
+                        let noise = lang.is(&t.key, lang.fillers) || after && lang.is(&t.key, lang.apart);
+                        if !noise || i > 0 && v[i - 1].stop.ends() {
+                            break;
+                        }
+                    }
+                }
+                None => {}
             }
         }
         // Its first letters may be in a cut: it is said when the rest is heard.
@@ -475,13 +528,18 @@ pub fn sentences<'a>(words: &'a [Tok], plan: &TakePlan, lang: &Lang) -> Vec<Sent
         }
         // "Vamos supor, né, que o produto custa 50 reais": nothing of it is so. After "imagina a seguinte
         // situação" comes the whole of it.
-        let lead = (k.iter()).take_while(|w| lang.is(w, lang.leads) || lang.is(w, lang.fillers));
-        let lead = lead.count();
-        let supposed = takes(lang.supposes, &k).or_else(|| takes(lang.supposes, &k[lead..]));
-        if supposed.is_some() || supposing {
-            doubts.push((at, 8.0));
+        let mut i = 0;
+        for part in s.split_inclusive(|t| t.rests) {
+            let k = &k[i..];
+            let lead = (k.iter()).take_while(|w| lang.is(w, lang.leads) || lang.is(w, lang.fillers));
+            let lead = lead.count();
+            let supposed = takes(lang.supposes, k).or_else(|| takes(lang.supposes, &k[lead..]));
+            if supposed.is_some() || supposing {
+                doubts.push((TimeRange::new(part[0].at.start, at.end), 8.0));
+            }
+            supposing = supposed.is_some() && part.len() <= 5;
+            i += part.len();
         }
-        supposing = supposed.is_some() && s.len() <= 5;
         // "Assistir não é aprender, né?" asks nothing, and "isso se chama o quê, gente?" does.
         const CALLED: &str =
             "gente|pessoal|galera|moçada|turma|guys|folks|everyone|everybody|chicos|chicas|amigos";
@@ -522,7 +580,7 @@ pub fn taken_back(words: &[Tok], lang: &Lang) -> Vec<TimeRange> {
     let sentence = |i: usize| {
         (0..i.saturating_sub(1))
             .rev()
-            .find(|i| words[*i].stop.ends())
+            .find(|i| words[*i].may_end())
             .map_or(0, |i| i + 1)
     };
     let mut take = |r: Range<usize>| {
@@ -554,18 +612,18 @@ pub fn taken_back(words: &[Tok], lang: &Lang) -> Vec<TimeRange> {
         // "Yeah, right.", all of it.
         let all = || {
             let end = (start..words.len())
-                .find(|i| words[*i].stop.ends())
+                .find(|i| words[*i].may_end())
                 .unwrap_or(end - 1)
                 + 1;
             let k: Vec<&str> = words[start..end].iter().map(|t| t.key.as_str()).collect();
-            let begins = start == 0 || words[start - 1].stop.ends();
+            let begins = start == 0 || words[start - 1].may_end();
             begins && k.len() <= 6 && takes(lang.denies, &k) == Some(k.len())
         };
         // "…, dizem eles", "…, só que ninguém sabe de onde saiu esse número". A sentence that begins like
         // that tells something of its own when it goes on: "segundo o fabricante, …".
         let refuted = || {
-            let short = end - start <= 8 && words[end - 1].stop.ends() && !k.contains(&"que");
-            let own = words.get(start.wrapping_sub(1)).is_some_and(|t| t.stop.ends()) && !short;
+            let short = end - start <= 8 && words[end - 1].may_end() && !k.contains(&"que");
+            let own = words.get(start.wrapping_sub(1)).is_some_and(Tok::may_end) && !short;
             let skip = (k.iter())
                 .take_while(|k| lang.is(k, lang.leads) || lang.is(k, lang.fillers) || lang.is(k, lang.apart))
                 .count();
@@ -586,8 +644,8 @@ pub fn taken_back(words: &[Tok], lang: &Lang) -> Vec<TimeRange> {
         }
         // "Levou 40 dias pra chegar. 45, a Camila tá falando aqui que foi 45"
         let value = |i: usize| words.get(i)?.key.parse::<f64>().ok();
-        let instead =
-            start > 0 && words[start - 1].stop == Stop::End && end == start + 1 && value(end).is_none();
+        let after = |t: &Tok| t.may_end() && t.stop != Stop::Question;
+        let instead = start > 0 && after(&words[start - 1]) && end == start + 1 && value(end).is_none();
         if let Some(b) = value(start).filter(|b| instead && *b >= 4.0) {
             let last = before.clone().rev().find_map(|i| Some((i, value(i)?)));
             if let Some((i, _)) = last.filter(|(_, a)| *a != b && (a / 2.0..=a * 2.0).contains(&b)) {
@@ -988,7 +1046,7 @@ fn write(s: &[&Tok], marked: Range<usize>, capital: bool) -> String {
         }
         if t.stop == Stop::Question {
             out.push('?');
-        } else if t.stop.is_some() && i + 1 < s.len() {
+        } else if t.stop.is_some() && t.stop != Stop::Breath && i + 1 < s.len() {
             out.push(',');
         }
     }

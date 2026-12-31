@@ -2507,3 +2507,62 @@ en: There are three plans: basic, pro, and the best, no limits at all.
 = Three plans | Basic / Pro / The best |
 en: There are three rooms: the small one, the big one, and the best, with a view.
 = Three rooms | Small one / Big one / Best |
+
+# Who stops to breathe goes on with the sentence, and it is read as a whole. A reason to show nothing is looked for on
+# both sides of the silence.
+pt: O prazo de entrega caiu de 30 dias hum hum hum para 2 dias.
+= O prazo de entrega | 30 dias / 2 dias |
+pt: O curso custa cento hum hum hum e vinte reais.
+= O curso custa | R$ 120 |
+pt: As vendas cresceram 38 hum hum hum por cento em um ano.
+= As vendas cresceram | 38% | em um ano
+pt: Se você pagar à vista hum hum hum custa 90 reais.
+= Se você pagar à vista, custa | R$ 90 |
+pt: A garantia é de 10 anos hum hum hum mas só no motor.
+! A garantia é de | 10 anos | mas só no motor
+pt: O segredo é nunca misturar hum hum hum estas três coisas.
+= O segredo | Nunca *misturar* estas três coisas |
+pt: Não é preço hum hum hum é valor.
+=  | Não é preço, é *valor* |
+pt: São três passos: abrir a caixa, hum hum hum medir a peça hum hum hum e chamar o cliente.
+= Três passos | Abrir a caixa / Medir a peça / Chamar o cliente |
+pt: São três passos: abrir a caixa hum hum hum de papelão, medir a peça e chamar o cliente.
+- nothing
+pt: O segredo é treinar com calma hum hum hum e sem pressa.
+= O segredo | Treinar com calma e sem *pressa* |
+en: The secret is to never mix um uh um uh these three things.
+= The secret | Never mix these three *things* |
+en: If you pay in cash um uh um uh it costs 90 dollars.
+= If you pay in cash, it costs | $90 |
+es: El precio bajó de 30 euros eh em eh em a 2 euros.
+= El precio | 30 euros / 2 euros |
+pt: As vendas cresceram hum hum hum trinta por cento dos clientes voltaram.
+=  | 30% | dos clientes voltaram
+pt: O preço caiu 38% hum hum hum neste ano a gente abre outra loja.
+= O preço caiu | 38% |
+pt: Você precisa de três coisas: ovos, leite e farinha hum hum hum e o João gostou muito.
+= Você precisa de três coisas | Ovos / Leite / Farinha |
+pt: 90% das pessoas desistem hum hum hum só que não.
+- nothing
+pt: As vendas cresceram 38% este ano hum hum hum não, foram 30%.
+! Foram | 30% |
+pt: A conta é fácil hum hum hum vamos imaginar que o prazo caiu de 30 dias para 2 dias.
+- nothing
+en: Our sales went up 38% this year um uh um uh not really.
+- nothing
+es: El curso cuesta 50 euros eh em eh em es broma.
+- nothing
+pt: São três passos: abrir o site, digitar a senha que é girassol hum hum hum e clicar em entrar.
+- nothing
+pt: Não esqueçam que a senha é girassol hum hum hum e ela vale pra todo mundo.
+- nothing
+pt: Meu CPF é 123.456.789-00 hum hum hum por favor não passa pra ninguém.
+- nothing
+en: Don't forget that the password is sunflower um uh um uh and it works for everyone.
+- nothing
+en: What's the password? Blue cat 42 um uh um uh don't tell anybody.
+- nothing
+es: La clave del wifi es girasol azul eh em eh em por favor no se la pasen a nadie.
+- nothing
+pt: Não esqueçam a senha hum hum hum girassol e ela vale pra todo mundo.
+- nothing
