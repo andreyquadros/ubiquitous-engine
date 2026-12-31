@@ -429,8 +429,6 @@ pt: Primeiro eu fui lá na loja e segundo eu não comprei nada.
 # What goes over a number, and beside it.
 pt: O pão francês quentinho da manhã pra mim não custa nem 1 real.
 = Pra mim não custa nem | R$ 1 |
-pt: A gente fez a conta e viu que o custo por peça era de 40 reais.
-! O custo por peça era de | R$ 40 |
 pt: O negócio é que o custo por peça era de 40 reais.
 ! O custo por peça era de | R$ 40 |
 pt: A diferença entre um e outro é de 1.200 reais.
@@ -444,9 +442,9 @@ pt: O frete ficou mais caro que o produto, foi 89 e 90 de frete num negócio de 
 pt: Esse lanche reforçado que eu vendo todo dia com ovo custa 8 reais.
 - nothing
 en: The average of all the people in that diner is over 900 thousand dollars.
-- nothing
+= The average of all the people in that diner is over | $900,000 |
 pt: O preço da farinha e do açúcar lá no centro é de 40 reais.
-- nothing
+= O preço da farinha e do açúcar lá no centro é de | R$ 40 |
 pt: A turma dos 20 fica por 40 minutos.
 ! A turma dos | 20 | fica por 40 minutos
 pt: Levando 2 camisetas de 50 reais, sai por 80.
@@ -702,7 +700,7 @@ pt: O frete é grátis pra quem é cliente há mais de um ano e meio.
 pt: Pagar cento e vinte por mês é melhor do que mil e duzentos de uma vez.
 - nothing
 pt: O frete é grátis, porém o prazo de entrega é de quinze a vinte dias úteis pra região Norte.
-=  | O frete é *grátis* |
+- nothing
 pt: Se for a sua primeira compra, o frete é grátis.
 =  | Se for a sua primeira compra, o frete é *grátis* |
 pt: Nas compras acima de cem reais, a entrega é grátis.
@@ -1064,7 +1062,7 @@ pt: E olha, é muita gente, tá, tem uma pesquisa aí que mais de 70% dos brasil
 pt: São 200 por mês, então dá 2.400 por ano.
 !  | 2.400 | por ano
 pt: Troca o óleo todo mês, se você faz entrega é mil, 1.500 no máximo.
-!  | 1.500 | no máximo
+- nothing
 en: And how much was left? 85 cents.
 = How much was left? | 85 cents |
 en: The kitchen, with the counter and the sink and all of that, was $4,000.
@@ -1146,7 +1144,7 @@ es: El arreglo cuesta 300 euros, pero depende mucho del coche.
 pt: Aqueles 190 por dia viraram uns 35, e mesmo esses 35 a gente dá pra uma casa de idosos.
 =  | 190 / 35 | por dia
 pt: A segunda é prazo, é, a gente vai parar de prometer 3 dias, acabou 3 dias, agora é 5 dias úteis, pra todo mundo, sem exceção.
-=  | 3 dias / 5 dias úteis |
+=  | 3 dias / 5 dias úteis | pra todo mundo
 pt: Tem dor que não é pra ficar vendo vídeo, é pra ir no médico.
 = Tem dor | Pra ficar vendo vídeo / Pra ir no médico |
 en: It's not 5 days, it's 5 business days, there's a difference.
@@ -1338,7 +1336,7 @@ pt: Aí são quatro partes, só isso, quem vai te pagar, o que que você fez, qu
 pt: Cada tarefa tem três status: pronto, em andamento e atrasado.
 !  | Cada tarefa tem três *status*, pronto, em andamento e atrasado |
 pt: São 2 coisas. 1, abrir a conta. 2, depositar.
-!  | São 2 *coisas* |
+!  | São *2* coisas |
 
 # The small line says what was said, and not more.
 pt: O que pouca gente sabe é que o primeiro mês é por nossa conta.
@@ -1512,7 +1510,7 @@ pt: São três quartos, uma sala, uma cozinha e um banheiro.
 pt: Nessa casa são três quartos, uma sala, uma cozinha e um banheiro.
 ! Nessa casa são | 3 quartos |
 pt: Gente, os ingredientes são três ovos, leite, farinha e açúcar, tudo bem simples, né.
-! Os ingredientes são | 3 ovos |
+- nothing
 pt: Na barra são três botões, gravar, pausar e parar.
 ! Na barra são | 3 botões |
 pt: Pra começar são só quatro comandos, abrir, salvar, desfazer e fechar.
@@ -1520,7 +1518,7 @@ pt: Pra começar são só quatro comandos, abrir, salvar, desfazer e fechar.
 en: There were three kids, a dog, a cat and a bird.
 - nothing
 en: The ingredients are three eggs, milk, flour and butter.
-! The ingredients are | 3 eggs |
+- nothing
 en: In this house there are three bedrooms, a kitchen, a bathroom and a garage.
 ! In this house there are | 3 bedrooms |
 es: Para la masa son tres huevos, leche, harina y azúcar.
@@ -1580,7 +1578,7 @@ pt: Eu comprei uma câmera, que custou 900 reais.
 pt: Eu contratei um contador, que custa 400 reais por mês.
 = Eu contratei um contador, que custa | R$ 400 | por mês
 en: The rent, not counting power, costs 900 dollars.
-= Costs | $900 |
+- nothing
 en: The trip, just the flight, cost 900 dollars.
 =  | $900 |
 en: The study we did cost 5,000 dollars.
@@ -1896,7 +1894,7 @@ pt: Você economiza 20 ou 30 por cento na conta de luz.
 pt: Você economiza de 20 a 30 por cento na conta de luz.
 =  | Você economiza de *20 a 30 por cento* na conta de luz |
 pt: As vendas subiram 20 por cento em 2023 e 30 por cento em 2024.
-! As vendas subiram | 20% |
+! As vendas subiram | 20% | em 2023
 pt: Eles cobram um ou dois por cento de taxa.
 !  | Eles cobram um ou dois por cento de *taxa* |
 en: Rates went up .25 percent this year.
@@ -2068,7 +2066,7 @@ pt: Essa receita rende três porções. Primeiro, doure a cebola. Depois, junte 
 pt: São quatro portas, ar, direção, vidro e trava.
 !  | São quatro portas, ar, direção, vidro e *trava* |
 es: Los tres pasos son sencillos, abres la app, eliges la foto y listo.
-!  | 3 pasos | son sencillos
+- nothing
 pt: São três coisas: preço, prazo, ou seja, tempo, e garantia.
 !  | São três coisas, preço, prazo, ou seja, *tempo*, e garantia |
 pt: Nunca esqueça essas três coisas: respirar, beber água e dormir.
@@ -2366,7 +2364,7 @@ en: You fail if you go backwards: first you paint the wall, then you add the pri
 en: You can't go wrong: first you mix the eggs, then you add the flour and finally you bake it.
 =  | Mix the eggs / Add the flour / Bake it |
 pt: São três coisas: preço, prazo e coisas assim.
-!  | São três coisas, preço, prazo e *coisas* assim |
+!  | São três coisas, preço, *prazo* e coisas assim |
 es: Son tres cosas: precio, plazo y así sucesivamente.
 !  | Son tres cosas, precio, plazo y así *sucesivamente* |
 en: There are three things: price, time and everything else.
@@ -2472,7 +2470,7 @@ es: No, cobramos 50 dólares por el envío.
 pt: Ainda não, faltam três coisas: a tela, a bateria e o cabo.
 = Faltam três coisas | Tela / Bateria / Cabo |
 pt: Quem não quer, claro, paga 50 reais por mês.
-=  | R$ 50 | por mês
+= Paga | R$ 50 | por mês
 pt: Por que não, então, gastar 50 reais por mês?
 - nothing
 
@@ -2542,7 +2540,7 @@ en: The traffic cannot be predicted, with 100% certainty.
 es: El tráfico no se puede predecir, con el 100% de certeza.
 - nothing
 pt: Se você não tem conta, com 50 reais você abre uma.
-!  | R$ 50 |
+- nothing
 pt: Sabe aquele vaso lindo que você ganha de aniversário, a água fica parada lá no fundo.
 - nothing
 pt: O feito ganha do perfeito.
@@ -2569,17 +2567,17 @@ pt: Se você pagar à vista hum hum hum custa 90 reais.
 pt: A garantia é de 10 anos hum hum hum mas só no motor.
 ! A garantia é de | 10 anos | mas só no motor
 pt: O segredo é nunca misturar hum hum hum estas três coisas.
-= O segredo | Nunca *misturar* estas três coisas |
+= O segredo | Nunca misturar estas *três* coisas |
 pt: Não é preço hum hum hum é valor.
 =  | Não é preço, é *valor* |
 pt: São três passos: abrir a caixa, hum hum hum medir a peça hum hum hum e chamar o cliente.
 = Três passos | Abrir a caixa / Medir a peça / Chamar o cliente |
 pt: São três passos: abrir a caixa hum hum hum de papelão, medir a peça e chamar o cliente.
-- nothing
+= Três passos | Abrir a caixa de papelão / Medir a peça / Chamar o cliente |
 pt: O segredo é treinar com calma hum hum hum e sem pressa.
 = O segredo | Treinar com calma e sem *pressa* |
 en: The secret is to never mix um uh um uh these three things.
-= The secret | Never mix these three *things* |
+= The secret | Never mix these *three* things |
 en: If you pay in cash um uh um uh it costs 90 dollars.
 = If you pay in cash, it costs | $90 |
 es: El precio bajó de 30 euros eh em eh em a 2 euros.
@@ -2593,7 +2591,7 @@ pt: Você precisa de três coisas: ovos, leite e farinha hum hum hum e o João g
 pt: 90% das pessoas desistem hum hum hum só que não.
 - nothing
 pt: As vendas cresceram 38% este ano hum hum hum não, foram 30%.
-! Foram | 30% |
+= Foram | 30% |
 pt: A conta é fácil hum hum hum vamos imaginar que o prazo caiu de 30 dias para 2 dias.
 - nothing
 en: Our sales went up 38% this year um uh um uh not really.
@@ -2615,10 +2613,2663 @@ es: La clave del wifi es girasol azul eh em eh em por favor no se la pasen a nad
 pt: Não esqueçam a senha hum hum hum girassol e ela vale pra todo mundo.
 - nothing
 pt: As vendas cresceram 38% este ano hum hum hum errei, foram 30%.
-! Foram | 30% |
+= Foram | 30% |
 en: Sales grew 38% this year, my mistake, it was 30%.
 =  | 30% |
 es: Las ventas crecieron 38% este año, me equivoqué, fueron 30%.
 ! Fueron | 30% |
 pt: Eu errei 3 vezes na prova e tirei 5.
 ! Eu errei | 3 vezes | na prova
+
+# An amount that a silence cuts in two, or parts from what it is of, is one.
+pt: A gente economizou hum hum hum 12 mil reais por mês.
+= A gente economizou | R$ 12 mil | por mês
+en: We saved um uh um uh 12 thousand dollars last year.
+= We saved | $12,000 | last year
+pt: O nosso time tem hum hum hum 14 pessoas.
+! O nosso time tem | 14 pessoas |
+pt: As vendas cresceram hum hum hum 38% dos clientes voltaram.
+=  | 38% | dos clientes voltaram
+pt: Custa 38 reais hum hum hum por mês.
+= Custa | R$ 38 | por mês
+en: It costs 90 dollars um uh um uh a month.
+= It costs | $90 | a month
+es: Cuesta 90 euros eh em eh em al mes.
+= Cuesta | 90 euros | al mes
+pt: O jantar custa 12 reais hum hum hum e 50 centavos.
+= O jantar custa | R$ 12,50 |
+pt: O jantar custa 12 reais hum hum hum e 50 centavos vão para a caixinha.
+= O jantar custa | R$ 12 |
+pt: O curso custa 200 reais hum hum hum e 2 anos de acesso estão incluídos.
+= O curso custa | R$ 200 |
+pt: A prova dura 3 horas hum hum hum e meia.
+! A prova dura | 3 horas e meia |
+pt: Só 3 hum hum hum em cada 10 clientes voltam.
+=  | 3 em cada 10 clientes | voltam
+en: Only 3 um uh um uh out of every 10 customers come back.
+=  | 3 out of every 10 customers | come back
+pt: O preço caiu de 90 hum hum hum para 60 reais.
+= O preço | R$ 90 / R$ 60 |
+pt: Custa entre 100 hum hum hum e 200 reais.
+=  | Custa entre *100 e 200 reais* |
+pt: Um curso de 40 aulas hum hum hum e 20 pessoas já terminaram.
+!  | Um curso de 40 aulas, e 20 pessoas já *terminaram* |
+pt: O ingresso custa 90 hum hum hum e 10 pessoas já compraram.
+= O ingresso custa | R$ 90 |
+pt: O plano custa 30 hum hum hum dias depois ele sobe para 60 reais.
+= O plano custa | R$ 30 |
+pt: O prazo caiu de 30 dias hum hum hum hoje são 14 pessoas.
+! Hoje são | 14 pessoas |
+en: Sales grew by um uh um uh twenty percent.
+= Sales grew by | 20% |
+es: Bajamos los costos eh em eh em un 20 por ciento.
+= Bajamos los costos un | 20% |
+
+# What is only named goes on with what is told of it.
+pt: Um desconto de 50% hum hum hum não resolve um produto ruim.
+= Um desconto de | 50% | não resolve um produto ruim
+en: A 50% discount um uh um uh won't fix a bad product.
+=  | 50% | discount won't fix a bad product
+es: Un video de 40 minutos eh em eh em nadie lo ve hasta el final.
+! Un video de | 40 minutos | nadie lo ve hasta el final
+pt: 80% das invasões hum hum hum começam com uma senha fraca.
+=  | 80% | das invasões começam com uma senha fraca
+pt: Dois terços do planeta hum hum hum são cobertos por água.
+!  | Dois terços do planeta são cobertos por *água* |
+en: A debt of 5 thousand dollars um uh um uh turns into 20 thousand in two years.
+= A debt | $5,000 / $20,000 | in two years
+pt: O nosso plano de 90 reais hum hum hum não tem fidelidade.
+= O nosso plano de | R$ 90 | não tem fidelidade
+pt: 40 alunos hum hum hum a sala ficou pequena.
+- nothing
+pt: Vendemos 12 hum hum hum cursos em um dia.
+- nothing
+pt: O curso tem 40 hum hum hum aulas.
+! O curso tem | 40 aulas |
+
+# More of the same sentence: where and when, what for, than what, what it is of.
+pt: O frete é grátis hum hum hum na primeira compra.
+!  | O frete é grátis na primeira *compra* |
+en: Sales grew 38% um uh um uh in one year.
+= Sales grew | 38% | in one year
+es: Las ventas crecieron 38% eh em eh em en un año.
+= Las ventas crecieron | 38% | en un año
+pt: As vendas cresceram 38% hum hum hum em 2023 hum hum hum a gente abriu outra loja.
+- nothing
+pt: As vendas cresceram 38% hum hum hum por isso eu não paro.
+= As vendas cresceram | 38% |
+pt: As vendas cresceram 38% hum hum hum no caso da loja nova foi menos.
+= As vendas cresceram | 38% |
+en: Sales grew 38% um uh um uh in fact it was a great year.
+= Sales grew | 38% |
+pt: Precisa de 2 mil reais hum hum hum pra começar.
+= Precisa de | R$ 2 mil | pra começar
+en: You need 2 thousand dollars um uh um uh to start.
+= You need | $2,000 | to start
+en: You need 2 thousand dollars um uh um uh to be clear that is a lot.
+= You need | $2,000 |
+pt: Você aprende mais errando hum hum hum do que assistindo aula.
+!  | Você aprende mais errando do que assistindo *aula* |
+en: Doing it is better um uh um uh than watching it.
+!  | *Doing* it is better than watching it |
+pt: Você só paga 90 reais hum hum hum se fechar o contrato hoje.
+= Você só paga | R$ 90 | se fechar o contrato hoje
+pt: O segredo é fazer um produto hum hum hum que as pessoas querem mostrar.
+= O segredo | Fazer um produto que as pessoas querem *mostrar* |
+pt: O curso tem 40 aulas hum hum hum que maravilha.
+= O curso tem | 40 aulas |
+en: The secret is to build something um uh um uh that people want to share.
+= The secret | Build something that people want to *share* |
+en: The course costs 90 dollars um uh um uh that takes courage.
+= The course costs | $90 |
+pt: O segredo é cuidar da qualidade hum hum hum do atendimento.
+= O segredo | Cuidar da qualidade do *atendimento* |
+pt: O curso tem 40 aulas hum hum hum de repente você termina em um mês.
+= O curso tem | 40 aulas |
+pt: Esquece essa história hum hum hum de que você precisa de 10 mil reais pra começar.
+- nothing
+pt: Vendemos 300 bolos hum hum hum de 10 clientes, 3 voltam.
+=  | 3 de 10 clientes | voltam
+pt: Nunca misture hum hum hum estas três coisas.
+- nothing
+en: Never mix um uh um uh these three things.
+!  | Never mix these *three* things |
+
+# What a sentence is about, and what is told of it after a silence.
+pt: O segredo do sucesso hum hum hum é acordar cedo.
+= O segredo | Acordar *cedo* |
+en: The most important thing um uh um uh is to listen first.
+= The most important thing | Listen *first* |
+es: La clave del éxito eh em eh em es la constancia.
+= La clave | La *constancia* |
+pt: Uma ideia simples hum hum hum vale mais que uma complicada.
+- nothing
+pt: Gente hum hum hum é muito fácil.
+- nothing
+en: The first impression um uh um uh matters more than the price.
+- nothing
+en: The best camera um uh um uh is the one you have with you.
+- nothing
+pt: O curso tem 40 aulas hum hum hum é muito conteúdo.
+= O curso tem | 40 aulas |
+
+# Who says "if", "when", "for" or "out of" is not done yet.
+en: If you pay in cash um uh um uh you save 90 dollars.
+= If you pay in cash, you save | $90 |
+es: Si pagas al contado eh em eh em cuesta 90 euros.
+= Si pagas al contado, cuesta | 90 euros |
+pt: Quando você compra 3 hum hum hum o quarto é grátis.
+=  | Quando você compra 3, o quarto é *grátis* |
+pt: Para cada real investido hum hum hum a gente ganhou 36 reais.
+!  | Para cada real investido, a gente ganhou 36 *reais* |
+pt: De cada 10 clientes hum hum hum 3 voltam no mês seguinte.
+=  | 3 de cada 10 clientes | voltam no mês seguinte
+en: Out of every 10 companies um uh um uh 6 close within 5 years.
+=  | 6 out of every 10 companies | close within 5 years
+pt: Pra passar na prova hum hum hum você precisa de 21 pontos.
+= Pra passar na prova, você precisa de | 21 pontos |
+pt: Na primeira compra hum hum hum o frete é grátis.
+=  | Na primeira compra, o frete é *grátis* |
+pt: Se você fechar hoje, hum hum hum nesta semana hum hum hum você paga 90 reais.
+= Você paga | R$ 90 |
+pt: A loja vende bem no Natal hum hum hum o resto do ano é parado.
+- nothing
+
+# And what changes what was said, or stands against it.
+pt: O frete é grátis hum hum hum mas só na primeira compra.
+=  | O frete é grátis, mas só na primeira *compra* |
+en: Shipping is free um uh um uh but only on your first order.
+=  | Shipping is free, but only on your first *order* |
+es: El envío es gratis eh em eh em pero solo en la primera compra.
+=  | El envío es gratis, pero solo en la primera *compra* |
+pt: O curso custa 90 reais hum hum hum a não ser que você já seja aluno.
+= O curso custa | R$ 90 | a não ser que você já seja aluno
+en: It costs 90 dollars um uh um uh unless you are a student.
+= It costs | $90 | unless you are a student
+pt: Levava 4 horas hum hum hum e agora leva 20 minutos.
+=  | 4 horas / 20 minutos |
+en: The limit used to be 5 thousand a day um uh um uh now it's one thousand.
+= The limit | 5,000 / 1,000 | a day
+pt: Antes eu pagava 100 reais hum hum hum agora eu tenho 30 alunos.
+! Eu tenho | 30 alunos |
+pt: Assistir não é aprender hum hum hum praticar é.
+=  | Assistir não é *aprender* |
+en: The gym costs 90 dollars a month um uh um uh which nobody uses.
+= The gym costs | $90 | a month
+
+# "And" goes on with what is short, when nothing is told after it.
+pt: O segredo é treinar com calma hum hum hum e sem pressa hum hum hum você chega lá.
+= O segredo | Treinar com *calma* |
+pt: Você paga uma vez hum hum hum e usa pra sempre.
+!  | Você paga uma vez e usa pra *sempre* |
+en: Passwords leak all the time um uh um uh and that's dangerous.
+- nothing
+pt: Subimos o preço de 20 para 45 dólares hum hum hum e ninguém reclamou.
+! Subimos o preço de 20 para | 45 dólares |
+pt: São três passos: abrir o projeto, escolher o formato hum hum hum e por fim salvar.
+= Três passos | Abrir o projeto / Escolher o formato / Salvar |
+pt: Primeiro você abre o projeto, depois escolhe o formato hum hum hum e por fim você salva.
+=  | Abre o projeto / Escolhe o formato / Salva |
+
+# The next one of the things that were announced, and the last one.
+pt: São três passos: abrir a caixa hum hum hum medir a peça hum hum hum e chamar o cliente.
+= Três passos | Abrir a caixa / Medir a peça / Chamar o cliente |
+pt: Três coisas: preço hum hum hum prazo hum hum hum e garantia.
+= Três coisas | Preço / Prazo / Garantia |
+pt: São dois passos: abrir o site hum hum hum e entrar com a sua conta.
+= Dois passos | Abrir o site / Entrar com a sua conta |
+pt: Você só precisa de duas coisas hum hum hum um microfone perto da boca hum hum hum e um quarto sem eco.
+= Você só precisa de duas coisas | Um microfone perto da boca / Um quarto sem eco |
+pt: A empresa tem quatro áreas: vendas, marketing, financeiro hum hum hum e recursos humanos hum hum hum e cada uma tem um líder.
+= A empresa tem quatro áreas | Vendas / Marketing / Financeiro / Recursos humanos |
+pt: São três passos: abrir a caixa hum hum hum a tampa é dura, medir a peça e chamar o cliente.
+!  | 3 passos |
+es: Son tres pasos, abrir, revisar y firmar, bueno, cuatro.
+- nothing
+
+# Two sentences are two, whoever wrote no full stop between them.
+pt: O segredo é a constância hum hum hum resultado vem com o tempo.
+= O segredo | A *constância* |
+en: The most important thing is the title um uh um uh nobody clicks on a bad one.
+= The most important thing | The *title* |
+es: El problema es el precio eh em eh em el producto se vende solo.
+= El problema | El *precio* |
+pt: O plano básico custa 50 reais hum hum hum o completo custa 90.
+= O completo custa | R$ 90 |
+pt: Preço atrai hum hum hum atendimento segura.
+- nothing
+en: Photos sell um uh um uh text explains.
+- nothing
+pt: A regra é uma só hum hum hum ninguém sai sem resposta.
+- nothing
+pt: As vendas cresceram 38% este ano hum hum hum sabe por quê?
+= As vendas cresceram | 38% | este ano
+pt: O segredo é treinar todo dia hum hum hum concorda comigo?
+= O segredo | *Treinar* todo dia |
+pt: O preço dobrou em um ano, hum hum hum acredita?
+=  | O preço *dobrou* em um ano |
+
+# What the half before the silence says is not so is not told as if it were.
+pt: A gente nunca cobrou hum hum hum 50 reais por isso.
+= A gente nunca cobrou | R$ 50 |
+en: I don't think um uh um uh you need 10 thousand dollars.
+- nothing
+es: Nadie necesita eh em eh em 10 mil euros para empezar.
+= Nadie necesita | 10 mil euros | para empezar
+pt: Não tem segredo hum hum hum o curso custa 90 reais.
+= O curso custa | R$ 90 |
+en: Nobody needs um uh um uh 3 monitors to work.
+- nothing
+
+# What is taken back after a silence, and what everybody says.
+pt: O curso custa 50 reais né hum hum hum gente, é mentira.
+- nothing
+pt: O curso custa 50 reais, viu, hum hum hum olha, é brincadeira.
+- nothing
+pt: O curso custa 50 reais hum hum hum será?
+- nothing
+pt: O curso tem 40 aulas hum hum hum é o que dizem.
+- nothing
+pt: O curso tem 40 aulas. É o que dizem por aí.
+- nothing
+en: The course has 40 lessons. That's what some of them claim.
+- nothing
+en: I wake up at 5. That's what I do every day.
+!  | I wake up at *5* |
+en: The course has 40 lessons. Except that's not true.
+- nothing
+en: 90% of people quit um uh um uh except that's not true.
+- nothing
+pt: O curso custa 50 reais hum hum hum não, 60 reais.
+- nothing
+pt: A média da turma foi 7 hum hum hum não, pera hum hum hum 7 e meio.
+- nothing
+pt: Eu investi tudo num amigo. Eu errei.
+- nothing
+pt: As vendas cresceram 40% no ano passado se você contar só a loja.
+! As vendas cresceram | 40% | no ano passado se você contar só a loja
+en: Sales grew 40% last year if you only count the store.
+! Sales grew | 40% | last year if you only count the store
+pt: O curso se paga em 3 meses.
+! O curso se paga em | 3 meses |
+
+# How old somebody was, or how many they were, did not become what they have now.
+en: I was 20 when I started, and now I own 3 companies.
+- nothing
+pt: Comecei aos 15, e hoje tenho 40 funcionários.
+!  | Comecei aos 15, e hoje tenho 40 *funcionários* |
+pt: A gente era 2, e agora tem 12 lojas.
+!  | 12 lojas |
+en: We were 2, and now we are 40.
+=  | 2 / 40 |
+pt: A equipe tinha 5 pessoas, e hoje tem 40.
+= A equipe | 5 / 40 | pessoas
+en: There were 5, and now there are 40.
+=  | 5 / 40 |
+
+# For each one, and to do something: "de" and "para" are not always from and to.
+en: The return is 36 dollars for every dollar you put in.
+- nothing
+pt: O retorno é de 36 reais pra cada real investido.
+! O retorno é de | R$ 36 | pra cada real investido
+pt: O concreto precisa de 28 dias pra chegar na resistência total.
+! O concreto precisa de | 28 dias | pra chegar na resistência total
+pt: O desconto caiu de 50% pra vender menos.
+- nothing
+es: El precio bajó del 14% al 8% este año.
+= El precio | 14% / 8% | este año
+
+# A secret in two halves, or in the sentence after the one that names it, is still one.
+pt: O CPF dela, hum hum hum três quatro dois, um cinco nove.
+- nothing
+pt: A senha é o nome do time. hum hum hum Palmeiras.
+- nothing
+en: Text me at 555 um uh um uh 867 um uh um uh 5309 um uh um uh and I'll reply the same day.
+- nothing
+es: La tarjeta termina en 4821 eh em eh em y vence en agosto del 29.
+- nothing
+en: The code of the day is bluebird.
+- nothing
+pt: O código do portão mudou de 1234 para 5678.
+- nothing
+pt: Digita aí 482190.
+- nothing
+en: Call me at 555 867 5309.
+- nothing
+pt: Coloca 7391 no campo da senha.
+- nothing
+pt: 7 3 9 1, e essa é a senha.
+- nothing
+pt: Os números são 7, 3, 9 e 1, e essa é a senha.
+- nothing
+pt: O código de verificação 482 190 chegou.
+- nothing
+pt: O código que chegou foi 482190 por mensagem.
+- nothing
+pt: Eu coloquei a data do meu aniversário hum hum hum 1403 hum hum hum como senha do cofre.
+- nothing
+en: The password they sent me um uh um uh sunflower.
+- nothing
+
+# But not all that has a password in it is one.
+pt: Em 2019, a senha era a mesma pra 300 pessoas.
+! A senha era a mesma pra | 300 pessoas |
+pt: Eu já imprimi 500 cartazes com um QR code que não abria nada. hum hum hum 500, foi tudo pro lixo.
+! Eu já imprimi | 500 cartazes | com um QR code que não abria nada
+
+# Only the name of it was said, or what it is said in a word: the rest is told of it.
+pt: O preço do curso hum hum hum é 90 reais.
+= O preço do curso é | R$ 90 |
+pt: As vendas da loja hum hum hum cresceram 38%.
+= As vendas da loja cresceram | 38% |
+pt: A média da turma hum hum hum foi 7.
+! A média da turma foi | 7 |
+pt: O curso de inglês da escola hum hum hum custa 90 reais.
+= O curso de inglês da escola custa | R$ 90 |
+pt: O time precisa de ajuda hum hum hum custa 90 reais.
+= Custa | R$ 90 |
+es: El precio del curso eh em eh em es 90 euros.
+= El precio del curso es | 90 euros |
+es: Los alumnos de la academia eh em eh em pagaron 90 euros.
+= Los alumnos de la academia pagaron | 90 euros |
+es: La compré eh em eh em cuesta 90 euros.
+= Cuesta | 90 euros |
+en: The gym on Main Street um uh um uh costs 90 dollars.
+= The gym on Main Street costs | $90 |
+en: Our sales um uh um uh went up by 20%.
+= Our sales went up by | 20% |
+en: Our sales are flat um uh um uh costs went up 20%.
+= Costs went up | 20% |
+en: I love this place um uh um uh costs 90 dollars.
+= Costs | $90 |
+pt: O custo total da reforma do apartamento hum hum hum foi de 80 mil reais.
+= O custo total da reforma do apartamento foi de | R$ 80 mil |
+es: El sueldo promedio de un programador junior eh em eh em es de 30 mil pesos.
+= El sueldo promedio de un programador junior es de | 30 mil pesos |
+pt: A distância é grande hum hum hum é de 4 metros.
+- nothing
+
+# Alone between two silences, nobody knows what it is of. With its verb, it says it.
+pt: Eu adoro esse lugar hum hum hum 14 pessoas hum hum hum todo mundo feliz.
+- nothing
+pt: O curso é barato hum hum hum 90 reais hum hum hum e vale cada centavo.
+- nothing
+pt: As inscrições vão até sexta-feira hum hum hum e são só 50 vagas.
+!  | 50 vagas |
+pt: Se você fechar hoje, que é sexta-feira, hum hum hum você paga 90 reais.
+= Você paga | R$ 90 |
+
+# A long name is read as fast as a short one when it is all that is said over a number.
+pt: O salário médio de um programador júnior no Brasil é de 4 mil reais.
+= O salário médio de um programador júnior no Brasil é de | R$ 4 mil |
+en: The number of people who watch a video to the end is only 12%.
+= The number of people who watch a video to the end is only | 12% |
+es: El costo total de la remodelación de la cocina fue de 80 mil pesos.
+= El costo total de la remodelación de la cocina fue de | 80 mil pesos |
+pt: O professor falou pra turma inteira que a nota mínima da prova era 7.
+- nothing
+# Phones, safes and passwords said in words, and what only looks like them.
+pt: O CPF dela é esse. 342. 159. 78.
+- nothing
+pt: Os três números que importam: 40 alunos, 20 aulas e 10 horas.
+= Três números que importam | 40 alunos / 20 aulas / 10 horas |
+es: La clave de Instagram es luna llena.
+- nothing
+es: La clave del día es llamar a 5 clientes.
+= La clave | Llamar a *5* clientes |
+pt: Qual é a senha? Calma, em 2 minutos você resolve.
+!  | 2 minutos | você resolve
+pt: Você sabe qual é a senha? Olha, o curso custa 90 reais.
+= O curso custa | R$ 90 |
+pt: Anota a senha do wifi, a internet é boa e custa 90 reais por mês.
+= A internet é boa e custa | R$ 90 | por mês
+pt: Qual é a senha? Girassol 42 hum hum hum com g maiúsculo.
+- nothing
+pt: São 4 números hum hum hum 7, 3, 9 e 1, essa é a senha.
+- nothing
+pt: Pra entrar você digita a senha hum hum hum e clica em entrar.
+!  | Pra entrar você digita a senha e *clica* em entrar |
+# From how much to how much, for whom, and how old somebody was.
+pt: A gente saiu de 40 pra 15 reclamações.
+=  | 40 / 15 | reclamações
+pt: O desconto é de 50% pra quem já é nosso aluno.
+! O desconto é de | 50% | pra quem já é nosso aluno
+pt: O desconto caiu de 50% para os alunos.
+- nothing
+pt: O salário é de 4 mil reais para começar.
+= O salário é de | R$ 4 mil | para começar
+pt: O ingresso caiu de 90 reais, pra 40.
+= O ingresso | R$ 90 / R$ 40 |
+pt: Eu tinha 20 quando comecei, e agora tenho 3 empresas.
+!  | Eu tinha 20 quando comecei, e agora tenho 3 *empresas* |
+en: I started at age 20, and now I own 3 companies.
+!  | I started at age 20, and now I own 3 *companies* |
+en: We were 2, and now we make 12 million dollars a year.
+! We make | $12 million | a year
+en: There were 20 in the first class, and now we have 300 students.
+=  | 20 in the first class / 300 | students
+pt: O curso tem três passos, leva quatro dias.
+! O curso tem | 3 passos |
+pt: O casal que viveu mais tempo junto na história do Brasil foi de 90 anos.
+- nothing
+# An amount, or what it is of, on the other side of a silence.
+es: Las ventas crecieron eh em eh em un 38% en un año.
+= Las ventas crecieron un | 38% | en un año
+pt: As vendas cresceram hum hum hum uns 38% em um ano.
+! As vendas cresceram uns | 38% | em um ano
+pt: A loja devolve hum hum hum 20 por cento.
+= A loja devolve | 20% |
+pt: O jantar custa 12 reais hum hum hum e 50 centavos por pessoa.
+= O jantar custa | R$ 12,50 | por pessoa
+pt: O curso tem 40 aulas hum hum hum 20 horas.
+= O curso tem | 40 aulas |
+pt: O nosso time tem hum hum hum uns 14 alunos.
+! O nosso time tem uns | 14 alunos |
+pt: O preço caiu hum hum hum de 90 para 60 reais.
+= O preço | R$ 90 / R$ 60 |
+pt: O prazo caiu hum hum hum de 30 dias hum hum hum para 2 dias.
+= O prazo | 30 dias / 2 dias |
+# A name alone waits for what is told of it.
+pt: Olha, um desconto de 50% hum hum hum não resolve um produto ruim.
+= Um desconto de | 50% | não resolve um produto ruim
+pt: O dono da loja hum hum hum tem 40 funcionários.
+! O dono da loja tem | 40 funcionários |
+pt: O segredo da casa hum hum hum a gente cobra 90 reais.
+= A gente cobra | R$ 90 |
+pt: Eu pago o aluguel da casa hum hum hum é de 90 reais.
+- nothing
+pt: O maior erro de quem começa hum hum hum é comprar tudo de uma vez.
+! O maior erro | *Comprar* tudo de uma vez |
+en: Practice um uh um uh beats talent.
+=  | Practice beats *talent* |
+pt: Praticar hum hum hum vale mais que assistir.
+!  | Praticar vale mais que *assistir* |
+pt: Galera hum hum hum vale muito a pena.
+- nothing
+# "And" after a silence.
+pt: O segredo é treinar com calma hum hum hum e a maioria das pessoas nunca faz isso na vida.
+= O segredo | Treinar com *calma* |
+en: First you open the menu um uh um uh then you click export um uh um uh and finally you pick PDF.
+=  | Open the menu / Click export / Pick PDF |
+pt: A regra é simples: metade do prato é salada hum hum hum e a outra metade você divide entre arroz e carne.
+= A regra | Metade do prato é *salada* |
+# Things that were announced, one after each silence.
+pt: São três passos: abrir a caixa hum hum hum a tampa é dura, e medir a peça.
+!  | 3 passos |
+pt: Existem três tipos de cliente hum hum hum o que compra por preço hum hum hum o que compra por confiança hum hum hum e o que compra por pressa.
+= Três tipos de cliente | O que compra por preço / O que compra por confiança / O que compra por pressa |
+pt: Tem quatro erros que todo mundo comete hum hum hum não testar o som, não olhar pra câmera hum hum hum falar rápido demais hum hum hum e não pedir a inscrição.
+= Quatro erros que todo mundo comete | Não testar o som / Não olhar pra câmera / Falar rápido demais / Não pedir a inscrição |
+pt: São três coisas hum hum hum preço hum hum hum prazo e qualidade.
+= Três coisas | Preço / Prazo / Qualidade |
+pt: Você só precisa de duas coisas hum hum hum um microfone perto da boca hum hum hum e um quarto pequeno sem nenhum eco.
+= Você só precisa de duas coisas | Um microfone perto da boca / Um quarto pequeno sem nenhum eco |
+pt: Fiz duas coisas ontem. Arrumei a loja hum hum hum e o pessoal lá da frente gostou.
+!  | Fiz duas coisas *ontem* |
+# For whom, where and what for, or already something else.
+pt: O desconto é de 50% hum hum hum pra quem já é nosso aluno.
+= O desconto é de | 50% | pra quem já é nosso aluno
+pt: O curso tem 40 aulas hum hum hum pra quem não me conhece, eu sou a Ana.
+= O curso tem | 40 aulas |
+pt: O curso tem 40 aulas hum hum hum pra começar hum hum hum abre o site.
+! O curso tem | 40 aulas |
+pt: Demorei dez anos hum hum hum pra entender que menos é mais.
+!  | Demorei dez anos pra *entender* que menos é mais |
+pt: O curso custa 90 reais hum hum hum pra mim isso é muito dinheiro.
+= O curso custa | R$ 90 |
+es: Grabar cuesta 90 euros eh em eh em con tu celular alcanza.
+= Grabar cuesta | 90 euros |
+pt: As vendas cresceram 38% hum hum hum por isso eu continuo.
+= As vendas cresceram | 38% |
+pt: As vendas cresceram 38% hum hum hum em janeiro foi menos.
+= As vendas cresceram | 38% |
+pt: Essa bateria carrega em 15 minutos hum hum hum em teoria.
+! Essa bateria carrega em | 15 minutos | em teoria
+en: The secret is to start small um uh um uh that takes courage.
+= The secret | Start *small* |
+pt: O preço caiu 38% hum hum hum Em um ano.
+= O preço caiu | 38% |
+# What cannot be all of it.
+pt: Pra vender mais hum hum hum fale menos.
+!  | Pra vender mais, *fale* menos |
+pt: Então se você pagar à vista hum hum hum custa 90 reais.
+= Se você pagar à vista, custa | R$ 90 |
+en: To pass the test um uh um uh you need 21 points.
+= You need | 21 points |
+pt: A loja abriu, no primeiro mês hum hum hum o frete é grátis.
+=  | O frete é *grátis* |
+pt: Ninguém sabe o que isso é hum hum hum o curso custa 90 reais.
+= O curso custa | R$ 90 |
+pt: Salvar não é hum hum hum enviar.
+=  | Salvar não é *enviar* |
+pt: E comida hum hum hum comida foi onde eu mais errei.
+!  | Comida foi onde eu mais *errei* |
+# "But", "only" and "before taxes" go with what they limit.
+pt: A garantia é de 10 anos hum hum hum só pra quem fez a revisão.
+! A garantia é de | 10 anos | só pra quem fez a revisão
+pt: Todo mundo quer vender hum hum hum mas ninguém quer ligar.
+!  | Todo mundo quer vender, mas ninguém quer *ligar* |
+en: We made 1 million last year um uh um uh before taxes, of course.
+! We made | 1 million last year | before taxes
+pt: As vantagens são preço, prazo e garantia hum hum hum e 14 pessoas já compraram.
+=  | 14 pessoas | já compraram
+pt: São 3 hum hum hum e meia hora depois começa a aula.
+- nothing
+# What is supposed, hearsay, or asked after a silence.
+pt: Não tenho dúvida. 50 reais por mês é pouco.
+=  | R$ 50 | por mês é pouco
+pt: A gente fez assim, hum hum hum vamos supor que o produto custa 90 reais.
+- nothing
+pt: A gente cresceu 40% no ano passado se você contar só a loja online.
+! A gente cresceu | 40% | no ano passado se você contar só a loja online
+pt: O curso tem 40 aulas. Segundo o pessoal lá da loja.
+- nothing
+pt: Levou 40 dias pra chegar, hum hum hum 45, a Camila tá falando aqui que foi 45.
+- nothing
+pt: O preço dobrou em um ano hum hum hum acredita?
+=  | O preço *dobrou* em um ano |
+es: El curso cuesta 50 euros eh em eh em en serio?
+= El curso cuesta | 50 euros |
+# A secret told before its name, or put in its place.
+pt: Casa branca 77 hum hum hum essa é a senha do wifi.
+- nothing
+pt: Girassol, essa é a minha senha nova.
+- nothing
+pt: O nome do meu cachorro é a senha de tudo.
+- nothing
+pt: Noventa e nove, vinte e três, quarenta e cinco, esse é o meu número.
+- nothing
+en: Ninety nine, twenty three, forty five, that's my phone.
+- nothing
+es: Noventa y nueve, veintitrés, cuarenta y cinco, ese es mi teléfono.
+- nothing
+# What is said of passwords and tells none.
+pt: O maior erro é a senha fraca.
+= O maior erro | A senha *fraca* |
+pt: O maior risco é a senha repetida.
+= O perigo | A senha *repetida* |
+pt: O segredo é a senha única em cada site.
+= O segredo | A senha *única* em cada site |
+pt: Nunca use o nome do seu cachorro como senha.
+!  | Nunca use o nome do seu cachorro como *senha* |
+pt: Muita gente usa a data de nascimento como senha.
+!  | Muita gente usa a data de nascimento como *senha* |
+pt: Usa uma frase longa como senha.
+!  | Usa uma frase longa como *senha* |
+en: The biggest mistake is the password you use everywhere.
+= The biggest mistake | The password you use *everywhere* |
+en: Consistency is the key to Instagram.
+!  | Consistency is the key to *Instagram* |
+en: Patience is the key.
+!  | *Patience* is the key |
+es: La constancia es la clave.
+- nothing
+es: Practicar todos los días. Esa es la clave.
+!  | Practicar todos los *días* |
+pt: Paciência, essa é a chave.
+- nothing
+pt: O curso custa 90 reais, e essa é a parte boa.
+= O curso custa | R$ 90 |
+pt: A maior dúvida dos alunos é a senha do portal.
+- nothing
+pt: 80% das invasões começam com uma senha fraca.
+=  | 80% | das invasões começam com uma senha fraca
+pt: Em 2 minutos você troca a senha.
+!  | 2 minutos | você troca a senha
+pt: O sistema bloqueia depois de 3 erros na senha.
+! O sistema bloqueia depois de | 3 erros | na senha
+pt: Coloca pelo menos 12 caracteres na senha.
+! Coloca pelo menos | 12 caracteres | na senha
+pt: A senha ficou girassol.
+- nothing
+pt: A senha agora é girassol.
+- nothing
+pt: A senha vai ser girassol amarelo.
+- nothing
+pt: A senha continua girassol.
+- nothing
+pt: A senha virou girassol amarelo.
+- nothing
+pt: O usuário é marina e a senha girassol.
+- nothing
+en: The password is now sunflower.
+- nothing
+en: The password will be yellow sunflower.
+- nothing
+es: La contraseña ahora es girasol.
+- nothing
+es: La contraseña quedó girasol amarillo.
+- nothing
+# What is done with a password.
+pt: Digita a senha e clica em entrar.
+!  | Digita a senha e clica em *entrar* |
+pt: Usa a senha nova.
+!  | Usa a senha *nova* |
+pt: Digita a senha duas vezes.
+= Digita a senha | 2 vezes |
+pt: Digita a senha novamente e pronto.
+!  | *Digita* a senha novamente e pronto |
+pt: Mudei a senha pra entrar mais rápido.
+!  | Mudei a senha pra entrar mais *rápido* |
+pt: Troquei a senha pra uma mais forte.
+!  | Troquei a *senha* pra uma mais forte |
+pt: Usa a senha pra entrar.
+!  | Usa a senha pra *entrar* |
+pt: Coloca uma senha para proteger o arquivo.
+!  | *Coloca* uma senha para proteger o arquivo |
+pt: Coloca letras maiúsculas na senha.
+!  | Coloca letras maiúsculas na *senha* |
+pt: Usa letras e números na senha.
+!  | Usa letras e números na *senha* |
+pt: Troca a senha do wifi todo mês.
+!  | Troca a *senha* do wifi todo mês |
+pt: Troca a senha a cada 3 meses.
+!  | Troca a *senha* a cada 3 meses |
+pt: Ninguém troca a senha padrão.
+!  | Ninguém troca a senha *padrão* |
+en: Use a strong password for banking.
+!  | Use a strong password for *banking* |
+en: Change your password every 3 months.
+!  | Change your password every 3 *months* |
+en: Use the password manager for everything.
+!  | Use the *password* manager for everything |
+en: Never reuse the same password.
+!  | Never reuse the same *password* |
+es: Cambia la contraseña cada mes.
+!  | Cambia la *contraseña* cada mes |
+es: Usa una contraseña larga.
+!  | Usa una contraseña *larga* |
+es: No uses la misma contraseña en todo.
+!  | No uses la misma *contraseña* en todo |
+pt: A senha é a porta da sua casa.
+- nothing
+pt: Você entra com a senha e vê o painel.
+!  | Você entra com a senha e vê o *painel* |
+pt: Quem usa senha fraca perde a conta.
+!  | Quem usa senha fraca perde a *conta* |
+pt: Entre com a senha da empresa.
+!  | Entre com a senha da *empresa* |
+en: I changed the wifi password to sunflower last week.
+- nothing
+en: I changed my password to get in faster.
+!  | I changed my password to get in *faster* |
+pt: Troquei a senha do banco por uma mais forte.
+!  | Troquei a senha do banco por uma mais *forte* |
+pt: Troquei a senha do wifi para todo mundo usar.
+!  | Troquei a senha do wifi para todo mundo *usar* |
+pt: O usuário usa a senha dele.
+- nothing
+pt: O usuário esquece a senha toda semana.
+- nothing
+pt: O usuário perde a senha e desiste.
+- nothing
+pt: O usuário digita a senha errada 3 vezes.
+! O usuário digita a senha errada | 3 vezes |
+en: The user forgets the password every week.
+- nothing
+en: The user types the wrong password 3 times.
+! The user types the wrong password | 3 times |
+# The answers that open an account, and documents.
+pt: Quando pede a senha eu coloco o nome da minha filha hum hum hum Lívia hum hum hum e pronto.
+- nothing
+es: Cuando pide la contraseña pongo el nombre de mi hija eh em eh em Lucía eh em eh em y listo.
+- nothing
+pt: Meu RG é 1 234 567.
+- nothing
+pt: O nome da minha mãe é Maria Aparecida, essa é a resposta da pergunta secreta.
+- nothing
+pt: Pergunta de segurança: qual o nome do seu primeiro cachorro? hum hum hum Rex.
+- nothing
+en: Security question: what was your first pet? um uh um uh Rex.
+- nothing
+pt: Eu ligo para 1.000.000 de pessoas por ano.
+!  | Eu ligo para 1.000.000 de *pessoas* por ano |
+pt: O passaporte custa 257 reais.
+= O passaporte custa | R$ 257 |
+pt: O passaporte vale 10 anos.
+! O passaporte vale | 10 anos |
+en: The secret question every founder asks is who pays.
+- nothing
+pt: A palavra secreta é girassol.
+- nothing
+en: The secret word is sunflower.
+- nothing
+es: La palabra secreta es girasol.
+- nothing
+pt: Depois da senha você digita o nome do projeto hum hum hum e clica em salvar.
+- nothing
+pt: Na tela da senha coloque o nome da empresa. O sistema responde em 2 segundos.
+! O sistema responde em | 2 segundos |
+en: After the password you type the name of the project um uh um uh then you click save.
+- nothing
+pt: A pergunta secreta do marketing é o nome do cliente. Quem sabe responder vende mais.
+!  | Quem sabe responder *vende* mais |
+# Except for, "I am joking", doors, and a number that is said again.
+pt: A garantia é de 12 meses hum hum hum menos pra bateria.
+! A garantia é de | 12 meses | menos pra bateria
+en: The warranty is 12 months um uh um uh except for the battery.
+! The warranty is | 12 months | except for the battery
+es: La garantía es de 12 meses eh em eh em menos para la batería.
+! La garantía es de | 12 meses | menos para la batería
+pt: Isso aqui aumenta as suas vendas em 300% hum hum hum eu tô brincando, claro.
+- nothing
+es: Esto aumenta tus ventas un 300% eh em eh em estoy bromeando.
+- nothing
+pt: A loja abre com 200 clientes na fila.
+! A loja abre com | 200 clientes | na fila
+pt: A loja tem 300 metros quadrados hum hum hum na verdade 350, porque a gente aumentou.
+- nothing
+pt: A loja tem 300 metros quadrados. Na verdade, 350.
+- nothing
+es: La tienda tiene 300 clientes eh em eh em en realidad 350.
+- nothing
+pt: O curso custa 80 reais, na verdade 90 reais.
+- nothing
+pt: Na verdade, 90% das pessoas desistem.
+=  | 90% | das pessoas desistem
+pt: 80% das pessoas compram. Na verdade, 90% das pessoas desistem.
+=  | 90% | das pessoas desistem
+pt: O curso custa 80 reais. Na verdade ele vale 900.
+= O curso custa | R$ 80 |
+pt: De 10 mil reais por mês hum hum hum a gente foi pra 80 mil.
+- nothing
+pt: De 40 alunos hum hum hum 12 desistiram no primeiro mês.
+=  | 12 de 40 alunos | desistiram no primeiro mês
+# A share with what is told of it is whole, and one without it waits.
+pt: 90% das pessoas desistem hum hum hum dizia ela.
+- nothing
+pt: 90% das pessoas desistem hum hum hum a gente mede tudo.
+=  | 90% | das pessoas desistem
+pt: 90% das pessoas desistem hum hum hum no primeiro mês.
+=  | 90% | das pessoas desistem no primeiro mês
+pt: O segredo é treinar com calma hum hum hum se eu não me engano.
+- nothing
+en: The secret is to train slowly um uh um uh or so they claim.
+- nothing
+pt: Os 40 alunos desistiram hum hum hum a gente ficou triste.
+!  | 40 alunos | desistiram
+pt: Os 40 alunos do curso hum hum hum desistiram no primeiro mês.
+=  | 40 alunos | do curso desistiram no primeiro mês
+pt: Um curso de 40 aulas gravadas hum hum hum ajuda muito.
+! Um curso de | 40 aulas | gravadas ajuda muito
+pt: 80% das invasões graves hum hum hum começam com uma senha fraca.
+=  | 80% | das invasões graves começam com uma senha fraca
+pt: 40% da população toda hum hum hum dorme mal.
+=  | 40% | da população toda dorme mal
+en: The 40 students quit um uh um uh we were sad.
+=  | 40 students | quit
+en: A 40 minute video um uh um uh nobody watches.
+!  | 40 minute | video nobody watches
+en: 90% of people quit um uh um uh we never knew why.
+=  | 90% | of people quit
+es: Los 40 alumnos abandonaron eh em eh em nadie supo por qué.
+!  | 40 alumnos | abandonaron
+# More of each.
+pt: A gente nunca vendeu hum hum hum curso gravado, o nosso curso custa 90 reais.
+= O nosso curso custa | R$ 90 |
+pt: São duas coisas hum hum hum preço hum hum hum prazo.
+= Duas coisas | Preço / Prazo |
+pt: São quatro coisas hum hum hum preço hum hum hum prazo e qualidade.
+!  | 4 coisas |
+pt: São quatro coisas hum hum hum preço hum hum hum prazo hum hum hum qualidade hum hum hum e garantia.
+= Quatro coisas | Preço / Prazo / Qualidade / Garantia |
+pt: São quatro coisas hum hum hum preço hum hum hum prazo e qualidade hum hum hum e garantia.
+!  | 4 coisas |
+pt: Quando eu tinha 20, agora eu tenho 3 empresas.
+!  | Quando eu tinha 20, agora eu tenho 3 *empresas* |
+pt: O curso custa 90 reais hum hum hum na prática.
+= O curso custa | R$ 90 | na prática
+pt: As vendas cresceram 38% hum hum hum em geral.
+= As vendas cresceram | 38% | em geral
+pt: O retorno é de 36 reais pra cada 1 real investido.
+! O retorno é de | R$ 36 | pra cada 1 real investido
+pt: O desconto é de 20% pra cada 3 amigos que você indicar.
+! O desconto é de | 20% | pra cada 3 amigos que você indicar
+pt: O concreto precisa de 28 dias pra chegar a 30 megapascais.
+! O concreto precisa de | 28 dias | pra chegar a 30 megapascais
+pt: Você precisa de 2 horas pra gravar 10 vídeos.
+! Você precisa de 2 horas pra gravar | 10 vídeos |
+pt: O desconto é de 50% para os alunos.
+= O desconto é de | 50% | para os alunos
+pt: Vendi um curso de 90 reais, pra 40 pessoas.
+! Vendi um curso de | R$ 90 | pra 40 pessoas
+pt: Eu larguei o meu emprego hum hum hum acredita?
+!  | Eu larguei o meu *emprego* |
+es: La clave del wifi es bailar con la luna.
+- nothing
+pt: O museu abre com 2500 peças.
+! O museu abre com | 2500 peças |
+en: We call 1,000,000 customers a year.
+! We call | 1,000,000 customers | a year
+pt: O maior problema é a senha.
+= O problema | A *senha* |
+pt: Depois de tanto tempo o que mais trava todo mundo é a senha.
+- nothing
+pt: O que todo hacker adora encontrar é a senha.
+!  | O que todo hacker adora encontrar é a *senha* |
+pt: Segurança não é a senha.
+=  | Segurança não é a *senha* |
+pt: Noventa e nove, vinte e três, quarenta e cinco é o meu número.
+- nothing
+pt: Casa branca 77 hum hum hum essa é a senha mais fácil de lembrar.
+- nothing
+pt: Casa branca, sete sete, essa é a senha mais fácil de lembrar.
+- nothing
+pt: Girassol hum hum hum olha, essa é a senha do wifi.
+- nothing
+pt: Futebol é a senha mais comum do Brasil.
+!  | Futebol é a senha mais comum do *Brasil* |
+pt: Segurança é muito mais que a senha.
+!  | Segurança é muito mais que a *senha* |
+pt: Nunca use futebol como senha.
+!  | Nunca use futebol como *senha* |
+en: Never use football as your password.
+!  | Never use football as your *password* |
+pt: Entra com a senha cadastrada.
+!  | Entra com a senha *cadastrada* |
+pt: 90 reais. Olha, essa é a parte boa.
+!  | R$ 90 |
+# A silence in the middle of what is said
+pt: A gente vendeu três mil hum hum hum e duzentos ingressos.
+= A gente vendeu | 3.200 ingressos |
+pt: Esse curso custa 2 mil hum hum hum e 500 reais.
+= Esse curso custa | R$ 2.500 |
+pt: Quatro em cada hum hum hum dez brasileiros têm dívida.
+=  | 4 em cada 10 brasileiros | têm dívida
+pt: As vendas cresceram 38% em hum hum hum três meses.
+= As vendas cresceram | 38% | em três meses
+pt: As vendas dobraram em seis hum hum hum meses.
+=  | As vendas dobraram em *seis* meses |
+pt: O curso tem trinta hum hum hum e seis aulas e a primeira é de graça.
+- nothing
+pt: As vendas cresceram 30 hum hum hum e 8 por cento este ano.
+- nothing
+pt: Tem desconto de 20 hum hum hum e 30 por cento.
+=  | Tem desconto de *20 e 30 por cento* |
+pt: O frete custa 25 hum hum hum e 38% dos clientes desistem.
+=  | 38% | dos clientes desistem
+pt: O plano custa 40 hum hum hum e 60 é o preço normal.
+= O plano custa | R$ 40 |
+pt: A consulta custa 200 hum hum hum e 30 minutos é o tempo dela.
+= A consulta custa | R$ 200 |
+pt: O curso custa 200 hum hum hum e 50 aulas estão incluídas.
+= O curso custa | R$ 200 |
+pt: O corte custa 45 hum hum hum minutos depois você sai pronto.
+= O corte custa | R$ 45 |
+pt: O plano custa 30 hum hum hum dias de teste são grátis.
+= O plano custa | R$ 30 |
+pt: Eu pago 100 hum hum hum e 50 vai pro imposto.
+!  | Eu pago 100, e 50 vai pro *imposto* |
+pt: A dica é não abrir hum hum hum o arquivo direto do email.
+= Dica | Não abrir o arquivo direto do *email* |
+pt: O segredo, e aí é que tá a pegadinha, é hum hum hum não fazer nada.
+= O segredo | Não fazer *nada* |
+pt: O que pouca gente sabe é que o primeiro mês hum hum hum é por nossa conta.
+= O que pouca gente sabe | O primeiro mês é por nossa *conta* |
+pt: O segredo é que todo dia, você anota hum hum hum o que gastou.
+= O segredo | Todo dia, você anota o que *gastou* |
+pt: Se você hum hum hum pagar à vista, economiza 15%.
+= Se você pagar à vista, economiza | 15% |
+pt: O truque é medir duas vezes hum hum hum a madeira custa caro.
+= O segredo | Medir duas *vezes* |
+pt: A regra é medir duas vezes hum hum hum cortar é a parte fácil.
+= A regra | Medir duas *vezes* |
+pt: o ingresso é 50 reais hum hum hum se chover hum hum hum a gente devolve o dinheiro.
+= O ingresso é | R$ 50 |
+en: The trick is to um uh um uh not stir it.
+= The secret | To not *stir* it |
+en: Be careful not to delete um uh um uh the original file.
+= Careful | Not to delete the original *file* |
+en: Selling isn't convincing um uh um uh it's helping someone decide.
+= Selling | Convincing / Helping someone decide |
+en: Sales grew 38% um uh um uh of the 10 people I asked, 3 said yes. Thanks for coming today.
+= Sales grew | 38% |
+en: The phone charges in 30 minutes um uh um uh to 50% um uh um uh the rest takes forever.
+- nothing
+en: It um uh um uh costs a hundred and twenty dollars a month.
+= It costs | $120 | a month
+en: The plan costs 30 um uh um uh days later I bought it.
+- nothing
+en: What few people know is that the bank charges um uh um uh a fee.
+= What few people know | The bank *charges* a fee |
+en: The rent, not counting um uh um uh power, costs 900 dollars.
+- nothing
+en: You get three um uh um uh conditions: like new, good and fair.
+= Three conditions | Like new / Good / Fair |
+en: There are 3 um uh um uh things you need, and that's your hours, your services and your calendar.
+= 3 things you need | Your hours / Your services / Your calendar |
+en: Only 3 um uh um uh of the 10 people were late.
+=  | 3 of the 10 people | were late
+en: Always use a new blade um uh um uh when you're cutting vinyl.
+!  | Always use a new blade when you're cutting *vinyl* |
+en: You are not selling um uh um uh a course, you are selling time.
+=  | You are not selling a course, you are *selling time* |
+es: Pasamos de 5 mil a 12 eh em eh em mil seguidores.
+=  | 5 mil / 12 mil | seguidores
+es: Lo que me salvó fue una eh em eh em lista sencilla.
+= Lo que ayudó | Una lista *sencilla* |
+es: El curso cuesta 90 eh em eh em minutos después ya estaba lleno.
+- nothing
+es: El curso cuesta 50 eh em eh em y 30 alumnos ya entraron.
+!  | 30 alumnos | ya entraron
+es: Puedes cancelar hasta 2 eh em eh em horas antes.
+= Puedes cancelar hasta | 2 horas | antes
+es: La clave es eh em eh em girasol.
+- nothing
+# A silence inside a list
+pt: São três passos: abre o relatório, escolhe o período e por fim hum hum hum confere os números.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+pt: São três passos: lava o arroz, refoga o alho e a cebola, aí coloca hum hum hum a água.
+= Três passos | Lava o arroz / Refoga o alho e a cebola / Coloca a água |
+pt: São três passos: primeiro mede hum hum hum a parede, depois compra a tinta e por fim pinta.
+= Três passos | Mede a parede / Compra a tinta / Pinta |
+pt: São três regras: a loja fecha às seis, o pedido vai amanhã hum hum hum e o frete é grátis.
+= Três regras | A loja fecha às seis / O pedido vai amanhã / O frete é grátis |
+pt: São três perguntas: quem é o cliente, o que aconteceu, e o que hum hum hum você fez.
+= Três perguntas | Quem é o cliente / O que aconteceu / O que você fez |
+en: There are three steps: open the report, then choose the period and finally um uh um uh check the numbers.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: In short, write um uh um uh it down, check it twice, and send it.
+= In short | Write it down / Check it twice / Send it |
+en: The three plans are monthly, yearly and pay as um uh um uh you go.
+= Three plans | Monthly / Yearly / Pay as you go |
+en: How to kill um uh um uh your battery: first keep the screen at full brightness, then open twenty apps and finally use it while it charges.
+= How to kill your battery | Keep the screen at full brightness / Open twenty apps / Use it while it charges |
+en: Two rules: the first is to listen and the second is to write um uh um uh it down.
+= Two rules | Listen / Write it down |
+en: You need two things: an hour and a half and a good um uh um uh chair.
+= You need two things | An hour and a half / A good chair |
+en: There are three kinds of people: those um uh um uh who do, those who watch and those who ask.
+= Three kinds of people | Those who do / Those who watch / Those who ask |
+es: Son tres pasos: primero mides la pared, después compras la pintura y finalmente eh em eh em llamas al pintor.
+= Tres pasos | Mides la pared / Compras la pintura / Llamas al pintor |
+es: Primero abres la app, luego eliges una foto y al final eh em eh em la compartes.
+=  | Abres la app / Eliges una foto / La compartes |
+# Steps, prices, doses, corrections and lists that end in another way
+pt: Teve um mês que a gente faturou 62 mil reais, eu tirei print, eu mandei pra família inteira, eu me senti o cara.
+! Teve um mês que a gente faturou | R$ 62 mil |
+pt: Teve um mês que a gente faturou 62 mil reais.
+! Teve um mês que a gente faturou | R$ 62 mil |
+pt: Quem dorme menos de 6 horas, assim, todo dia, tem uns 20% a mais de risco de ter um infarto, fora que a pressão sobe.
+!  | 20% | a mais de risco de ter um infarto
+pt: Quem dorme menos de 6 horas tem 20% a mais de risco de ter um infarto.
+! Quem dorme menos de 6 horas tem | 20% | a mais de risco de ter um infarto
+pt: Em 2 meses morreu tudo, gente, tudo, sobrou uma cebolinha.
+!  | 2 meses | morreu tudo
+pt: Em 2 meses morreu tudo.
+!  | 2 meses | morreu tudo
+pt: Tive que fazer outra, né, fazer o quê, R$ 4.300 do meu bolso, só de madeira, fora o serviço que eu nem cobrei.
+=  | R$ 4.300 | do meu bolso
+pt: Foram 4.300 reais do meu bolso.
+= Foram | R$ 4.300 | do meu bolso
+pt: E aí o que que vem agora, pros próximos 3 meses a gente quer fazer 3 coisas. A primeira é funcionar sem internet, que é o que mais dói hoje, a segunda é a tela de comissão, que eles pedem toda semana, e a terceira é levar isso pra filial de Maringá, que ainda tá toda no sistema antigo.
+= 3 coisas | Funcionar sem internet / A tela de comissão / Levar isso pra filial de Maringá |
+pt: A gente quer fazer 3 coisas. A primeira é funcionar sem internet, a segunda é a tela de comissão, e a terceira é levar isso pra filial de Maringá.
+= A gente quer fazer 3 coisas | Funcionar sem internet / A tela de comissão / Levar isso pra filial de Maringá |
+es: Claro, es que cuando se enciende la luz del aceite ya es tarde.
+!  | Cuando se enciende la luz del aceite ya es *tarde* |
+es: Cuando se enciende la luz del aceite ya es tarde.
+!  | Cuando se enciende la luz del aceite ya es *tarde* |
+pt: Agora presta atenção, se você toma, não para por conta própria, pelo amor de Deus, isso tem que ser tirado devagar e com o médico junto.
+! Atenção | Se você toma, não para por conta *própria*, pelo amor de Deus |
+pt: Aí o outro pega a doença do a ver, então não é devem haver muitos candidatos, é deve haver muitos candidatos.
+=  | Não é devem haver muitos candidatos, é *deve haver muitos candidatos* |
+pt: Não é devem haver muitos candidatos, é deve haver muitos candidatos.
+=  | Não é devem haver muitos candidatos, é *deve haver muitos candidatos* |
+pt: Aquilo não é um cereal, é um doce.
+!  | Aquilo não é um cereal, é *um doce* |
+en: So if you do the color while it's still dark, everybody comes out orange.
+- nothing
+pt: A gente vendeu 40 bolos. 12, só no sábado.
+- nothing
+pt: As três perguntas são sempre as mesmas, quanto custa, quanto demora e se tem garantia.
+= Três perguntas são sempre as mesmas | Quanto custa / Quanto demora / Se tem garantia |
+pt: Tem dois jeitos de pagar, no cartão em até doze vezes ou no pix com dez por cento de desconto.
+= Dois jeitos de pagar | No cartão em até doze vezes / No pix com dez por cento de desconto |
+pt: Irmãos, a palavra de hoje tem três pontos, crer, obedecer e esperar.
+= A palavra de hoje tem três pontos | Crer / Obedecer / Esperar |
+pt: São dois tipos, os que fazem e os que falam que vão fazer.
+= Dois tipos | Os que fazem / Os que falam que vão fazer |
+pt: Aqui na oficina é proibido três coisas: fumar, som alto e fiado.
+= Aqui na oficina é proibido três coisas | Fumar / Som alto / Fiado |
+en: There are three things I'd never do again: rent without a contract, lend money to friends and skip insurance.
+= Three things I'd never do again | Rent without a contract / Lend money to friends / Skip insurance |
+en: Three things are free: kind words, a smile and good manners.
+= Three things are free | Kind words / A smile / Good manners |
+en: So the three steps again, record, trim, export, that's literally it.
+= Three steps again | Record / Trim / Export |
+en: Here's the order: base coat, color, color again, top coat.
+=  | Base coat / Color / Color again / Top coat |
+pt: As três perguntas mais comuns são, quanto custa, quanto demora e se dá pra parcelar.
+= Três perguntas mais comuns | Quanto custa / Quanto demora / Se dá pra parcelar |
+pt: Primeira regra, não fala alto, segunda regra, não corre, terceira regra, não dá comida pro peixe.
+=  | Não fala alto / Não corre / Não dá comida pro peixe |
+pt: Fuja de curso que promete 10 mil reais em 7 dias.
+!  | Fuja de *curso* que promete 10 mil reais em 7 dias |
+pt: A conta é simples, 1200 de aluguel, 400 de mercado e 150 de internet.
+=  | 1200 de aluguel / 400 de mercado / 150 de internet |
+pt: Cuidado com quem promete resultado rápido, tá bom?
+= Cuidado | Quem promete *resultado* rápido |
+pt: A dica é escuta mais e fala menos.
+= Dica | Escuta mais e *fala* menos |
+pt: Se for guardar uma coisa só desse vídeo guarda essa. O cliente compra de quem responde.
+= Uma coisa só | O cliente compra de quem *responde* |
+pt: Eu fiz três orçamentos, um deu 13.800, o outro deu 11.500, e o outro deu 7.200, e aí eu, espertão, fui no de 7.200.
+= Eu fiz três orçamentos | Deu 13.800 / Deu 11.500 / Deu 7.200 |
+pt: Então, recapitulando, garantia uma só, reajuste uma vez por ano, multa proporcional, vistoria com foto e e-mail, soma as contas antes, e obra só com autorização por escrito.
+= Recapitulando | Garantia uma só / Reajuste uma vez por ano / Multa proporcional / Vistoria com foto e e-mail / Soma as contas antes / Obra só com autorização por escrito |
+pt: O segredo é a, como é que fala, a constância.
+= O segredo | A *constância* |
+pt: Você ganha 10 por cento de volta em tudo que comprar no mercado, na farmácia e no posto.
+- nothing
+pt: O primeiro passo é abrir as configurações hum hum hum o segundo é clicar em privacidade hum hum hum e o terceiro é desligar o rastreamento.
+=  | Abrir as configurações / Clicar em privacidade / Desligar o rastreamento |
+pt: Primeiro abre a caixa hum hum hum depois mede a peça hum hum hum por último chama o cliente.
+=  | Abre a caixa / Mede a peça / Chama o cliente |
+es: El 70% de las personas abandona eh em eh em antes de terminar el primer mes.
+- nothing
+en: The secret is patience um uh um uh customers notice.
+- nothing
+pt: O segredo é paciência hum hum hum ninguém nasce sabendo.
+- nothing
+pt: Se você guardar 10 reais por dia, isso dá 3.650 reais por ano.
+= Se você guardar 10 reais por dia, isso dá | R$ 3.650 | por ano
+pt: Se você olhar rápido parece pouco, mas dá 900 reais por ano.
+- nothing
+pt: Só que pra fazer tudo isso eu preciso de gente, hoje nós somos 9 voluntários pra 380 casas, não dá conta.
+- nothing
+pt: O plano custa 90 reais, só que no primeiro mês é de graça.
+= O plano custa | R$ 90 | só que no primeiro mês é de graça
+pt: Eu pedi 8 mil reais e eles ofereceram 5 mil reais, e aí eu fui embora.
+- nothing
+pt: Primeiro você abre o painel hum hum hum a cor não importa hum hum hum depois escolhe a região hum hum hum por fim exporta o arquivo.
+- nothing
+pt: O primeiro passo é abrir as configurações. O segundo é clicar em privacidade. E o terceiro é desligar o rastreamento.
+=  | Abrir as configurações / Clicar em privacidade / Desligar o rastreamento |
+pt: O primeiro passo é abrir as configurações, o segundo é clicar em privacidade e o terceiro é desligar o rastreamento.
+=  | Abrir as configurações / Clicar em privacidade / Desligar o rastreamento |
+pt: O primeiro passo é abrir as configurações hum hum hum o segundo passo é clicar em privacidade hum hum hum e o terceiro passo é desligar o rastreamento.
+=  | Abrir as configurações / Clicar em privacidade / Desligar o rastreamento |
+en: The first step is to open the settings um uh um uh the second is to click on privacy um uh um uh and the third is to turn off tracking.
+=  | Open the settings / Click on privacy / Turn off tracking |
+en: The first step is to open the settings. The second is to click on privacy. And the third is to turn off tracking.
+=  | Open the settings / Click on privacy / Turn off tracking |
+pt: Precisa de três documentos: RG, CPF e, se for casado, certidão.
+= Precisa de três documentos | RG / CPF / Se for casado, certidão |
+pt: São três regrinhas: chegou, assinou, entrou.
+= Três regrinhas | Chegou / Assinou / Entrou |
+pt: São três sabores: chocolate, morango e, se der sorte, pistache.
+= Três sabores | Chocolate / Morango / Se der sorte, pistache |
+pt: São três regras: não prometa, não suma e, se errar, assuma.
+= Três regras | Não prometa / Não suma / Se errar, assuma |
+pt: São três temperos: sal, se quiser, alho e limão.
+= Três temperos | Sal / Se quiser, alho / Limão |
+pt: A gente vai ver três coisas: juros simples, juros compostos hum hum hum e se der tempo hum hum hum desconto.
+! A gente vai ver | 3 coisas |
+en: If you ask me, it's 300 dollars too much.
+=  | $300 | too much
+pt: Se liga, custa 300 reais.
+= Custa | R$ 300 |
+pt: Se você quer saber, custou 900 reais.
+= Custou | R$ 900 |
+pt: Se você quiser, custa 900 reais.
+= Se você quiser, custa | R$ 900 |
+pt: Se cada cliente paga 50 reais, então dá 5 mil por mês.
+! Se cada cliente paga 50 reais, então dá | 5 mil | por mês
+en: If you save 10 dollars a day, that's 3,650 dollars a year.
+= If you save 10 dollars a day, that's | $3,650 | a year
+es: Si guardas 10 euros al día, eso da 3.650 euros al año.
+= Si guardas 10 euros al día, eso da | 3.650 euros | al año
+pt: Comprei duas casas, vendi uma, aluguei a outra.
+!  | Comprei duas casas, vendi uma, *aluguei* a outra |
+pt: A palavra mágica é abacaxi.
+- nothing
+pt: A palavra é jabuticaba azul.
+- nothing
+pt: Só que antes, só pra gente ter uma base, a OMS, a Organização Mundial da Saúde, ela fala que o ideal é o açúcar ficar em até 5% das calorias do dia.
+= O ideal é o açúcar ficar em até | 5% | das calorias do dia
+pt: Primeiro passo: com o arquivo aberto, você clica em exportar. Segundo passo: na tela de pedidos, você filtra por data. Terceiro passo: sem fechar a janela, você salva a cópia.
+= Segundo passo | Na tela de pedidos, você filtra por *data* |
+pt: Primeiro, antes de qualquer coisa, você abre o painel. Segundo, com o painel aberto, você escolhe a região. Terceiro, no canto da tela, você exporta o arquivo.
+= Primeiro | Antes de qualquer coisa, você abre o *painel* |
+en: First step: with the file open, you click on export. Second step: on the orders screen, you filter by date. Third step: without closing the window, you save the copy.
+= Second step | On the orders screen, you filter by *date* |
+es: Primer paso: con el archivo abierto, haces clic en exportar. Segundo paso: en la pantalla de pedidos, filtras por fecha. Tercer paso: sin cerrar la ventana, guardas la copia.
+= Segundo paso | En la pantalla de pedidos, filtras por *fecha* |
+pt: Primeiro ponto: preço. Segundo ponto: prazo. Terceiro ponto, que pra mim é o mais importante: confiança.
+=  | Preço / Prazo / Confiança |
+en: First point: price. Second point: delivery time. Third point, which for me is the most important: trust.
+=  | Price / Delivery time / Trust |
+es: Primer punto: precio. Segundo punto: plazo. Tercer punto, que para mí es el más importante: confianza.
+=  | Precio / Plazo / Confianza |
+pt: Primeiro, o preço, segundo, o prazo, e terceiro, que é o mais importante, a confiança.
+=  | O preço / O prazo / A confiança |
+pt: Primeiro, com o arquivo aberto, você exporta, segundo, na tela de pedidos, você filtra, e terceiro, sem fechar nada, você salva.
+- nothing
+pt: Primeiro, corta aqui no meio. Segundo, tira a semente. Terceiro, amassa com o garfo.
+=  | Corta aqui no meio / Tira a semente / Amassa com o garfo |
+pt: Primeiro erro: não anotar nada. Segundo erro, que foi o que mais doeu, eu comprei quatro cursos. E o terceiro erro, que pra mim foi o pior, eu não estudava durante a semana.
+=  | Não anotar nada / Comprei quatro cursos / Não estudava durante a semana |
+pt: Primeira dica: compra o bilhete antes, tá, porque na hora é o dobro. Segunda dica: não leva mala grande. Terceira dica: leva água.
+=  | Compra o bilhete antes / Não leva mala grande / Leva água |
+pt: E sempre tem um que fala, ah, doutor, mas eu tomo café e durmo na hora.
+- nothing
+pt: Aí sempre tem um que fala, ah, professora, mas é só uma gotinha.
+!  | Sempre tem um que fala, professora, mas é só uma *gotinha* |
+en: He goes, look, give me 50 bucks and I'll fix it.
+!  | He goes, give me 50 *bucks* and I'll fix it |
+en: There are 2 prices: 40 for the students and 90 for the companies.
+= 2 prices | 40 for the students / 90 for the companies |
+pt: São 2 preços: 40 para alunos e 90 para empresas.
+= 2 preços | 40 para alunos / 90 para empresas |
+pt: São dois preços: 40 pra aluno e 90 pra empresa.
+= Dois preços | 40 pra aluno / 90 pra empresa |
+pt: São dois horários: 14 com a Ana e 16 com o Pedro.
+= Dois horários | 14 com a Ana / 16 com o Pedro |
+pt: Temos três tamanhos: 40 na largura, 60 na altura e 80 no fundo.
+= Três tamanhos | 40 na largura / 60 na altura / 80 no fundo |
+en: Two sizes: 40 for kids and 90 for adults.
+= Two sizes | 40 for kids / 90 for adults |
+es: Hay 2 precios: 40 para alumnos y 90 para empresas.
+= 2 precios | 40 para alumnos / 90 para empresas |
+es: Son dos precios: 40 para los alumnos y 90 para las empresas.
+= Dos precios | 40 para los alumnos / 90 para las empresas |
+pt: A combinação: girassol e 22.
+- nothing
+pt: a dose é 20 gotas de manhã e 10 à noite
+- nothing
+pt: A dose é 20 gotas de manhã e 10 à noite.
+- nothing
+pt: A dose é de 20 gotas de manhã e 10 à noite.
+- nothing
+pt: Aquele aparelhinho que vendem na internet, que você põe na tomada e diz que economiza 40%, aquilo é golpe, tá, não funciona, não cai nessa.
+- nothing
+pt: Toma um comprimido de manhã e dois à noite.
+!  | Toma um comprimido de manhã e dois à *noite* |
+es: La dosis es 20 gotas por la mañana y 10 por la noche.
+- nothing
+en: The dose is 20 drops in the morning and 10 at night.
+- nothing
+pt: Ele gasta 40 litros de dia e 10 à noite.
+! Ele gasta | 40 litros | de dia
+pt: A loja abre às 9 e fecha às 18.
+- nothing
+es: La batería dura 20 horas eh em eh em eso en el papel, porque a mí me duró 9.
+- nothing
+es: La batería dura 20 horas. Eso en el papel, porque a mí me duró 9.
+- nothing
+es: La batería dura 20 horas, eso en el papel, porque a mí me duró 9.
+- nothing
+es: La batería dura 20 horas en el papel.
+! La batería dura | 20 horas | en el papel
+es: La batería dura 20 horas, en teoría.
+! La batería dura | 20 horas | en teoría
+pt: A bateria dura 20 horas hum hum hum isso no papel, porque comigo durou 9.
+- nothing
+pt: A bateria dura 20 horas. Isso no papel, porque comigo durou 9.
+- nothing
+pt: A bateria dura 20 horas, isso no papel, porque comigo durou 9.
+- nothing
+pt: A bateria dura 20 horas, na teoria.
+! A bateria dura | 20 horas | na teoria
+pt: A bateria dura 20 horas hum hum hum na teoria.
+! A bateria dura | 20 horas | na teoria
+en: The battery lasts 20 hours um uh um uh that's on paper, because I got 9.
+- nothing
+en: The battery lasts 20 hours, on paper.
+! The battery lasts | 20 hours | on paper
+en: The battery lasts 20 hours um uh um uh in theory.
+! The battery lasts | 20 hours | in theory
+en: The battery lasts 20 hours um uh um uh on paper at least.
+! The battery lasts | 20 hours | on paper at least
+pt: Lá fora custa 800 dólares hum hum hum com o imposto custa 1.300.
+= Lá fora custa | 800 dólares |
+pt: Lá fora custa 800 dólares. Aqui custa 6 mil.
+= Lá fora custa | 800 dólares |
+pt: O curso custa 800 hum hum hum no segundo mês custa 1.300.
+= No segundo mês custa | R$ 1.300 |
+pt: 6 de cada 10 empresas fecham antes de 5 anos.
+=  | 6 de cada 10 empresas | fecham antes de 5 anos
+en: It costs 1 euro 20.
+= It costs | 1.20 euros |
+pt: Ela vendia por 2 e 35, um absurdo.
+- nothing
+pt: Ele cobra 5 mil hum hum hum a gente cobra 3.
+= Ele cobra | R$ 5 mil |
+pt: O ingresso custa 90 e 10 pessoas já compraram.
+= O ingresso custa | R$ 90 |
+pt: O ingresso custa 90 e 30 pessoas compraram.
+! O ingresso custa | R$ 90 |
+pt: O almoço custa 25 e 90 pessoas vieram.
+= O almoço custa | R$ 25 |
+pt: O quilo custa 2 e 50 e o litro custa 5.
+! O quilo custa | R$ 2,50 |
+pt: O frete custa 25 e 2 anos de garantia vêm junto.
+! O frete custa | R$ 25 |
+en: The ticket costs 90 and 10 people already bought it.
+- nothing
+es: La entrada cuesta 90 y 10 personas ya la compraron.
+- nothing
+pt: 90% das pessoas desistem hum hum hum desculpa, é menos.
+- nothing
+pt: Não esquece do João.
+= Não esqueça | Do *João* |
+pt: o risco é baixo hum hum hum se você diversificar hum hum hum se colocar tudo num lugar só hum hum hum aí é outra conversa.
+= O perigo | Baixo se você *diversificar* |
+pt: O risco é baixo se você diversificar.
+= O perigo | Baixo se você *diversificar* |
+pt: ele fez 10 gols em 12 jogos hum hum hum deixa eu ver aqui hum hum hum não hum hum hum foram 8.
+- nothing
+en: I paid thirty dollars um uh um uh thirteen um uh um uh thirteen dollars.
+- nothing
+pt: Paguei trinta reais hum hum hum treze reais.
+- nothing
+pt: Paguei 30 reais hum hum hum 13 reais.
+- nothing
+pt: São dois preços: 40 reais hum hum hum e 90 reais.
+= Dois preços | 40 reais / 90 reais |
+pt: São dois planos hum hum hum 40 reais hum hum hum e 90 reais.
+= Dois planos | 40 reais / 90 reais |
+en: Never wash a cast iron pan with soap um uh um uh well um uh um uh you can actually um uh um uh modern soap is fine.
+- nothing
+pt: O aluguel, sem contar a luz, custa 900 reais.
+= Sem contar a luz, custa | R$ 900 |
+en: The rent, not counting power um uh um uh costs 900 dollars. Thanks for coming today.
+- nothing
+es: El alquiler, sin contar la luz, cuesta 900 euros.
+= Sin contar la luz, cuesta | 900 euros |
+pt: O plano custa 29 e 90 mensais.
+= O plano custa | R$ 29,90 | mensais
+pt: Custa 29 e 90 por mês.
+= Custa | R$ 29,90 | por mês
+pt: Não hum hum hum coloque sal na massa.
+!  | Não coloque sal na *massa* |
+pt: Não hum hum hum é só isso.
+- nothing
+pt: Você não hum hum hum precisa de 10 mil seguidores.
+= Você não precisa de | 10 mil seguidores |
+es: No eh em eh em son 8 personas.
+- nothing
+pt: deixa eu ver hum hum hum não hum hum hum são 60 reais.
+- nothing
+pt: Paguei trinta reais hum hum hum treze hum hum hum treze reais.
+- nothing
+pt: Não hum hum hum é fácil juntar 10 mil reais.
+- nothing
+pt: Paguei 30 reais. 30 reais!
+= Paguei | R$ 30 |
+pt: No primeiro mês vendi 10 bolos. No segundo, 15 bolos.
+! No segundo | 15 bolos |
+pt: Quanto custa? 40 reais. 40 reais, gente.
+= Quanto custa? | R$ 40 |
+pt: Eu peso 70 quilos hum hum hum 71 quilos hoje.
+! Eu peso | 70 quilos |
+pt: Quando eu comecei eram 20 alunos. 80 alunos hoje.
+!  | 80 alunos | hoje
+en: There are three steps: open the report, choose the period um uh um uh and finally, check the numbers. Thanks for coming today.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three steps: open the report um uh um uh choose the period um uh um uh and finally um uh um uh check the numbers. Thanks.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three steps: open the report, choose the period um uh um uh and finally check the numbers. Thanks.
+= Three steps | Open the report / Choose the period / Check the numbers |
+pt: São três passos: abre o relatório, escolhe o período hum hum hum e por fim, confere os números. Obrigado a todos.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+pt: São três passos: abre o relatório, escolhe o período hum hum hum e, por fim, confere os números. Obrigado a todos.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+es: Son tres pasos: abre el informe, elige el período eh em eh em y por último, revisa los números. Gracias.
+= Tres pasos | Abre el informe / Elige el período / Revisa los números |
+en: You need three things: a camera, a microphone um uh um uh and finally, a good light. Thanks for coming today.
+= You need three things | Camera / Microphone / Good light |
+pt: Você precisa de três coisas: câmera, microfone hum hum hum e por último, uma luz boa. Obrigado a todos.
+= Você precisa de três coisas | Câmera / Microfone / Uma luz boa |
+en: There are two steps: open the report um uh um uh and then, check the numbers. Thanks.
+= Two steps | Open the report / Check the numbers |
+en: There are three steps: open the report, choose the period um uh um uh and last, check the numbers. Thanks.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three plans: basic, pro um uh um uh and finally, business.
+= Three plans | Basic / Pro / Business |
+pt: São três planos: básico, pro hum hum hum e por último, empresa.
+!  | São três planos, básico, pro e por último, *empresa* |
+pt: São três passos: abre o relatório hum hum hum depois, escolhe o período hum hum hum e por fim, confere os números. Obrigado.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+pt: São três passos: abre o relatório hum hum hum depois hum hum hum escolhe o período hum hum hum e por fim hum hum hum confere os números. Obrigado.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+pt: São três passos: abre o relatório, escolhe o período hum hum hum e por fim. Obrigado a todos.
+!  | 3 passos |
+en: There are three steps: open the report, choose the period um uh um uh finally, check the numbers. Thanks.
+= Three steps | Open the report / Choose the period / Check the numbers |
+pt: São três passos, abre o relatório hum hum hum aí, escolhe o período hum hum hum e no final, confere os números. Obrigado.
+= Três passos | Abre o relatório / Escolhe o período / Confere os números |
+pt: Primeiro abre o relatório hum hum hum depois, escolhe o período hum hum hum e por fim, confere os números. Obrigado.
+=  | Abre o relatório / Escolhe o período / Confere os números |
+en: There are three steps: open the report, next, choose the period and check the numbers. Thanks for coming today.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three steps: open the report, then, choose the period and check the numbers. Thanks for coming today.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three steps: open the report um uh um uh next, choose the period um uh um uh and check the numbers. Thanks for coming today.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three steps: open the report um uh um uh then, choose the period um uh um uh and check the numbers. Thanks for coming today.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three steps: open the report um uh um uh next, choose the period, and finally, check the numbers. Thanks for coming today.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three steps: open the report um uh um uh next, choose the period, and at the end, check the numbers. Thanks for coming today.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: There are three steps: open the report, choose the period, and in the end, check the numbers. Thanks for coming today.
+= Three steps | Open the report / Choose the period / Check the numbers |
+en: At the end of the month, you have 200 dollars.
+!  | $200 |
+en: There are two rules: pay yourself first and at the end of the month, check what is left.
+- nothing
+en: In the end, what matters is the food.
+= What matters | The *food* |
+en: It works like this: you click, it opens the screen, and in the end, you save it.
+=  | You click / It opens the screen / You save it |
+en: We tried three things: a new site, more ads, and in the end, lower prices.
+= We tried three things | A new site / More ads / Lower prices |
+pt: O custo caiu de 10 hum hum hum mil pra 8 mil reais.
+= O custo | R$ 10 mil / R$ 8 mil |
+pt: No Brasil, 3 hum hum hum dos 10 maiores bancos usam isso.
+=  | 3 dos 10 maiores bancos | usam isso
+pt: As vendas cresceram 30 e 8% em hum hum hum três meses.
+= As vendas cresceram | 38% | em três meses
+pt: São três regras: a loja fecha cedo, o pedido que atrasa vai amanhã, hum hum hum e o frete é grátis.
+= Três regras | A loja fecha cedo / O pedido que atrasa vai amanhã / O frete é grátis |
+pt: Anota três coisas: o que aconteceu, o que hum hum hum você fez e o que você quer.
+= Anota três coisas | O que aconteceu / O que você fez / O que você quer |
+# Each rule that no other example needed
+en: It's 2 dollars 50.
+=  | $2.50 |
+en: 20% of your customers um uh um uh bring in 80% of the money.
+! 20% of your customers bring in | 80% | of the money
+es: Una de cada cuatro personas eh em eh em tiene esto y no lo sabe.
+=  | 1 de cada 4 personas | tiene esto y no lo sabe
+es: Cuesta 1 euro 20 el litro.
+= Cuesta | 1,20 euros | el litro
+en: He paid 5 dollars 50 times.
+! He paid | $5 | 50 times
+pt: a entrega é grátis hum hum hum só em São Paulo.
+!  | A entrega é grátis só em São *Paulo* |
+en: The fee is one point five percent.
+= The fee is | 1.5% |
+pt: a vantagem é que não tem mensalidade hum hum hum tem anuidade.
+= A vantagem | Não tem *mensalidade* |
+en: At one point five people left the room.
+- nothing
+es: Vamos a ver dos cosas hoy. Abro el navegador y entro en mi cuenta.
+!  | Abro el navegador y entro en mi *cuenta* |
+pt: Custa 2 reais e 50 o quilo.
+= Custa | R$ 2,50 | o quilo
+en: The problem is not the price. It's the wait.
+- nothing
+es: El litro cuesta 2 euros con 50.
+= El litro cuesta | 2,50 euros |
+en: The museum is free, the first Sunday of the month.
+=  | The museum is free, the first Sunday of the *month* |
+pt: Ninguém precisa hum hum hum de 3 monitores pra trabalhar.
+- nothing
+pt: São três passos, leva quatro dias.
+!  | São três passos, leva quatro *dias* |
+es: El secreto está en la eh em eh em cómo se dice eh em eh em la costra.
+- nothing
+pt: o maior erro é começar pelo fim hum hum hum não hum hum hum o maior erro é não começar.
+- nothing
+pt: A dica é a seguinte hum hum hum se o arquivo não abrir, renomeia ele e tenta de novo. Obrigado a todos.
+= Dica | Se o arquivo não abrir, renomeia ele e tenta de *novo* |
+pt: O frete, a partir de 100 reais, custa 5 reais.
+! A partir de 100 reais, custa | R$ 5 |
+pt: O voo mudou de 8 pra 10 da manhã.
+- nothing
+es: Antes de la dieta pesaba 94 kilos eh em eh em ahora peso 81.
+= Pesaba | 94 / 81 | kilos
+en: the course costs 90 dollars um uh um uh to finish I want to thank you. Bye.
+= The course costs | $90 |
+pt: O problema é que o cliente liga hum hum hum você não atende. Obrigado a todos.
+= O problema | O cliente liga, você não *atende* |
+pt: nunca dê remédio pro seu cachorro hum hum hum sem falar com o veterinário antes.
+!  | Nunca dê remédio pro seu cachorro sem falar com o *veterinário* antes |
+pt: Lá fora custa 800 dólares, aqui custa 9 mil.
+! Lá fora custa | 800 dólares |
+pt: o curso custa 90 reais por mês hum hum hum se prepara que vem mais coisa. Até mais.
+= O curso custa | R$ 90 | por mês
+en: The class has 20 people, 22 now.
+- nothing
+pt: Se você comprar hoje, na promoção, hum hum hum você paga 90 reais.
+!  | Se você comprar hoje, na promoção, você paga *90* reais |
+en: Two rules: don't touch the lens or the screen.
+!  | Two rules, don't touch the lens or the *screen* |
+pt: Pra vocês terem uma ideia, custou 40 mil reais.
+= Custou | R$ 40 mil |
+pt: a pessoa comenta no vídeo hum hum hum isso custa 2 mil reais hum hum hum custa não gente hum hum hum custa 200.
+- nothing
+en: He lent me a few hundred dollars um uh um uh and never asked for it back.
+!  | Never asked for it *back* |
+pt: Só vai três ingredientes, bate tudo, põe na forma e leva pra geladeira.
+- nothing
+pt: O carro custa trinta mil e o seguro custa 900 reais.
+! O carro custa | R$ 30 mil |
+en: The dose is 5 milliliters um uh um uh every 8 hours.
+! The dose is | 5 milliliters | every 8 hours
+en: I went from 10 thousand a year to 10 thousand a month.
+! I went from 10 thousand a year to | 10,000 | a month
+pt: Não custa 300 reais, custa 90, e com 10 reais de frete.
+= Custa | R$ 300 / R$ 90 |
+en: Always use a new blade um uh um uh when cutting vinyl.
+!  | Always use a new blade when cutting *vinyl* |
+pt: o manual fala pra trocar a cada 10 mil quilômetros hum hum hum eu troco a cada 5.
+- nothing
+pt: São dois planos hum hum hum um tem suporte e o outro não.
+!  | São dois planos, um tem *suporte* e o outro não |
+es: Pueden pasar dos cosas eh em eh em que funcione eh em eh em o que se prenda fuego.
+!  | Pueden pasar dos cosas, que funcione o que se prenda *fuego* |
+pt: A geladeira quebrou, custou 900 reais.
+= Custou | R$ 900 |
+en: The problem is not the price, we just don't know how to sell.
+! The problem | Not the *price* |
+pt: De 2019 a 2023 a gente abriu 14 lojas.
+! De 2019 a 2023 a gente abriu | 14 lojas |
+es: El envío no es gratis, pero es muy barato.
+!  | El envío no es gratis, pero es *muy barato* |
+pt: Agora ele custa 80 reais, antes custava 120.
+= Ele custa | R$ 120 / R$ 80 |
+es: El autobús es gratis eh em eh em para menores de 6 años eh em eh em los demás pagan 2,50.
+- nothing
+en: It takes 3 to 5 business days for the money to hit your account.
+!  | It takes *3 to 5 business days* |
+pt: Preenche três campos: nome, email e telefone.
+= Preenche três campos | Nome / Email / Telefone |
+pt: São três doses, a primeira hoje, a segunda daqui a um mês e a terceira daqui a seis meses.
+= Três doses | Hoje / Daqui a um mês / Daqui a seis meses |
+pt: No fim, deu 300 reais.
+=  | R$ 300 |
+pt: São dois tipos de senha, a fraca, que é a data do seu aniversário, e a forte, que ninguém lembra.
+!  | 2 tipos | de senha
+en: A liter of milk is 1 euro 20 um uh um uh it used to be 80 cents.
+= A liter of milk is | 1.20 euros |
+pt: O nosso suporte responde em até 2 horas hum hum hum de segunda a sexta.
+= O nosso suporte responde em até | 2 horas | de segunda a sexta
+pt: Bom, pra terminar, tem uma coisa que o Seu Antônio me falou, ele é catador a mais de 30 anos, e eu nunca mais esqueci.
+- nothing
+pt: As vendas cresceram hum hum hum 38% em um ano, e a equipe também.
+= As vendas cresceram | 38% | em um ano
+es: Recuerda que el horno eh em eh em sigue encendido.
+- nothing
+pt: antes demorava 2 horas hum hum hum agora demora 40.
+!  | Antes demorava 2 horas, agora demora *40* |
+es: El hospital costó mil doscientos millones de euros.
+- nothing
+es: Los tres estados más grandes son Chihuahua, Sonora eh em eh em y Coahuila.
+!  | Los tres estados más grandes son Chihuahua, Sonora y *Coahuila* |
+pt: A cada 50 reais em compras você ganha 5 reais de volta.
+=  | R$ 5 a cada R$ 50 | em compras você ganha de volta
+pt: Os três passos são simples.
+- nothing
+en: The secret is um uh um uh okay the secret is butter.
+- nothing
+pt: São dois turnos hum hum hum um das 8 às 12 hum hum hum e outro das 14 às 18.
+= Dois turnos | Das 8 às 12 / Das 14 às 18 |
+en: No worries um uh um uh it costs 30 dollars. Thanks for coming today.
+= It costs | $30 |
+pt: O segredo é usar duzentos e cinquenta gramas de farinha pra cada cento e vinte e cinco gramas de manteiga.
+- nothing
+pt: Não é erro meu, é do sistema.
+- nothing
+en: On paper, it's 8 hours a day.
+- nothing
+en: If you lose the card it's not a problem, it costs 10 dollars.
+- nothing
+en: a 50% discount um uh um uh no longer works here. We tried it for a year.
+=  | 50% | discount no longer works here
+pt: Você não precisa de mais tempo. Você precisa de menos distração.
+=  | Você não precisa de mais tempo, você precisa *de menos distração* |
+es: No es todo, es solo el principio.
+- nothing
+pt: 3 vasos, só 3, cebolinha, manjericão e hortelã, que são as que mais aguentam desaforo.
+!  | 3 vasos |
+en: The secret is patience.
+- nothing
+pt: Agora é só colocar a senha e entrar. Sem segredo nenhum.
+!  | Só colocar a *senha* e entrar |
+pt: E são 3 coisas só, você escolhe o barbeiro, escolhe o serviço e escolhe o horário, acabou.
+= 3 coisas | Escolhe o barbeiro / Escolhe o serviço / Escolhe o horário |
+pt: Guarda isso aí que depois eu explico.
+- nothing
+en: Before my surgery I ran 10 kilometers um uh um uh now I run 3.
+= I ran | 10 / 3 | kilometers
+pt: O que ninguém te conta é isso aqui, ó.
+- nothing
+pt: A cada 2 anos sai 1 versão nova e a gente tem que aprender tudo de novo.
+! A cada 2 anos sai | 1 versão |
+es: Y si es diésel, pues hay una cosa más, que es el filtro de partículas, el FAB que le llaman.
+! Una sola cosa | Es el filtro de partículas, el FAB que le *llaman* |
+pt: A verdade é que quando você cresce hum hum hum o caixa aperta. Obrigado a todos.
+= A verdade | Quando você cresce, o caixa *aperta* |
+pt: A dica é boa, mas tem que ter paciência.
+- nothing
+en: the secret is patience um uh um uh and at last you win. Thanks for coming today.
+- nothing
+pt: O bairro cresceu muito hum hum hum eram 200 casas em 2010 hum hum hum e hoje são mais de 5 mil.
+=  | 200 em 2010 / mais de 5.000 | casas
+pt: Um curso de 40 aulas hum hum hum e você aprende no seu ritmo.
+- nothing
+pt: Resumindo, é barato, é rápido e funciona.
+= Resumindo | Barato / Rápido / Funciona |
+pt: O mais importante é gente, não é máquina.
+- nothing
+pt: O desconto era pra ser de 15 por cento mas o sistema deu 50 e a gente honrou.
+- nothing
+pt: tem 40 por cento de desconto hum hum hum mas subiram o preço antes.
+!  | Tem 40 por cento de desconto, mas subiram o *preço* antes |
+pt: O frete é grátis hum hum hum na primeira compra hum hum hum depois custa 20 reais.
+- nothing
+pt: O segredo, e aí é que tá a pegadinha hum hum hum é não fazer nada. Obrigado a todos.
+= O segredo | Não fazer *nada* |
+en: There are three buttons um uh um uh record, pause and stop. Thanks for coming today.
+= Three buttons | Record / Pause / Stop |
+pt: Quanto tempo leva o conserto? Custa 300 reais.
+= Custa | R$ 300 |
+pt: O mais importante é, fala comigo, consistência.
+= O mais importante | Fala comigo, *consistência* |
+es: Al final del día eh em eh em cuento la caja eh em eh em y me voy a casa.
+- nothing
+pt: Quando o preço dobrou, a gente parou de comprar.
+!  | Quando o preço dobrou, a gente parou de *comprar* |
+pt: Passo 1 então. Você abre o painel de pedidos. Passo 2, você escolhe a região da entrega.
+= Passo 2 | Você escolhe a região da *entrega* |
+pt: antes a gente vendia 10 por dia hum hum hum agora tem 3 concorrentes na rua.
+- nothing
+pt: O que ninguém te fala é que o frete custa 40 reais.
+= O que ninguém conta | O frete custa 40 *reais* |
+pt: O bom é que pra quem tá começando, isso é de graça.
+=  | O bom é que pra quem tá *começando*, isso é de graça |
+pt: Paguei 50 reais e 20 a entrega.
+! Paguei | R$ 50 |
+pt: De 90 reais hum hum hum por 40.
+!  | De 90 reais por *40* |
+pt: Eu só compro se o frete é grátis.
+=  | Eu só compro se o frete é *grátis* |
+pt: O segredo é: bom, bonito e barato.
+= O segredo | Bom, bonito e *barato* |
+pt: a bolsa caiu 2 por cento hum hum hum na abertura hum hum hum e fechou subindo 1.
+! Fechou subindo | 1 |
+en: I scored 90 twice.
+! I scored | 90 | twice
+pt: São três coisas: o preço, o prazo, e a mais importante hum hum hum a garantia. Obrigado a todos.
+= Três coisas | Preço / Prazo / Garantia |
+en: First add the flour, then the milk, and finally the eggs, or the other way around, it doesn't matter.
+- nothing
+pt: São duas opções hum hum hum uma é grátis e a outra é paga.
+= Duas opções | Grátis / Paga |
+pt: 6 horas, gente, 6 horas pra voltar uma planilha de 2 mega.
+!  | 6 horas pra voltar uma planilha de 2 *mega* |
+pt: Você não precisa de três coisas que todo mundo fala: tripé caro, luz de estúdio e microfone importado.
+= Você não precisa de três coisas que todo mundo fala | Tripé caro / Luz de estúdio / Microfone importado |
+pt: É quase uma em cada 3, é muita coisa, gente, é muita coisa.
+!  | Quase uma em cada *3*, é muita coisa, é muita coisa |
+pt: A gente hum hum hum tem 14 pessoas.
+=  | 14 pessoas |
+pt: ouvi dizer que hum hum hum vão cobrar 50 reais de entrada hum hum hum tomara que não.
+- nothing
+pt: o plano de 90 reais hum hum hum o plano de 120 reais hum hum hum e o plano de 200 reais. Escolhe um.
+= O plano de | R$ 90 |
+pt: a entrega leva de 3 a 5 dias hum hum hum pra capital hum hum hum interior é de 7 a 15.
+- nothing
+pt: São três leis, a da inércia, a da força e a da ação e reação.
+= Três leis | Inércia / Força / Ação e reação |
+pt: O público que mais compra hum hum hum tem entre 35 e 50 anos.
+=  | Entre *35 e 50 anos* |
+es: Con este atajo eh em eh em te ahorras unos 20 minutos al día.
+! Te ahorras unos | 20 minutos | al día
+en: If you're wondering, it cost 900 dollars.
+= It cost | $900 |
+en: Don't open the oven um uh um uh before the 30 minutes are up.
+! Don't open the oven before the | 30 minutes |
+pt: Tem dois tipos de pessoa hum hum hum uma planeja e a outra faz.
+= Dois tipos de pessoa | Planeja / Faz |
+pt: São três coisas: preço, prazo e, a mais importante, a garantia.
+= Três coisas | Preço / Prazo / A garantia |
+pt: O mais importante não é a câmera nem o microfone, é a história.
+=  | O mais importante não é a câmera nem o microfone, é *a história* |
+pt: por exemplo hum hum hum uma pessoa que ganha 3 mil reais hum hum hum deveria guardar 300.
+- nothing
+pt: O dólar subiu dois e meio por cento só hoje.
+= O dólar subiu | 2,5% | só hoje
+pt: As três cores primárias são vermelho, azul hum hum hum e amarelo.
+= Três cores primárias | Vermelho / Azul / Amarelo |
+pt: o ssd lê a 7 mil megas por segundo hum hum hum no papel hum hum hum no meu teste deu 5 mil.
+! No meu teste deu | 5 mil |
+pt: O mais importante não é chegar rápido, é chegar, e chegar inteiro.
+- nothing
+pt: Nada é de graça, né, sempre tem alguém pagando.
+!  | Nada é de graça, sempre tem alguém *pagando* |
+pt: A votação foi de 7 a 4 no Supremo, então já era.
+- nothing
+en: The most important thing is that at the end of the month um uh um uh you have cash. Thanks for coming today.
+= The most important thing | At the end of the month, you have *cash* |
+pt: o óleo tem que estar a 180 graus hum hum hum se tiver mais frio que isso hum hum hum encharca.
+- nothing
+es: El problema no es el precio eh em eh em es que nadie conoce tu marca.
+- nothing
+es: Bajamos de más de 40 quejas a menos de 10 al mes.
+=  | más de 40 / menos de 10 | quejas al mes
+es: Antes el reporte tardaba 3 días eh em eh em ahora sale en 10 minutos.
+= El reporte | 3 días / 10 minutos |
+es: Yo ganaba 12 mil al año y ahora gano 8 mil al mes.
+=  | 12 mil al año / 8 mil al mes |
+pt: Aí em março do ano passado a gente chamou uma reunião, foi aqui, nesse mesmo salão, veio umas 15 pessoas, e dessas 15 ficou, sei lá, umas 6.
+- nothing
+pt: O primeiro é fácil, o segundo é mais ou menos, o terceiro é impossível.
+- nothing
+pt: O mais importante é. Respirar fundo antes de falar.
+= O mais importante | Respirar fundo antes de *falar* |
+pt: A entrega leva de 3 a 5 dias úteis hum hum hum dependendo da sua região.
+=  | A entrega leva de *3 a 5 dias úteis* dependendo da sua região |
+es: Primero es abrir la app, luego eliges la foto y por último la compartes.
+=  | Abrir la app / Eliges la foto / La compartes |
+en: We have 30 stores, and each of the 30 sells 5 a day.
+!  | 30 sells | 5 a day
+pt: É um investimento de, vamos dizer assim, 5 mil reais.
+= Um investimento de | R$ 5 mil |
+pt: O exame custa 80 reais no particular e zero pelo SUS.
+= O exame custa | R$ 80 | no particular e zero pelo SUS
+pt: De cada 10 clientes, em 3 dias a metade já respondeu.
+!  | De cada 10 clientes, em 3 dias a metade já *respondeu* |
+pt: As vendas cresceram 40% no ano passado em todas as lojas da região se você contar só o Natal.
+- nothing
+pt: São três coisas, preço, prazo e por último garantia, vou falar de cada uma.
+= Três coisas | Preço / Prazo / Garantia |
+pt: O vídeo foi de 0 a 1 milhão de visualizações em 4 dias.
+- nothing
+pt: É só colocar 200 gramas de farinha e mexer.
+! Só colocar | 200 gramas | de farinha e mexer
+en: The ad says you'll save 40%.
+- nothing
+pt: O tanto de peça que a pessoa esquece de ir buscar na oficina caiu pela metade.
+- nothing
+pt: Não é preço, é valor hum hum hum só que o João não gostou.
+=  | Não é preço, é *valor* |
+en: If I sell 8 of them, out of 10 cakes, it pays for the gas.
+= If I sell | 8 out of 10 cakes |
+pt: O preço do arroz foi de 5 pra 8 reais, depois voltou pra 6.
+= O preço do arroz | R$ 5 / R$ 8 | depois voltou pra 6
+es: Vas a conseguir 10 clientes al día eh em eh em eso promete la página de ventas.
+- nothing
+en: The bus is 2 dollars, one way.
+= The bus is | $2 | one way
+en: For students, it's 10 dollars.
+= For students | $10 |
+pt: São dois passos, rápido e fácil, baixa o app e faz o cadastro.
+= Dois passos | Baixa o app / Faz o cadastro |
+pt: Antes o estacionamento era de graça, agora não, custa 3 reais.
+= Custa | R$ 3 |
+en: To recap, we set the price, the deadline and the scope, and we still have to sign.
+- nothing
+pt: São três passos: abre o aplicativo hum hum hum eu adoro esse aplicativo hum hum hum e o meu filho também. Obrigado a todos.
+!  | 3 passos |
+pt: O concorrente jura que o tanto de gente que compra dele dobrou.
+- nothing
+pt: De 10 mil reais por mês a gente foi pra 80 mil.
+!  | R$ 10 mil | por mês a gente foi pra 80 mil
+es: La tienda es buena eh em eh em según el vendedor cuesta 50 euros.
+= Según el vendedor cuesta | 50 euros |
+en: People with 10 priorities um uh um uh have none.
+! People with | 10 priorities | have none
+pt: São três planos, bronze, prata e ouro, mas o ouro não existe mais.
+- nothing
+pt: Ganha 10 por cento de desconto quem pagar até o dia 5 de cada mês.
+- nothing
+pt: Esses três exercícios são fáceis, faz em casa e me manda no grupo.
+!  | 3 exercícios | são fáceis
+pt: são dois jeitos de fazer hum hum hum no forno hum hum hum ou na airfryer hum hum hum na airfryer fica mais seco.
+= Dois jeitos de fazer | No forno / Na airfryer |
+en: It's 30 dollars a month for the first 3 months and then it doubles.
+!  | $30 |
+pt: Falaram pra mim que o frete é grátis, aí quando eu fui ver, não era.
+- nothing
+en: Two things kill a business um uh um uh running out of cash um uh um uh and too much ego.
+- nothing
+pt: Quanto eu vendia e quanto eu vendo hoje? 3 mil reais, hoje são 9 mil.
+!  | R$ 3 mil |
+pt: nunca use alvejante hum hum hum em roupa colorida.
+!  | Nunca use alvejante em roupa *colorida* |
+pt: Tinha que ter três documentos, RG, CPF e certidão, e eu só levei o RG.
+! Tinha que ter | 3 documentos |
+en: At the end of the day, my feet hurt.
+- nothing
+pt: a fórmula fica hum hum hum igual a soma hum hum hum abre parênteses hum hum hum b2 dois pontos b10 hum hum hum fecha.
+= A fórmula | Igual a *soma* |
+pt: São três ingredientes, leite condensado, chocolate e, manteiga, sem sal.
+= Três ingredientes | Leite condensado / Chocolate / Manteiga |
+pt: E por mês é só a guia, o das, que tá aí na faixa de R$ 80 e pouco e já vem com o INSS junto.
+- nothing
+pt: O curso custa hum hum hum 90 reais por aula é muito.
+=  | R$ 90 | por aula é muito
+pt: Antes eu pagava 30 reais por semana de estacionamento, agora são 90 por mês.
+- nothing
+pt: Se você for guardar uma coisa só desse vídeo, guarda isso. E aí a gente abre o painel de pedidos.
+- nothing
+pt: Adiantou, eu fiz a conta de novo agora em novembro, o mesmo caderno, e a perda caiu de 28 pra 9%.
+= A perda | 28% / 9% |
+pt: O desconto é de 50% hum hum hum se você pagar à vista.
+= O desconto é de | 50% | se você pagar à vista
+pt: Uns 1500 alunos usam a mesma senha.
+!  | Uns 1500 alunos usam a mesma *senha* |
+pt: Todo mundo acha que custa 500 reais. Na verdade são 90.
+!  | Todo mundo acha que custa 500 *reais* |
+es: Escribe tu contraseña. Buenos días.
+!  | Escribe tu *contraseña* |
+en: Octopuses have three hearts um uh um uh and blue blood.
+!  | Octopuses have three hearts, and blue *blood* |
+pt: O plano profissional custa noventa e nove e noventa por mês e o básico é grátis.
+= O plano profissional custa | R$ 99,90 | por mês e o básico é grátis
+en: A two hour meeting um uh um uh could have been an email.
+!  | 2 hour | meeting could have been an email
+pt: Antes eu levava 3 horas pra editar, hoje levo 10 minutos.
+=  | 3 horas / 10 minutos |
+pt: A fila passou de 40 minutos pra nada.
+- nothing
+pt: Resumindo, primeiro você escuta, depois você pergunta, e só aí você oferece o produto.
+- nothing
+en: It works like this, you pay once, you use it as much as you want and you cancel anytime.
+- nothing
+pt: Não tem um terceiro.
+- nothing
+en: The movie made one and a half million dollars.
+= The movie made | $1.5 million |
+en: sales grew 38% last year um uh um uh is that good? I think so.
+= Sales grew | 38% | last year
+pt: Tá, ótimo, o Wagner avisou que vai atrasar uns 10 minutinhos, então eu vou começando e depois eu recupero com ele.
+- nothing
+pt: Então se você pega 1000 reais e coloca a 1 por cento ao mês no fim do ano você tem 1126 reais.
+! Se você pega | R$ 1000 |
+en: And I spent, what, three years messing around with microphones, reading reviews and watching videos like this one.
+!  | 3 years | messing around with microphones
+en: Cook it for 10 minutes um uh um uh let's say 12.
+- nothing
+pt: Primeiro ele falou que sim, depois ele falou que não, aí eu desisti e fui procurar outro pedreiro.
+!  | Ele falou que sim / Ele falou que não / Eu desisti e fui procurar outro pedreiro |
+pt: São duas etapas, a gente faz o orçamento e aprova com você, depois compra o material e começa a obra.
+= Duas etapas | Faz o orçamento e aprova com você / Compra o material e começa a obra |
+en: And I'm not a finance guy, okay, I work at a lumber yard, I'm not selling a course or anything, this is just what we did.
+- nothing
+pt: vendi o carro por 48 mil hum hum hum paguei 60 nele.
+- nothing
+pt: O segredo não é o fermento.
+=  | O segredo não é o *fermento* |
+pt: Primeiro, quem compra de você não compra o produto, compra a confiança. Segundo, quem vende precisa ouvir.
+= Quem compra de você compra | O produto / A confiança |
+pt: Com isso, foram 30 mil reais.
+= Foram | R$ 30 mil |
+pt: Então assim, a regra é simples, se o cliente não respondeu em dois dias, você liga, não manda mais mensagem.
+= A regra | Se o cliente não respondeu em dois dias, você *liga* |
+pt: as vendas cresceram 38% este ano hum hum hum se cuida, hein. Até mais.
+= As vendas cresceram | 38% | este ano
+pt: Não é que é ruim, é diferente.
+!  | Não é que é ruim, é *diferente* |
+es: Nunca levantes peso eh em eh em con la espalda doblada.
+- nothing
+en: I started with 10 push ups um uh um uh and now I do 60.
+!  | I started with 10 push ups, and now I do *60* |
+en: Being busy is not the same um uh um uh as being useful.
+=  | Being busy is not the same as being *useful* |
+pt: a gente faturou 100 mil reais hum hum hum mas gastou 95.
+- nothing
+pt: As vendas cresceram hum hum hum quase 20 por cento.
+= As vendas cresceram quase | 20% |
+pt: É por isso que o frete é grátis.
+!  | Por isso que o frete é *grátis* |
+pt: Levava 4, 5 horas, agora leva 1.
+!  | Levava 4, 5 horas, agora leva *1* |
+es: Una deuda de 5 mil pesos eh em eh em se convierte en 20 mil en dos años.
+= Una deuda de | 5 mil pesos | se convierte en 20 mil en dos años
+es: De 10 mil pesos al mes eh em eh em pasamos a 80 mil.
+! Pasamos a | 80 mil |
+pt: Na prática, são 10 horas por dia.
+!  | 10 horas | por dia
+pt: Depois de 6 meses, fica 90 reais.
+! Depois de 6 meses, fica | R$ 90 |
+es: La suscripción cuesta 9 euros al mes eh em eh em los tres primeros meses.
+= La suscripción cuesta | 9 euros | al mes los tres primeros meses
+pt: Temos dois avisos, o primeiro é que não vai ter culto na quinta, e o segundo é que a cantina tá precisando de ajuda.
+= Dois avisos | Não vai ter culto na quinta / A cantina tá precisando de ajuda |
+pt: Primeiro pedido vem com frete grátis, depois tem uma taxa de dez reais, e por último, acima de cem, é grátis de novo.
+! Depois tem uma taxa de | R$ 10 |
+pt: eu lembro de pagar 2 reais no cinema hum hum hum hoje é 40.
+!  | Eu lembro de pagar 2 reais no cinema, hoje é *40* |
+pt: São três, preço, prazo e garantia.
+- nothing
+pt: O prazo, pra capital, é de 5 dias.
+- nothing
+es: la empresa facturó eh em eh em 3 millones de pesos. Gracias por venir hoy.
+= La empresa facturó | 3 millones de pesos |
+pt: eu quero vender 300 bolos até a páscoa hum hum hum vendi 40.
+= Vendi | 40 |
+pt: O problema é um só: falta de caixa.
+= O problema | *Falta* de caixa |
+en: It's not the price. It's the trust.
+=  | It's not the price, it's *the trust* |
+pt: Quando eu vi, eram 3 horas da manhã.
+!  | Quando eu vi, eram 3 horas da *manhã* |
+es: el curso cuesta 90 euros eh em eh em para terminar quiero agradecerte. Chau.
+= El curso cuesta | 90 euros |
+pt: eu queria 3 mil reais nesse violão hum hum hum consegui 1.800.
+! Consegui | 1.800 |
+pt: Será que o mais importante é o preço?
+- nothing
+pt: Se ele conseguiu vocês conseguem, né?
+!  | Se ele conseguiu vocês *conseguem* |
+pt: Isso se chama bom, eu esqueci o nome.
+- nothing
+pt: 5 minutos antes de abrir, a luz caiu.
+!  | 5 minutos antes de abrir, a luz *caiu* |
+es: Con el horno viejo tardaba 50 minutos eh em eh em con este 35.
+!  | Con el horno viejo tardaba 50 minutos con este *35* |
+pt: ela tinha 40 clientes hum hum hum hoje tem reunião com 3 deles.
+= Hoje tem reunião | 3 dos 40 clientes |
+pt: Enquanto sobe eu vou falando do preço.
+- nothing
+en: The cool thing is that the first lesson is free, so you come in, you watch it, and if you don't like it, bye, no hard feelings.
+! The best part | The first lesson is *free* |
+pt: eu nunca desisti hum hum hum hoje faturo 90 mil reais por mês. Obrigado a todos.
+= Hoje faturo | R$ 90 mil | por mês
+pt: O desconto é de 10 e 5 por cento no pix.
+- nothing
+pt: A regra é simples e vale pra todo mundo.
+= A regra | Simples e *vale* pra todo mundo |
+en: The rent is one thousand um uh um uh two hundred dollars a month.
+- nothing
+en: Now just put in the password and log in. See you next class.
+- nothing
+pt: segundo a minha tia hum hum hum alho com mel cura gripe em 2 dias.
+- nothing
+pt: a gente foi embora cedo hum hum hum 40 reais. Esse foi o preço do estacionamento.
+- nothing
+pt: Você vai ganhar 10 mil por mês hum hum hum é o que falam esses gurus da internet.
+! Você vai ganhar | 10 mil | por mês
+pt: Primeiro a gente comprou a casa hum hum hum depois a loja faliu. Obrigado a todos.
+!  | Primeiro a gente comprou a casa, depois a *loja* faliu |
+pt: O segredo é hum hum hum treinar com calma.
+= O segredo | Treinar com *calma* |
+pt: O juro caiu de 14 pra 10 e meio por cento.
+= O juro | 14% / 10,5% |
+pt: Não é preço, é valor hum hum hum e é isso.
+=  | Não é preço, é *valor* |
+pt: Atenção, gente, que agora vem a parte boa.
+! Atenção | Agora vem a *parte* boa |
+pt: A regra é simples, gente, não tem segredo.
+- nothing
+en: He never said anything about it, not once.
+!  | He never said anything about it, not *once* |
+pt: Deixa eu ver se, não, ainda não, tá em 80%.
+!  | 80% |
+es: En la versión gratis tienes 5 proyectos eh em eh em y en la de pago son ilimitados.
+! En la versión gratis tienes | 5 proyectos |
+pt: É aí que mora o segredo.
+- nothing
+pt: Pra janeiro eu achei ok, não achei caro não.
+!  | Pra janeiro eu achei ok, não achei *caro* não |
+en: Okay, back to the slides, where was I, yeah.
+!  | Back to the *slides*, where was I |
+pt: o anúncio diz 90 por cento de desconto hum hum hum no carrinho deu 20.
+! No carrinho deu | 20 |
+pt: Isso não é erro, é teste.
+!  | Isso não é erro, é *teste* |
+en: The tax is 20% um uh um uh but not on food um uh um uh food is exempt.
+- nothing
+pt: O mais caro não é melhor do que o mais barato.
+!  | O mais caro não é melhor do que o mais *barato* |
+pt: Foram 14 mil livros, gente, 14 mil, um por um.
+= Foram | 14 mil livros |
+pt: A regra é trinta e três por cento pra cada um.
+= A regra | Trinta e três por *cento* pra cada um |
+pt: E comida, nossa, comida foi onde eu mais errei.
+!  | Comida foi onde eu mais *errei* |
+es: No es un secreto, es lo que todo el mundo sabe.
+!  | No es un secreto, es lo que todo el mundo *sabe* |
+pt: o lighthouse deu 98 hum hum hum no desktop hum hum hum no celular deu 54.
+! No celular deu | 54 |
+pt: o curso custa 90 reais hum hum hum se você pagar à vista, senão é 120. Obrigado a todos.
+= O curso custa | R$ 90 | se você pagar à vista
+pt: na embalagem tá escrito hum hum hum rende 10 porções hum hum hum rende 4.
+- nothing
+en: The most important thing is this one right here.
+- nothing
+es: Se lo dije, cuesta 300 euros.
+= Cuesta | 300 euros |
+en: If you buy it today, which is Friday, um uh um uh you pay 90 dollars.
+= You pay | $90 |
+pt: O prazo é de 10 dias, 15 dias pra quem mora longe.
+=  | O prazo é de 10 dias, 15 dias pra quem mora *longe* |
+en: The key is well-defined goals.
+- nothing
+pt: O segredo é calma, não é força.
+= O segredo | Calma, não é *força* |
+pt: Não é incrível? É muito rápido.
+- nothing
+pt: 70% das pessoas desistem, antes de completar o mês.
+=  | 70% | das pessoas desistem, antes de completar o mês
+es: La batería pasa de 0 a 50 por ciento en 20 minutos.
+! La batería pasa de 0 a | 50% | en 20 minutos
+pt: em média são 20 minutos hum hum hum de bicicleta hum hum hum de ônibus dá 50.
+= De ônibus dá | 50 |
+pt: Pra mim o mais importante não é o dinheiro, é a paz.
+=  | Pra mim o mais importante não é o dinheiro, é *a paz* |
+pt: No cartão, fica 12 vezes de 100.
+! No cartão, fica | 12 vezes |
+pt: misturei duas cores hum hum hum azul com amarelo hum hum hum e deu esse verde.
+!  | Misturei duas cores, azul com amarelo e deu esse *verde* |
+pt: eu coloquei 3 colheres de sal hum hum hum não façam isso hum hum hum é uma só.
+- nothing
+pt: Oi, Ju, o de cenoura é 38, pode cobrar, eu já vou aí.
+! O de cenoura é | 38 |
+pt: O desconto é de 20 hum hum hum e 5 pessoas já usaram.
+! O desconto é de | 20 |
+pt: Não vale a pena hum hum hum pagar 500 reais num fone.
+- nothing
+pt: Grava isso: cliente não é número.
+! Atenção | Cliente não é *número* |
+pt: Fomos de zero a 100 mil seguidores hum hum hum em 8 meses hum hum hum sem gastar com anúncio.
+- nothing
+pt: A promoção vai de 10 a 15 de maio, só na loja física.
+- nothing
+en: There are two ways to get there. I always take the bus and I always regret it.
+= Two ways to get there | Always take the bus / Always regret it |
+en: The three plans are monthly, basic, pro and business.
+= Three plans are monthly | Basic / Pro / Business |
+pt: Você pode pagar com cartão, Pix hum hum hum ou boleto.
+!  | Você pode pagar com cartão, Pix ou *boleto* |
+pt: São três coisas, preço, prazo, tipo assim, e garantia.
+! Três coisas | Preço / Prazo / Garantia |
+pt: Antes de mais nada, são 300 reais.
+! Antes de mais nada | R$ 300 |
+pt: A cada 1 real investido voltam 4 reais em até 6 meses.
+! A cada 1 real investido voltam | R$ 4 | em até 6 meses
+en: The old price was 80 dollars um uh um uh the new price is 95 um uh um uh sorry.
+- nothing
+pt: Pra aluno é grátis, pra quem não é não, custa 90 reais.
+- nothing
+pt: São dois horários: das oito às dez e das duas às quatro.
+= Dois horários | Das oito às dez / Das duas às quatro |
+pt: Os ingredientes são: três ovos, leite, farinha e açúcar.
+!  | Os ingredientes são, três ovos, leite, farinha e *açúcar* |
+pt: O curso custa 900 reais, mas pra quem é aluno custa 300.
+! Pra quem é aluno custa | R$ 300 |
+pt: No fim das contas hum hum hum o que vende é a confiança.
+= Resumindo | O que vende é a *confiança* |
+pt: Acima de 10 peças, sai por 15 reais.
+! Acima de 10 peças, sai por | R$ 15 |
+pt: A gente vendeu 2 milhões e meio de reais no ano passado.
+! A gente vendeu | R$ 2,5 milhões | no ano passado
+en: Sales doubled, but profit went down.
+!  | Sales doubled, but profit went *down* |
+pt: não precisa de 2 ovos hum hum hum precisa de 2 gemas hum hum hum as claras guarda.
+=  | Não precisa de 2 ovos, precisa *de 2 gemas* |
+pt: Se eu esqueci alguma coisa a Camila completa aí no grupo.
+- nothing
+pt: a garrafa tinha 1 litro hum hum hum agora vem com 900 hum hum hum pelo mesmo preço.
+- nothing
+pt: São três coisas: é, o preço, é, o prazo e, é, a qualidade.
+!  | São três coisas, é, o preço, o prazo e a *qualidade* |
+pt: Quantas vezes eu errei? Umas 40 vezes.
+! Quantas vezes eu errei? | 40 vezes |
+pt: O mais importante é depende, né, depende do que você quer.
+= O mais importante | Depende do que você *quer* |
+pt: A regra é chata, eu sei, mas funciona.
+- nothing
+en: We went from 200 users um uh um uh to like um uh um uh 5,000 users in three months.
+=  | 5,000 users | in three months
+en: Parking is free um uh um uh after 8 um uh um uh before that it's 3 dollars an hour.
+- nothing
+pt: o custo caiu pela metade hum hum hum na teoria hum hum hum porque aí veio o imposto.
+- nothing
+pt: O frete é grátis até domingo, depois volta a cobrar normal.
+=  | O frete é grátis até *domingo* |
+pt: Não é 10 por cento do lucro, é 10 por cento do faturamento.
+=  | 10% | do faturamento
+en: The rule is, you know it, you teach it.
+= The rule | You know it, you *teach* it |
+pt: Resumindo: é caro, demora, mas funciona.
+! Resumindo | Caro, demora, mas *funciona* |
+pt: O prazo caiu de 30 hum hum hum dias para 2 hum hum hum dias.
+= O prazo | 30 dias / 2 dias |
+pt: O prazo caiu de 30 dias para 2 dias hum hum hum e sabe como?
+= O prazo | 30 dias / 2 dias |
+pt: Isso se chama exatamente o que eu falei.
+- nothing
+pt: A gente percebeu que as vendas dobraram.
+=  | As *vendas* dobraram |
+pt: A conta é essa, o que entra, menos o que sai, é o que sobra.
+=  | O que entra / Menos o que sai / O que sobra |
+es: El impuesto es del 21% eh em eh em pero no en los alimentos eh em eh em ahí es del 4.
+- nothing
+es: ¿Vale la pena pagar 5 mil pesos eh em eh em por un curso así?
+- nothing
+en: Today it looks easy, but it took 3 years.
+!  | Today it looks easy, but it took 3 *years* |
+pt: vamos botar aqui 500 reais hum hum hum só de exemplo tá hum hum hum não é o preço real.
+- nothing
+pt: Resumindo, é caro, é lento e não funciona.
+= Resumindo | É caro / É lento / Não funciona |
+pt: Eu comecei com 20 anos hum hum hum e hoje eu tenho 3 empresas.
+! Eu comecei com | 20 anos |
+es: La entrada cuesta 45 pesos eh em eh em entre semana eh em eh em los fines de semana 60.
+! Los fines de semana | 60 |
+es: Hay dos caminos eh em eh em uno es rápido y el otro es seguro.
+!  | Hay dos caminos, uno es rápido y el otro es *seguro* |
+es: A nadie le importa tu logo eh em eh em le importa su problema.
+- nothing
+pt: São três passos: lava o arroz, refoga o alho e a cebola hum hum hum aí coloca a água. Obrigado a todos.
+= Três passos | Lava o arroz / Refoga o alho e a cebola / Coloca a água |
+pt: Guarda isso. Cliente que volta custa menos do que cliente novo.
+!  | Cliente que volta custa menos do que cliente *novo* |
+pt: Eu trabalho 6 horas por dia, só que 6 horas mesmo, sem celular.
+! Eu trabalho | 6 horas | por dia
+pt: Era uma loja de 40 metros hum hum hum hoje tem 12 funcionários.
+!  | Era uma loja de 40 metros, hoje tem 12 *funcionários* |
+en: If it's your first order, shipping is free.
+=  | If it's your first order, shipping is *free* |
+en: I started with 500 dollars um uh um uh and now I have 3 stores.
+!  | I started with 500 dollars, and now I have 3 *stores* |
+pt: O mais importante é que eu tô aqui, não é a hora que eu cheguei.
+= O mais importante | Eu tô aqui, não é a hora que eu *cheguei* |
+pt: Compre 1 leve 2, por R$ 29,90, só no sábado.
+!  | R$ 29,90 | só no sábado
+pt: o limite do cartão é 2 mil reais hum hum hum se você estourar hum hum hum aí vem os juros.
+= O limite do cartão é | R$ 2 mil |
+pt: de carro são 2 horas hum hum hum de avião 40 minutos hum hum hum mas tem que chegar antes.
+! De avião | 40 minutos |
+pt: São três ingredientes hum hum hum não, quatro, eu esqueci do sal.
+- nothing
+pt: O problema é que é caro, você paga e não usa.
+- nothing
+pt: O curso dura 6 meses hum hum hum assim, se você estudar todo dia.
+- nothing
+en: We made 1.2 million dollars in revenue, but we lost 300 thousand.
+! We lost | 300,000 |
+en: Everything in the store is 50% off um uh um uh well um uh um uh everything in that corner.
+- nothing
+pt: O mais importante é vender, né, não, o mais importante é entregar.
+- nothing
+en: Sales grew 38 um uh um uh percent in one year.
+= Sales grew | 38% | in one year
+pt: o cartão de crédito cobra 15 por cento de juros hum hum hum ao mês hum hum hum ao mês gente.
+- nothing
+pt: A aula foi de 2 a 3 horas, dependendo da turma.
+- nothing
+es: Las ventas se duplicaron, pero solo una semana.
+=  | Las ventas se duplicaron, pero solo una *semana* |
+en: For every 10 dollars you spend you get 1 point.
+=  | 1 point | for every 10 dollars you spend
+pt: O que ajudou, na verdade, foi parar de reclamar.
+= O que ajudou | Parar de *reclamar* |
+pt: O primeiro é de graça, o segundo custa 10 reais.
+- nothing
+pt: Em vez de 100 reais você paga 60 usando o cupom.
+! Em vez de | R$ 100 | você paga 60 usando o cupom
+pt: Cuidado com a diferença entre desconto e margem.
+= Cuidado | A diferença entre desconto e *margem* |
+pt: A conta do restaurante passou de 500 reais, gente, pra três pessoas.
+! A conta do restaurante passou de | R$ 500 | pra três pessoas
+en: There are three steps: open the app um uh um uh choose a photo um uh um uh send it. Thanks for coming today.
+= Three steps | Open the app / Choose a photo / Send it |
+en: I sat in the parking lot and I cried, I'm not gonna lie, I was done.
+- nothing
+en: At the end of the day um uh um uh people buy from people they trust.
+= In short | *People* buy from people they trust |
+pt: Em menos de 30 dias a gente recuperou o dinheiro.
+! Menos de | 30 dias | a gente recuperou o dinheiro
+en: You need three things: a camera, a microphone, and finally um uh um uh a good light. Thanks for coming today.
+= You need three things | Camera / Microphone / Good light |
+en: If I had started at 20 um uh um uh I'd have 1 million invested today.
+! If I had started at 20, I'd have | 1 million | invested today
+pt: a fórmula é preço menos custo hum hum hum dividido pelo preço hum hum hum aí você tem a margem.
+- nothing
+pt: Tem três planos: com cartão, com boleto e com Pix.
+= Três planos | Com cartão / Com boleto / Com Pix |
+pt: O preço vai de 50 a 500 reais, tem pra todo bolso.
+! O preço vai de 50 a | R$ 500 |
+pt: O frete é grátis desde que você compre mais de um.
+- nothing
+pt: A nota subiu de 5 hum hum hum e 8 alunos passaram.
+!  | 8 alunos | passaram
+en: Out of every 10 people, 3 or 4 will buy something.
+!  | Out of every 10 people, *3* or 4 will buy something |
+en: Be careful with the pointy end, it's really sharp.
+= Careful | The pointy end, it's *really* sharp |
+pt: quase 30 por cento hum hum hum dos pedidos hum hum hum voltavam hum hum hum por endereço errado.
+= Quase | 30% | dos pedidos voltavam por endereço errado
+pt: Tem três planos: básico, pro e premium hum hum hum o básico é de graça.
+=  | O básico é de *graça* |
+pt: Primeiro isso, depois isso, e por último isso aqui.
+- nothing
+pt: Guarda isso, porque a gente vai usar daqui a pouco.
+- nothing
+es: O es barato o es bueno, las dos cosas no puede ser.
+- nothing
+en: The course has 3 modules um uh um uh not 5 like it says on the website.
+= The course has | 3 modules |
+en: After 3 years in the red um uh um uh we finally had a profitable month.
+- nothing
+pt: Quantos anos você acha que essa planta tem? 40 anos.
+!  | 40 anos |
+pt: Nunca tinha parado pra pensar nisso, olha que doido.
+!  | Nunca tinha parado pra pensar nisso, olha que *doido* |
+es: Con este cupón te ahorras 15 € en la primera compra.
+= Con este cupón te ahorras | 15€ | en la primera compra
+es: Cancelé la herramienta, que costaba 200 euros al mes.
+!  | Cancelé la herramienta, que costaba 200 *euros* al mes |
+en: Three things, luck, talent and money, are not enough.
+!  | Three things, luck, talent and money, are not *enough* |
+pt: Se o frete é grátis eu compro, se não é eu não compro.
+- nothing
+pt: O número um é a foto, o número dois é o título, e o número três é o preço.
+- nothing
+pt: Não, calma, são 3 trocas só, é o que eu passo pra praticamente todo mundo.
+!  | 3 trocas |
+pt: As vendas caíram pela metade, só que foi de propósito.
+=  | As vendas caíram pela metade, só que foi de *propósito* |
+en: The problem isn't the price um uh um uh it's that nobody knows your brand.
+- nothing
+en: The most important thing is, how do I put this, trust.
+- nothing
+pt: O primeiro é o mais caro, uns 300 reais. O segundo é o mais barato, uns 90.
+= Primeiro | O mais caro, uns 300 *reais* |
+pt: O frete é grátis nas compras acima de duzentos e cinquenta reais, tá gente?
+=  | O frete é grátis nas *compras* acima de duzentos e cinquenta reais |
+pt: O custo por cliente era 12 reais e agora é 12 centavos.
+= O custo por cliente | R$ 12 / 12 centavos |
+pt: 30 por cento de desconto no primeiro e 50 por cento de desconto no segundo.
+!  | 30% | de desconto no primeiro
+es: El primero es el precio. El segundo es el plazo. El tercero es el servicio.
+- nothing
+pt: Tenho 2 lojas e 15 funcionários, 3 deles são da família.
+=  | 3 dos 15 funcionários | são da família
+pt: Não é só um celular, é uma câmera, é uma agenda, é tudo.
+- nothing
+pt: Não é o que você ganha que importa, é o que você guarda no fim do mês, sabe?
+- nothing
+pt: De cada 5 orçamentos que a gente manda, 2 a gente fecha.
+=  | 2 de cada 5 orçamentos | a gente fecha
+pt: A cada 100 pessoas que entram no site hum hum hum só 3 compram alguma coisa.
+!  | 3 a cada 100 pessoas | compram alguma coisa
+es: La verdad es que eh em eh em la mayoría de estas aplicaciones eh em eh em hacen exactamente lo mismo.
+- nothing
+pt: Um cliente antigo compra cinco vezes mais hum hum hum do que um cliente novo.
+! Um cliente antigo compra | 5 vezes | mais do que um cliente novo
+pt: Eu fui fazer um treino de 65 km com uma banana, uma, e uma garrafinha d'água.
+! Eu fui fazer um treino de | 65 km | com uma banana
+es: El carro nuevo rinde 20 kilómetros por litro eh em eh em y el viejo rendía 9.
+! El carro nuevo rinde | 20 kilómetros | por litro
+en: People don't buy the product um uh um uh they buy the way it makes them feel.
+=  | People don't buy the product, they buy the *way it makes them feel* |
+pt: Vai no mercado e faz três coisas: olha o preço, olha a validade e olha o peso.
+= Vai no mercado e faz três coisas | Olha o preço / Olha a validade / Olha o peso |
+pt: São três coisas, preço, prazo, e, por último, garantia, vou falar de cada uma.
+= Três coisas | Preço / Prazo / Garantia |
+pt: De cada 10 reais que você gasta, 4 reais e 50 são imposto.
+- nothing
+en: I was 19 um uh um uh and now I'm 42 um uh um uh and I still do this every day.
+- nothing
+en: Let's say the shop sells 50 shirts a day um uh um uh that would be 1500 a month.
+!  | 1500 | a month
+pt: E não é promoção, não é só esse mês, é assim que vai ficar pra quem já tá comigo.
+=  | Não é promoção, é assim que vai ficar *pra quem já tá comigo* |
+es: Tienes 7 días para probarlo eh em eh em y si no te gusta te devolvemos el dinero.
+! Tienes | 7 días | para probarlo
+es: Primero, bueno. Mides la pared. Segundo, marcas los agujeros.
+!  | Mides la *pared* |
+en: It works like this: you click, it opens the screen, you fill it in and that's it.
+=  | You click / It opens the screen / You fill it in |
+en: You're going to make 10 thousand dollars a month. Yeah, right.
+- nothing
+en: If I had to sum it up in three words: simple, fast and honest.
+= Three words | Simple / Fast / Honest |
+pt: O frete é grátis, o produto sai por cento e dezenove e noventa.
+=  | O frete é *grátis* |
+pt: Guarda isso numa pasta separada, tá, não mistura com as outras.
+- nothing
+en: The most important thing is that you be honest with the client.
+! The most important thing | That you be honest with the *client* |
+pt: Primeiro eu falo, depois você pergunta, aí a gente vê no que dá.
+- nothing
+es: En voz alta, parados, con el celular tomando el tiempo, y mínimo 3 veces, no una, 3.
+= Mínimo | 3 veces |
+pt: O ingresso subiu de 30 pra 45 reais, e olha que a meia é 22 e 50.
+= O ingresso | R$ 30 / R$ 45 |
+pt: Existem dois tipos de cliente: o que pergunta o preço e some hum hum hum e o que pergunta o preço e compra. Obrigado a todos.
+= Dois tipos de cliente | O que pergunta o preço e some / O que pergunta o preço e compra |
+pt: Dorme, só que dorme raso, fica 8 horas na cama e acorda parecendo que levou uma surra.
+!  | 8 horas | na cama e acorda parecendo que levou uma surra
+en: There are three plans, basic, pro and business, but basic is gone.
+- nothing
+en: Her social security number is 078 05 1120 um uh um uh and that goes in the second box.
+- nothing
+pt: O meu primeiro salário foi de 600 reais e eu gastei tudo num tênis.
+! O meu primeiro salário foi de | R$ 600 |
+pt: Pra começar a investir hum hum hum você precisa de 30 reais e de uma conta na corretora.
+= Você precisa de | R$ 30 |
+en: Parking is free for an hour and a half if you eat at the food court.
+! Parking is free for | 1 hour and a half | if you eat at the food court
+pt: Eu tenho 4 cartões, e se 2 deles vencerem no mesmo dia, eu me enrolo.
+- nothing
+pt: As três coisas que você não pode fazer são correr, gritar e empurrar.
+- nothing
+en: To sum up, if you're in a hurry, buy it, if you've got time, make it.
+! In short | If you're in a hurry, buy it, if you've got *time*, make it |
+pt: Resumindo, quem tem pressa, vai de avião, quem tem medo, vai de carro.
+! Resumindo | Quem tem pressa, vai de avião, quem tem *medo*, vai de carro |
+pt: A conta chegou a 2 mil reais em janeiro, por causa do ar condicionado.
+! A conta chegou a | R$ 2 mil | em janeiro, por causa do ar condicionado
+pt: Primeiro que é caro, depois que é longe, e por último que eu nem gosto.
+!  | É caro / É longe / Nem gosto |
+en: There are two buttons, start and stop, and you only need the first one.
+= Two buttons | Start / Stop |
+pt: os ingredientes são hum hum hum dois ovos hum hum hum uma xícara de leite hum hum hum farinha hum hum hum e fermento.
+- nothing
+pt: Três coisas, sorte, talento e dinheiro, não vão te levar a lugar nenhum.
+!  | 3 coisas |
+pt: Recapitulando, a gente abriu a conta, fez o depósito e escolheu o fundo.
+= Recapitulando | A gente abriu a conta / Fez o depósito / Escolheu o fundo |
+pt: Primeiro foi a água, depois foi a luz, e por último cortaram a internet.
+=  | Foi a água / Foi a luz / Cortaram a internet |
+es: El primer paso ahora. Mides la pared. Segundo paso, marcas los agujeros.
+= Segundo paso | Marcas los *agujeros* |
+es: Como el 80% de la gente que empieza eh em eh em nunca termina el curso eh em eh em y lo entiendo eh em eh em es largo.
+=  | 80% | de la gente que empieza nunca termina el curso
+pt: E a do fundo branco é sempre a primeira, porque é ela que aparece quando a pessoa tá buscando.
+- nothing
+en: Half a million dollars a year, that's what the city spends on light bulbs.
+=  | $500,000 | a year
+pt: São 3 mil metros quadrados hum hum hum com 40 lojas hum hum hum e estacionamento pra 200 carros.
+! Estacionamento pra | 200 carros |
+pt: Primeiro você respira. Depois você conta até dez. Aí você responde o e-mail.
+!  | Primeiro você *respira* |
+en: I'm gonna type for a second so you can hear it, I'm just hitting keys here, this isn't anything.
+- nothing
+pt: São duas coisas diferentes, tá, uma coisa é faturamento, outra coisa é lucro.
+= Duas coisas diferentes | Faturamento / Lucro |
+pt: Primeiro mito, o que é caro, é bom. Segundo mito, o que é barato, não presta.
+!  | Primeiro mito, o que é *caro*, é bom |
+pt: Hoje tem três exercícios. Pega o caderno, abre na página dez e vamos começar.
+!  | Hoje tem três *exercícios* |
+es: Entrevistamos a 25 personas, y 20 de ellas no sabían usar la hoja de cálculo.
+=  | 20 de las 25 personas | no sabían usar la hoja de cálculo
+pt: Foram 2.400, não, minto, 2.800 sacas que fermentaram, que perderam bebida, e aí o preço cai mesmo.
+!  | 2.800 sacas |
+pt: A bateria dura 2 dias, tipo, 2 dias mesmo, não é 1 dia e meio que nem os outros.
+! A bateria dura | 2 dias |
+pt: Todo contrato tem três partes: quem, o quê e quanto, e se faltar uma, não assina.
+! Todo contrato tem | 3 partes |
+pt: Nunca deixe pra pagar depois do dia dez, porque o juro é de dois por cento ao dia.
+! O juro é de | 2% | ao dia
+pt: E o principal, o principal mesmo, é que 2 horas todo dia ganha de 10 horas no sábado, ganha de lavada.
+!  | 2 horas todo dia ganha de 10 horas no *sábado* |
+pt: O frete é grátis pra todo mundo que mora em Minas, São Paulo, Rio e Espírito Santo.
+- nothing
+pt: Antigamente eram três documentos: RG, CPF e título de eleitor. Hoje é só o RG mesmo.
+= Antigamente eram três documentos | RG / CPF / Título de eleitor |
+pt: a gente fechou o mês com 25 por cento de crescimento hum hum hum não peraí hum hum hum esse é o do ano hum hum hum o do mês foi 3.
+! O do mês foi | 3 |
+pt: Não são três passos. Primeiro, abra o app. Depois, escolha a foto. Por fim, publique.
+=  | Abra o app / Escolha a foto / Publique |
+pt: No primeiro mês eu vendi 200 reais, no segundo 900 e no terceiro eu bati 4 mil reais.
+! No primeiro mês eu vendi | R$ 200 |
+pt: O primeiro dos três passos é abrir o app, escolher a foto, colocar a legenda e enviar.
+= O primeiro dos três passos é abrir o app | Escolher a foto / Colocar a legenda / Enviar |
+pt: Então é isso, mede a umidade, vê se não tá torta, olha o nó e faz o plano de corte antes de ligar a serra.
+=  | Mede a umidade / Vê se não tá torta / Olha o nó / Faz o plano de corte antes de ligar a serra |
+en: The plan has three parts um uh um uh research um uh um uh writing um uh um uh and editing um uh um uh we're still on the first one.
+! The plan has | 3 parts |
+pt: São três coisas, inveja, preguiça e mentira, que você não pode levar pra dentro de casa.
+- nothing
+pt: Então ó, se vocês esquecerem tudo que eu falei aqui hoje, guarda uma coisa só, chega em casa e tira o tapete.
+= Guarde isto | Guarda uma coisa só, chega em casa e tira o *tapete* |
+pt: Olha lá, esse armário, do jeito que a gente cortava antes, no olho, ia 3 chapas, e aqui ele colocou tudo em 2.
+- nothing
+pt: Tem dois jeitos de fazer isso, o jeito difícil e o jeito fácil, e eu vou te mostrar o fácil.
+= Dois jeitos de fazer isso | Jeito difícil / Jeito fácil |
+pt: Primeira coisa, fecha o registro, depois abre a torneira pra sair a água, aí você troca a peça.
+=  | Fecha o registro / Abre a torneira pra sair a água / Troca a peça |
+pt: E não é quilowatt por hora, hein, pelo amor de Deus, não tem barrinha, é quilowatt vezes hora, eu desconto ponto disso.
+=  | Não tem barrinha, é quilowatt vezes *hora* |
+pt: São três dicas rápidas, a primeira, beba água, a segunda, durma cedo, e a terceira eu conto no final.
+!  | 3 dicas | rápidas, a primeira
+pt: Tá, aí chegou a madeira, tá seca, tá reta, você vai sair cortando, não vai, pelo amor de Deus, faz o plano de corte antes.
+=  | Faz o *plano* de corte antes |
+pt: E ele começou com três acordes, só três, que é o sol, o dó e o ré, e falou que com esses três eu já tocava umas 40 músicas.
+! Ele começou com | 3 acordes |
+pt: Aí no outro dia eu cheguei e pedi 6 meses pra ele, eu falei, pai, me dá 6 meses, se não der certo eu mesma entrego a chave.
+- nothing
+pt: Então, recapitulando, separa os 4 documentos, entra no portal, faz as 5 etapas e só sossega quando tiver confirmada em verde.
+! Separa os | 4 documentos |
+pt: O Davi não, o Davi tinha 13 anos, tinha a turma dele, tinha o futebol dele, e aqui ele levou 5 meses pra fazer um amigo, 5 meses.
+! O Davi tinha | 13 anos |
+pt: A gente tem três avisos, o primeiro é o retiro, que é dia 20, o segundo é a cantina, e o terceiro é o dízimo.
+= Três avisos | O retiro / A cantina / O dízimo |
+es: Y era la nevera vieja, la que teníamos en el garaje para las bebidas, que la abro y había cuatro cervezas y un bote de pepinillos.
+! La abro y había | 4 cervezas |
+pt: Então, resumindo, procurar, reservar, renovar, tudo isso agora é pelo celular, e aqui você só vem pra pegar o livro e pra devolver.
+- nothing
+en: So this is churn, so basically riders who give the bike back, and in October it was, we lost 11% of them, and in November it was 7.
+= We lost | 11% |
+pt: É 15 minutos por dia, mas é todo dia, não adianta nada você tocar 2 horas no sábado e largar a semana inteira, é 15 minutos, todo dia.
+!  | 15 minutos | por dia
+pt: Só que o plano não era esse, o plano era gastar 10 mil, eu tinha feito a, a planilha bonitinha com 10 mil, então passou aí quase 4 mil.
+! Passou aí quase | 4 mil |
+pt: Você precisa de três coisas pra vender na internet: um produto bom, uma foto decente e não ter vergonha de aparecer.
+= Três coisas pra vender na internet | Um produto bom / Uma foto decente / Não ter vergonha de aparecer |
+pt: Mas passa, tá, com umas três semanas a pele vai engrossando, vai fazendo um carinho na ponta do dedo, e para de doer, parou, nunca mais doeu.
+!  | Nunca mais *doeu* |
+pt: Os três primeiros meses foram assim: no primeiro eu vendi nada, no segundo eu vendi duas peças e no terceiro eu quase desisti.
+=  | Vendi nada / Vendi duas peças / Quase desisti |
+pt: Tem três coisas que você precisa saber antes de assinar qualquer contrato de aluguel aqui em São Paulo: multa, reajuste e vistoria.
+= Três coisas | Multa / Reajuste / Vistoria |
+
+# Who speaks is silent before what matters: the number, or the sentence, is shown with what it is of.
+pt: No fim do ano isso deu hum hum hum 5400 reais.
+= No fim do ano isso deu | R$ 5400 |
+en: Between you this year you did um uh um uh 11,300 hours.
+= Between you this year you did | 11,300 hours |
+en: With the countertop and the sink it comes out to um uh um uh 13,460 dollars.
+= With the countertop and the sink it comes out to | $13,460 |
+es: Cambié los vuelos, dormí en el aeropuerto, y al final me salió eh em eh em 2050 dólares.
+= Al final me salió | 2050 dólares |
+pt: O que ela faz é hum hum hum ensinar o seu corpo a se defender sozinho.
+! O que ela faz é | Ensinar o seu corpo a se defender *sozinho* |
+pt: Se você esquecer, o jeito é hum hum hum começar tudo de novo.
+!  | Se você esquecer, o jeito é começar tudo de *novo* |
+pt: O que não dá é pra perder o prazo, que é hum hum hum 30 de maio, até 11 e 59 da noite.
+!  | 30 de maio, até 11 e 59 da *noite* |
+en: And the third one, which is where you come in, is um uh um uh we need 20 more of you.
+= We need | 20 | more of you
+pt: Se você atrasar hum hum hum você perde 20% do desconto.
+= Se você atrasar, você perde | 20% | do desconto
+pt: O mais importante é, hum hum hum vou até repetir, não desligar da tomada durante a atualização.
+= O mais importante | Não desligar da tomada durante a *atualização* |
+pt: Os três planos hum hum hum são grátis, profissional e para empresas.
+=  | Os três planos são grátis, profissional e para *empresas* |
+
+# Who begins again after a silence is read once, and who goes on with something else is not.
+en: And it's um uh um uh it's 2 inches too short.
+!  | It's 2 inches too *short* |
+en: One was 27 thousand dollars and the other one was um uh um uh it was 38,500 dollars.
+= The other one was | $38,500 |
+pt: O curso custa hum hum hum o curso custa 90 reais.
+= O curso custa | R$ 90 |
+pt: Eu fui no hum hum hum no banco e a taxa era de 3%.
+= A taxa era de | 3% |
+pt: Nunca hum hum hum nunca misture água sanitária com vinagre.
+!  | Nunca misture água sanitária com *vinagre* |
+pt: Não hum hum hum não custa 500 reais.
+= Não custa | R$ 500 |
+pt: Eu disse que não hum hum hum não fui eu que gastei 500 reais.
+! Não fui eu que gastei | R$ 500 |
+pt: Ontem eu vendi o carro hum hum hum o carro era velho.
+- nothing
+en: The problem was um uh um uh it was expensive.
+= The problem | It was *expensive* |
+
+# What only says that something comes is not shown, and what comes is.
+pt: Só que tem uma coisa que eu faço questão que vocês gravem hum hum hum alergia não é observação, alergia é esse botão vermelho aqui.
+!  | Alergia não é observação, alergia é esse botão *vermelho* aqui |
+pt: Presta atenção no que eu vou falar hum hum hum a água sempre vem antes do cimento.
+= Atenção | A *água* sempre vem antes do cimento |
+pt: Presta atenção no que eu vou falar, a água sempre vem antes do cimento.
+! Atenção | A água sempre vem antes do *cimento* |
+en: There's one thing I want you to remember um uh um uh never leave the pump on without water.
+!  | Never leave the pump on without *water* |
+
+# So many of every ten, with both numbers said in words.
+pt: Hoje, de cada 10 mesas que a gente atende, só duas pedem sobremesa.
+=  | 2 de cada 10 mesas | pedem sobremesa
+pt: De cada dez alunos, só três terminam o curso.
+=  | 3 de cada 10 alunos | terminam o curso
+en: Out of every 10 tables we serve, only two order dessert.
+=  | 2 out of every 10 tables | order dessert
+es: De cada 10 mesas que atendemos, solo dos piden postre.
+=  | 2 de cada 10 mesas | piden postre
+pt: De cada 10 clientes, os dois primeiros ganham desconto.
+!  | De cada 10 clientes, os dois primeiros ganham *desconto* |
+pt: De cada 10 pessoas que eu atendo, três ou quatro desistem.
+!  | De cada 10 pessoas que eu atendo, três ou quatro *desistem* |
+
+# What two things cost together is not the price of the second one.
+en: The new countertop and the new sink together cost 13,460 dollars.
+= The new countertop and the new sink together cost | $13,460 |
+en: Between the rent and the power I spend 900 dollars.
+= Between the rent and the power I spend | $900 |
+pt: A casa nova e a moto nova custaram 30 mil reais.
+! A casa nova e a moto nova custaram | R$ 30 mil |
+pt: O curso básico e o curso completo custam 90 reais.
+! O curso básico e o curso completo custam | R$ 90 |
+pt: Eu comprei a casa e a casa custou 300 mil reais.
+= A casa custou | R$ 300 mil |
+es: Entre el alquiler y la luz gasto 900 euros.
+! Entre el alquiler y la luz gasto | 900 euros |
+
+# Everybody who answered said nothing here, nobody wants what is told to be avoided, and "again" is no password.
+pt: Obrigada de verdade a todo mundo que respondeu. E 58% das pessoas reclamaram da mesma coisa.
+=  | 58% | das pessoas reclamaram da mesma coisa
+pt: E pra não ficar só na cobrança, quem vender mais sobremesa no mês leva 300 reais, todo mês.
+= Quem vender mais sobremesa no mês leva | R$ 300 | todo mês
+pt: O cronograma funciona assim, na primeira semana você faz hidratação, na segunda nutrição, na terceira hidratação de novo, e na quarta reconstrução.
+=  | Na primeira semana você faz hidratação / Na segunda nutrição / Na terceira hidratação de novo / Na quarta reconstrução |
+
+# Who only announced it has said nothing yet, and what is only promised is not said at all.
+pt: O negócio é o seguinte hum hum hum eu perdi 30 clientes em um mês.
+= Eu perdi | 30 clientes | em um mês
+pt: O segredo é o seguinte hum hum hum põe mais farinha na massa.
+= O segredo | Põe mais farinha na *massa* |
+es: Lo más importante es eh em eh em a ver, mejor te lo enseño.
+- nothing
+es: El secreto es eh em eh em les voy a enseñar.
+- nothing
+en: The one thing I want you to remember um uh um uh test your backups.
+!  | Test your *backups* |
+
+# What is said of the first one is not said of the second, and what a number is not is no name for the next.
+pt: O básico é barato e o completo é 99 reais.
+! O completo é | R$ 99 |
+pt: O plano básico é 29, o intermediário é 59 e o completo é 99 reais.
+! O completo é | R$ 99 |
+pt: Coloca 500 ml de leite hum hum hum não hum hum hum 500 não hum hum hum 300 ml.
+- nothing
+pt: Nosso plano tem dois defeitos hum hum hum é caro hum hum hum e não funciona offline.
+!  | Nosso plano tem dois defeitos, é caro e não funciona *offline* |
+
+# So much percent of them is not so many of them.
+en: There's 96 reviews and 91% of them are positive, and that's the one I'm the most proud of.
+=  | 91% of the 96 reviews | are positive
+pt: Foram 96 avaliações e 91% delas são positivas.
+=  | 91% das 96 avaliações | são positivas
+es: Son 96 reseñas y el 91% de ellas son positivas.
+=  | 91% de las 96 reseñas | son positivas
+pt: Foram 96 avaliações e 91 delas são positivas.
+=  | 91 das 96 avaliações | são positivas
+
+# What is told of the first one is not all of them, what is said twice is not two parts, and what goes for both is said of both.
+en: I wrote down three things. The first one is the demo, so do that like a year before, not two months before like I did.
+!  | I wrote down *three* things |
+pt: Tem duas regras que ninguém, ninguém, segue à risca.
+!  | Tem duas regras que ninguém, ninguém, segue à *risca* |
+pt: E aqui tem duas pegadinhas que todo ano, todo ano, metade da sala cai.
+!  | 2 pegadinhas |
+pt: Resumindo, juro composto é juro em cima de juro, a taxa e o tempo tem que tá na mesma unidade.
+! Resumindo | Juro composto é juro em cima de *juro* |
+pt: Resumindo, guarda o recibo, o preço e o prazo valem por 30 dias.
+! Resumindo | Guarda o recibo, o preço e o prazo valem por 30 *dias* |
+pt: A primeira é o título, toda coluna tem um nome. A segunda é a linha vazia, que quebra a tabela. E a terceira é foto, gente, foto na luz do dia, perto da janela.
+=  | O título / A linha vazia / Foto na luz do dia, perto da janela |
+
+# Cut before it says which, or without what it was said of, it says nothing.
+es: Con la levadura, cuidado, porque el fallo que más veo, pero con diferencia, es que la gente echa el sobre entero.
+= El fallo | La gente echa el sobre *entero* |
+es: Y de esos 118 hay 31 que son nenas, que el año pasado, acuérdense, eran 9.
+- nothing
+es: Mirad la tabla de los valores nutricionales, que ponga 12 de proteína, 12 o más.
+! Que ponga | 12 | de proteína
+pt: Hoje eu busco o meu filho na escola todo dia, coisa que em 11 anos de clínica eu nunca consegui.
+- nothing
+pt: E acabou, pessoal, é isso, aquelas 18 mil linhas viraram isso aqui.
+- nothing
+en: And those 18 thousand rows turned into this right here.
+- nothing
+pt: Então com 14%, aqueles mil reais depois de um ano viram 4.818 reais.
+=  | R$ 1.000 / R$ 4.818 | depois de um ano
+en: So those 1,000 dollars after one year become 4,818 dollars.
+=  | $1,000 / $4,818 | after one year
+pt: De cada 10 vagas, 7 é pra marcar com antecedência e 3 fica pro próprio dia.
+=  | 7 de cada 10 vagas | é pra marcar com antecedência
+en: So just to go over it again, restart it once a week, turn off the programs that start by themselves, keep 20% of the disk free.
+= Keep | 20% | of the disk free
+
+# The price of the next thing is not the cents of this one, and what a silence cuts is not shown by half.
+pt: O lanche custa 18 reais e 12 a entrega.
+= O lanche custa | R$ 18 |
+pt: O corte custa 15 reais e 10 a barba.
+- nothing
+es: La cena cuesta 15 euros y 12 el vino.
+! La cena cuesta | 15 euros |
+pt: O aluguel custa mil e hum hum hum duzentos reais.
+= O aluguel custa | R$ 1.200 |
+pt: O carro custou 45 mil e hum hum hum 900 reais.
+= O carro custou | R$ 45.900 |
+en: The rent is one thousand and um uh um uh two hundred dollars.
+= The rent is | $1,200 |
+pt: Ele cobra 5 mil. A gente cobra três.
+= Ele cobra | R$ 5 mil |
+pt: O preço do milho hum hum hum 60 reais a saca.
+=  | R$ 60 | a saca
+en: Among millionaires 80% started with nothing.
+= Among millionaires | 80% | started with nothing
+en: You get one and three quarter cups of flour out of that.
+- nothing
+pt: O curso tem 50% de desconto, mas só na segunda unidade.
+= O curso tem | 50% | de desconto, mas só na segunda unidade
+en: You get 50% off, but only on the second unit.
+=  | 50% | off, but only on the second unit
+pt: O curso custa 50 reais, só que é por aluno.
+= O curso custa | R$ 50 | só que é por aluno
+
+# So many of a hundred with all of the number, and what was and what is with its unit, whichever comes first.
+pt: De cada 100 clientes, vinte e poucos voltam.
+- nothing
+pt: De cada 100 clientes, vinte e um voltam.
+!  | De cada 100 clientes, vinte e um *voltam* |
+en: Out of every 100 people, only thirty something come back.
+!  | Out of every 100 people, only thirty something come *back* |
+en: Out of every 10 people, only two change their mind.
+=  | 2 out of every 10 people | change their mind
+pt: Hoje demora 40, antes demorava 2 horas.
+!  | Hoje demora 40, antes demorava 2 *horas* |
+pt: Hoje a entrega demora 1 dia, antes demorava 15.
+=  | 15 / 1 | dia
+en: Now it takes 1 hour, it used to take 8.
+= It takes | 8 / 1 | hour
+es: Hoy tardo 1 hora, antes tardaba 8.
+=  | 8 / 1 | hora
+pt: De cada 10 vagas, 7 são pra quem já tem um pé lá dentro e vai lá e faz.
+=  | 7 de cada 10 vagas |
+
+# A list keeps its last part: after a silence, and when it says that this is the one that matters.
+en: There are three rules: you show up early, you pay on time, and um uh um uh you leave the room clean.
+= Three rules | Show up early / Pay on time / Leave the room clean |
+pt: São três regras: você chega cedo, você paga em dia, e aí hum hum hum você deixa a sala limpa.
+= Três regras | Chega cedo / Paga em dia / Deixa a sala limpa |
+es: Son tres reglas: tú llegas temprano, tú pagas a tiempo, y eh em eh em tú dejas la sala limpia.
+= Tres reglas | Llegas temprano / Pagas a tiempo / Dejas la sala limpia |
+pt: São três coisas: o preço, a cor e o tamanho, e a mais importante a garantia.
+= Três coisas | O preço / A cor e o tamanho / A garantia |
+en: There are three things: the price, the deadline, and the most important the warranty, nobody buys without it.
+= Three things | Price / Deadline / Warranty |
+en: One, clean it, two um uh um uh paint it, three, let it dry.
+=  | Clean it / Paint it / Let it dry |
+pt: São três regras: um, nunca minta, dois hum hum hum pague em dia, três, guarde o recibo.
+= Três regras | Nunca minta / Pague em dia / Guarde o recibo |
+pt: Primeiro, essa é a mais difícil: é. Segundo, abre a conta.
+= Segundo | Abre a *conta* |
+en: The first step, which is the most important: is. The second step is to open the account.
+= Second step | To open the *account* |
+
+# For whom goes with the number over a "however" too, and what somebody else said does not end with what they said in passing.
+pt: Se você cancelar antes, porém, você perde 300 reais do sinal.
+= Se você cancelar antes, porém, você perde | R$ 300 | do sinal
+en: For students, however, the course costs 90 dollars.
+= For students, however, the course costs | $90 |
+es: Si cancelas antes de tiempo, además, pierdes 300 euros del depósito.
+! Si cancelas antes de tiempo, además, pierdes | 300 euros | del depósito
+pt: Ele disse que, na estrada, faz 20 quilômetros por litro.
+- nothing
+en: The seller said that, in cash, the car costs 30 thousand dollars.
+- nothing
+
+# Where somebody does something, another sentence begins.
+en: Shipping is free um uh um uh in Alaska it isn't.
+=  | Shipping is *free* |
+pt: O frete é grátis hum hum hum no carrinho deu 20.
+!  | O frete é *grátis* |
+en: Our sales doubled um uh um uh in January we stopped.
+=  | Our sales *doubled* |
+pt: O desconto é de 50% hum hum hum no Pix não tem.
+= O desconto é de | 50% |
+es: Las ventas se duplicaron eh em eh em en enero nadie compró.
+=  | Las ventas se *duplicaron* |
+pt: As vendas cresceram 38%. Só eu sabia.
+= As vendas cresceram | 38% |
+en: Our sales doubled. Only he believed.
+=  | Our sales *doubled* |
+es: Las ventas crecieron 38% eh em eh em en enero se fue la luz.
+= Las ventas crecieron | 38% |
+en: Sales grew 38% um uh um uh nothing changed.
+= Sales grew | 38% |
+pt: De carro são 2 horas hum hum hum no avião 40 minutos.
+! No avião | 40 minutos |
+pt: A gasolina custa 5,90 hum hum hum no centro 6,20.
+! No centro | 6,20 |
+pt: O curso custa 90 reais hum hum hum nos primeiros 30 dias.
+= O curso custa | R$ 90 | nos primeiros 30 dias
+pt: O curso é grátis hum hum hum pra vocês que chegaram agora.
+=  | O curso é grátis pra vocês que *chegaram* agora |
+en: Shipping is free um uh um uh in the summer sale.
+=  | Shipping is *free* in the summer sale |
+en: Our sales doubled um uh um uh since we opened.
+=  | Our sales *doubled* since we opened |
+es: El curso cuesta 90 dólares eh em eh em solo uno por cliente.
+= El curso cuesta | 90 dólares | solo uno por cliente
+es: El curso cuesta 90 dólares eh em eh em en la tienda se hace todo a mano.
+= El curso cuesta | 90 dólares |
+en: The course costs 90 dollars um uh um uh everything included.
+= The course costs | $90 | everything included
+en: The app costs 90 dollars um uh um uh in version 2.5.
+= The app costs | $90 | in version 2.5
+en: I gave up um uh um uh 50 pounds.
+- nothing
+en: Sales went up um uh um uh 50 percent.
+= Sales went up | 50% |
+en: That moved the price down um uh um uh 50 dollars.
+= Moved the price down | $50 |
+en: The other one was um uh um uh it was 38,500.
+= The other one was | 38,500 |
+
+# What is taken back after a silence is not shown, and what one sentence denies the next one does not.
+pt: 3 xícaras de farinha hum hum hum ou era 4.
+- nothing
+pt: 50% de desconto hum hum hum é o contrário.
+- nothing
+en: A 40 minute video um uh um uh or was it 50.
+- nothing
+pt: A gente não mudou nada hum hum hum o preço caiu, de 90 para 40 reais.
+= O preço caiu | R$ 90 / R$ 40 |
+en: We didn't change a thing um uh um uh the price dropped, from 90 to 40 dollars.
+= The price dropped | $90 / $40 |
+pt: No fim das contas hum hum hum sei lá.
+- nothing
+
+# The small line does not tell what is hidden either, and a short password is one too.
+pt: Guarda isso: a senha é tigre7.
+- nothing
+en: Remember this: the code for the door is 4B.
+- nothing
+pt: São três passos: abrir o painel, digitar a senha 7vidas e exportar o arquivo.
+- nothing
+pt: A regra é simples: 12/05/1990 é a senha.
+- nothing

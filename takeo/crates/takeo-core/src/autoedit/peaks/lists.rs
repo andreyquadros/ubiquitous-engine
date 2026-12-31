@@ -2,11 +2,12 @@
 
 use super::find::hearsay;
 use super::lexicon::{takes, Lang};
+use super::rest::narrows;
 use super::words::{
     acts, depends, excerpt, has_content, keys, letters, means, one_sentence, say, splits, turns,
     without_joints, without_leads, Sentence, Tok,
 };
-use super::{phrase, Draft};
+use super::{once, phrase, Draft};
 use crate::model::{Highlight, HighlightLook};
 use crate::time::{Us, SEC};
 use std::collections::BTreeSet;
@@ -181,6 +182,20 @@ pub fn announces(s: &Sentence, lang: &Lang) -> Option<(Range<usize>, usize)> {
         (n >= 2.0).then_some((i..noun + 1, n as usize))
     })
 }
+/// "Perdimos dos puntos", "escribes dos puntos y le das enter": those are of a game, or a sign, and nobody
+/// tells them one by one. `i`: the word that says how many.
+pub fn scored(k: &[&str], i: usize, noun: &str, lang: &Lang) -> bool {
+    const POINTS: &str = "pontos|puntos|points";
+    const DOES: &str =
+        "perdeu|perdemos|perdi|perde|perdem|perder|ganhou|ganhamos|ganhei|ganha|ganham|ganhar|marcou|\
+         marcamos|marcar|somou|somar|soma|subiu|subimos|subir|sobe|caiu|caímos|cair|cai|baixou|baixar|baixa|\
+         faz|fez|fazer|fizemos|vale|valem|escreve|escrever|digita|digitar|põe|coloca|aperta|vai|vão|tira|\
+         tirou|leva|levou|abriu|lose|lost|win|won|score|scored|gain|gained|drop|dropped|earn|earned|worth|\
+         type|by|perdimos|perdió|pierde|pierdes|ganamos|ganó|ganar|gana|ganas|sumamos|sumó|sumar|suma|sumas|\
+         subió|subes|sube|bajamos|bajó|bajar|baja|bajas|anotó|anotar|marcó|metió|escribes|escribe|escribir|\
+         pones|pon|poner|teclea|tecleas|va|van|valen|lleva|llevas|sacó|sacamos";
+    lang.is(noun, POINTS) && k[i.saturating_sub(3)..i].iter().any(|w| lang.is(w, DOES))
+}
 /// "Três coisas", "três grandes coisas", "quatro telas:": the words that say of how many parts, and how many
 /// they are.
 fn counted(s: &Sentence, lang: &Lang) -> Option<(Range<usize>, usize)> {
@@ -204,29 +219,28 @@ fn counted(s: &Sentence, lang: &Lang) -> Option<(Range<usize>, usize)> {
     /// ovo e açúcar", "quatro portas, ar, direção e trava".
     const KINDS: &str =
         "pessoas|sócios|autores|números|telas|contas|cabos|fios|chaves|menus|páginas|pastas|arquivos|\
-         documentos|relatórios|planilhas|gráficos|tabelas|listas|palavras|letras|frases|verbos|nomes|\
-         cidades|estados|países|bairros|lugares|lojas|marcas|produtos|serviços|cursos|aplicativos|apps|\
-         programas|sites|redes|canais|equipamentos|acessórios|materiais|peças|testes|provas|tarefas|\
-         atitudes|virtudes|qualidades|defeitos|sentimentos|línguas|idiomas|moedas|bancos|impostos|taxas|\
-         despesas|gastos|custos|receitas|grupos|equipes|áreas|setores|alimentos|cargos|cenas|avisos|\
-         novidades|notícias|mudanças|melhorias|conceitos|teorias|leis|frutas|legumes|verduras|temperos|\
-         bebidas|animais|bichos|livros|filmes|séries|músicas|jogos|esportes|posições|blocos|seções|gavetas|\
-         personagens|comandos|botões|modelos|professores|fundadores|vendedores|estações|refeições|\
-         riscos|sentidos|perfis|variáveis|ambientes|ramos|unidades|sensores|necessidades|people|partners|authors|numbers|screens|cables|wires|accounts|\
-         keys|menus|pages|folders|files|documents|reports|sheets|charts|tables|lists|words|letters|\
+         documentos|relatórios|planilhas|gráficos|tabelas|listas|palavras|letras|frases|verbos|nomes|cidades|\
+         estados|países|bairros|lugares|lojas|marcas|produtos|serviços|cursos|aplicativos|apps|programas|\
+         sites|redes|canais|equipamentos|acessórios|materiais|peças|testes|provas|tarefas|atitudes|virtudes|\
+         qualidades|defeitos|sentimentos|línguas|idiomas|moedas|bancos|impostos|taxas|despesas|gastos|custos|\
+         receitas|grupos|equipes|áreas|setores|alimentos|cargos|cenas|avisos|novidades|notícias|mudanças|\
+         melhorias|conceitos|teorias|leis|frutas|legumes|verduras|temperos|bebidas|animais|bichos|livros|\
+         filmes|séries|músicas|jogos|esportes|posições|blocos|seções|gavetas|personagens|comandos|botões|\
+         modelos|professores|fundadores|vendedores|estações|refeições|riscos|sentidos|perfis|variáveis|\
+         ambientes|ramos|unidades|sensores|necessidades|people|partners|authors|numbers|screens|cables|wires|\
+         accounts|keys|menus|pages|folders|files|documents|reports|sheets|charts|tables|lists|words|letters|\
          sentences|verbs|names|cities|states|countries|places|stores|shops|brands|products|services|courses|\
          programs|sites|networks|channels|tests|tasks|languages|currencies|banks|taxes|fees|expenses|costs|\
          groups|teams|areas|departments|roles|scenes|announcements|changes|improvements|concepts|theories|\
-         laws|foods|fruits|vegetables|spices|drinks|animals|books|movies|songs|games|sports|positions|\
-         blocks|drawers|characters|commands|buttons|models|founders|teachers|sellers|seasons|meals|\
-         branches|audiences|skills|risks|variables|materials|widgets|environments|tiers|senses|profiles|\
-         sensors|needs|personas|socios|números|pantallas|cuentas|llaves|\
-         menús|carpetas|archivos|reportes|informes|hojas|gráficas|tablas|palabras|nombres|ciudades|tiendas|\
-         productos|servicios|aplicaciones|sitios|canales|equipos|materiales|piezas|pruebas|tareas|virtudes|\
-         monedas|impuestos|costos|cambios|mejoras|conceptos|leyes|animales|libros|películas|canciones|\
-         juegos|deportes|posiciones|bloques|secciones|cajones|personajes|botones|modelos|profesores|\
-         fundadores|vendedores|estaciones|comidas|riesgos|sentidos|perfiles|entornos|ramas|unidades|\
-         sensores|necesidades";
+         laws|foods|fruits|vegetables|spices|drinks|animals|books|movies|songs|games|sports|positions|blocks|\
+         drawers|characters|commands|buttons|models|founders|teachers|sellers|seasons|meals|branches|\
+         audiences|skills|risks|variables|materials|widgets|environments|tiers|senses|profiles|sensors|needs|\
+         personas|socios|números|pantallas|cuentas|llaves|menús|carpetas|archivos|reportes|informes|hojas|\
+         gráficas|tablas|palabras|nombres|ciudades|tiendas|productos|servicios|aplicaciones|sitios|canales|\
+         equipos|materiales|piezas|pruebas|tareas|virtudes|monedas|impuestos|costos|cambios|mejoras|\
+         conceptos|leyes|animales|libros|películas|canciones|juegos|deportes|posiciones|bloques|secciones|\
+         cajones|personajes|botones|modelos|profesores|fundadores|vendedores|estaciones|comidas|riesgos|\
+         sentidos|perfiles|entornos|ramas|unidades|sensores|necesidades";
     /// "Eram pra ser três coisas, … mas só veio o bolo"
     const MEANT: &str = "era|eram pra|para / was|were supposed|meant to / era|eran para / se suponía|supone";
     /// More words than this are not the name of a part.
@@ -261,6 +275,9 @@ fn counted(s: &Sentence, lang: &Lang) -> Option<(Range<usize>, usize)> {
         }
         let said = i..after + noun + 1;
         let next = s.clause(said.end - 1).end;
+        if !s.words[next - 1].colon && scored(&k, i, k[said.end - 1], lang) {
+            continue;
+        }
         let follows = |c: usize| {
             let first = without_leads(&s.words, c..s.clause(c).end, lang);
             !first.is_empty() && number(s, first.start, lang).is_some()
@@ -396,7 +413,7 @@ fn orders(w: &str, lang: &Lang) -> bool {
     acts(w, lang) || takes(DO, &[w]).is_some()
 }
 /// Whether the words `k` begin with something to do: "abrir a conta", "não correr", "ferve a água".
-fn told_to_do(k: &[&str], lang: &Lang) -> bool {
+pub fn told_to_do(k: &[&str], lang: &Lang) -> bool {
     /// After a verb comes what it is done to. "A" is also what is said in "três pontos importantes a ver".
     const THE: &str =
         "o|os|as|um|uma|seu|sua|seus|suas|the|an|your|it|them|el|la|los|las|un|una|tu|su|tus|sus";
@@ -654,10 +671,11 @@ fn announced(
         let many = |v: &Vec<Range<usize>>| v.len() == n.unwrap_or(v.len().max(3));
         ordered(of, r.clone(), n, lang)
             .or_else(|| in_turn(of, r.clone(), lang).map(|x| x.1).filter(many))
-            .or_else(|| items(of, r, n, lang))
+            .or_else(|| items(of, r, n, lang).filter(|v| !of_the_first(of, v, lang)))
             // "Aparecem duas opções, marca a segunda e clica em continuar"
             .filter(|v| !(choices && lang.is(&of.words[v[0].start].key, PICKS)))
             .filter(|v| !like(of, v) && !(n.is_some() && to_them(of, v)))
+            .filter(|v| !(n.is_some() && said_next(s, first, of, v, noun, lang)))
     };
     // They come after that: in this sentence, or they are the next one.
     let (of, items, mut title, reach) = ways.into_iter().find_map(|(from, title, reach)| {
@@ -717,6 +735,59 @@ fn announced(
     let at = items[0].start..items[items.len() - 1].end;
     let score = if n.is_some() { 4.4 } else { 4.8 };
     Some(told(score, of, &items, at, kicker, icon, lang))
+}
+/// Whether the parts `v` of the sentence `of` are what is done then, and not the ones that were announced in
+/// `s` with the word `noun`: "misturei duas cores | azul com amarelo | e deu esse verde", "divide a massa em
+/// duas partes | abre com o rolo | e coloca na forma", "there are two ways to do it. Grab a pen and write
+/// this down." `first`: where that sentence begins to say it.
+fn said_next(s: &Sentence, first: usize, of: &Sentence, v: &[Range<usize>], noun: &str, lang: &Lang) -> bool {
+    /// What somebody does, or did, one by one.
+    const ACTS: &str =
+        "coisa|coisas|coisinhas|passos|passinhos|etapas|fases|erros|mudanças|tarefas|ações|atitudes|dicas|\
+         regras|cuidados|hábitos|conselhos|movimentos|exercícios|lições|motivos|razões|things|steps|stages|\
+         phases|mistakes|changes|tasks|actions|tips|rules|habits|moves|lessons|reasons|cosas|pasos|errores|\
+         cambios|tareas|acciones|consejos|reglas|hábitos|lecciones|motivos|razones";
+    const HOW: &str = "jeitos|formas|maneiras|tipos|ways|kinds|types|maneras|cosas|things|coisas";
+    const ME: &str = "i|we|ill|well|im|lets|eu|vou|vamos|yo|voy / a gente";
+    // The past of somebody, or of something.
+    let did = |w: &str| {
+        let ends: &[&str] = match lang.code {
+            "pt" => &["ei", "eu", "ou"],
+            "es" => &["é", "ó", "í"],
+            _ => &[],
+        };
+        let short = w.chars().count() < 4 || lang.is(w, "meu|seu|teu|ou|café|té|bebé|sofá");
+        lang.is(w, "deu|fiz|fez|dio|hice|hizo") || !short && ends.iter().any(|e| w.ends_with(e))
+    };
+    let k = of.keys();
+    let begins = |i: &Range<usize>| without_joints(&of.words, i.clone(), lang).start;
+    let word = |i: &Range<usize>| k[begins(i)];
+    let does = |i: &Range<usize>| orders(word(i), lang) && !acts(word(i), lang);
+    let or = v
+        .iter()
+        .any(|i| i.start > 0 && lang.is(k[i.start - 1], lang.or) || lang.is(k[i.start], lang.or));
+    // "Três regrinhas: chegou, assinou, entrou", "três orçamentos, um deu 13.800, o outro deu 11.500"
+    let alike = v.iter().all(|i| begins(i) + 1 == i.end) || v.iter().all(|i| word(i) == word(&v[0]));
+    if !lang.is(noun, ACTS) && !alike && v.iter().any(|i| did(word(i))) {
+        return true;
+    }
+    let sk = s.keys();
+    let told = !lang.is(noun, ACTS) && first < sk.len() && orders(sk[first], lang);
+    if told && !or && v.iter().skip(1).all(does) {
+        return true;
+    }
+    // In a sentence of its own.
+    let next = !std::ptr::eq(s, of);
+    let mine = |i: &Range<usize>| {
+        let w = word(i);
+        // "Abro el navegador y entro en mi cuenta"
+        let i_do = lang.code == "es"
+            && w.chars().count() > 3
+            && w.ends_with('o')
+            && orders(&(w[..w.len() - 1].to_string() + "a"), lang);
+        i_do || takes(ME, &k[begins(i)..i.end]).is_some()
+    };
+    next && v.len() == 2 && lang.is(noun, HOW) && !or && (mine(&v[0]) || does(&v[0]) && does(&v[1]))
 }
 /// Whether what is said after the parts `v` of a sentence takes them back: "…, não garantem nada", "…, aliás,
 /// quatro", "…, mas o azul acabou". `next`: the sentence after it.
@@ -862,7 +933,8 @@ fn told(
     icon: &str,
     lang: &Lang,
 ) -> Draft {
-    let (what, beats) = lines(s, v, kicker, icon);
+    let v: Vec<_> = v.iter().map(|i| once(s, i.clone(), lang)).collect();
+    let (what, beats) = lines(s, &v, kicker, icon);
     let whole = |i: &Range<usize>| s.clause(i.start).start..s.clause(i.end - 1).end;
     let said: BTreeSet<usize> = v.iter().flat_map(whole).collect();
     let turned = said
@@ -962,10 +1034,38 @@ fn comes_then(k: &[&str], lang: &Lang) -> bool {
         || lang.is(first, lang.step)
         || !of_it && (orders(first, lang) || verb || done_to)
 }
-/// "Clica aqui, clica aqui, clica nesse outro": who only reads it learns nothing.
-fn distinct(s: &Sentence, v: &[Range<usize>]) -> bool {
+/// "Clica aqui, clica aqui, clica nesse outro": who only reads it learns nothing. And "duas regras que ninguém,
+/// ninguém, segue" says one thing with force.
+fn distinct(s: &Sentence, v: &[Range<usize>], lang: &Lang) -> bool {
+    const NOBODY: &str = "ninguém|nunca|sempre|nada|tudo|todos|nobody|never|always|nothing|everything|nadie|\
+                          siempre|todo";
     let k = s.keys();
-    (1..v.len()).all(|i| v[..i].iter().all(|p| k[p.clone()] != k[v[i].clone()]))
+    let new = |i: usize| v[..i].iter().all(|p| k[p.clone()] != k[v[i].clone()]);
+    let again = |i: usize| {
+        let last = if i > 0 { v[i - 1].clone() } else { 0..v[0].start };
+        let this = &k[v[i].clone()];
+        k[last].ends_with(this) && (this.len() > 1 || this.iter().any(|w| lang.is(w, NOBODY)))
+    };
+    (0..v.len()).all(|i| new(i) && !again(i))
+}
+/// Whether all the parts `v` are said of the first one: "three things. The first one is the demo, so do that a
+/// year before, not two months before".
+fn of_the_first(s: &Sentence, v: &[Range<usize>], lang: &Lang) -> bool {
+    let k = s.keys();
+    // "A primeira é", "the first one is", but not "don't buy anything the first month".
+    let clause = s.clause(v[0].start).start..v[0].end;
+    let from = without_leads(&s.words, clause, lang).start;
+    let the = lang.is(k[from], "o|a|the|my|el|la") && from + 2 < k.len();
+    let first = the && lang.is(k[from + 1], lang.ordinals[0]) && {
+        let named = [IS, lang.step].iter().any(|l| lang.is(k[from + 2], l));
+        named || s.words[from + 1].stop.is_some()
+    };
+    let next = |i: usize| {
+        let nth = lang.ordinals[1..].iter().any(|o| lang.is(k[i], o));
+        nth || takes(lang.next, &k[i..]).is_some() || takes(OTHER, &k[i..]).is_some()
+    };
+    let begins = |i: &Range<usize>| s.clause(i.start).start..i.end.min(s.clause(i.start).start + 5);
+    first && !v[1..].iter().any(|i| begins(i).any(next))
 }
 /// Where what is told begins, after the "primeiro" before word `at`: "primeiro | de tudo", "a primeira |
 /// coisa que eu faço é", "a terceira, | que muita gente pula, é".
@@ -1093,14 +1193,18 @@ fn ordered(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Opti
     }
     let ends = starts.iter().skip(1).map(|x| x.0).chain([r.end]);
     let part = |(x, end): (&(usize, usize, bool), usize)| {
-        let r = x.1..end.max(x.1 + 1).min(k.len());
+        let mut r = x.1..end.max(x.1 + 1).min(k.len());
+        let first = s.clause(r.start).end;
+        if first < r.end && rates(&k[r.start..first], lang) {
+            r.start = first + usize::from(lang.is(k[first], BE));
+        }
         // "Turn your camera on"
         let whole = without_leads(&s.words, r.start..s.clause(r.start).end.min(r.end), lang);
         let whole =
             Some(whole).filter(|r| (2..=WORDS).contains(&r.len()) && has_content(&s.words[r.clone()], lang));
-        whole
-            .or_else(|| excerpt(&s.words, r, WORDS, lang))
-            .filter(|e| e.end <= end)
+        // "Com o arquivo aberto, você clica em exportar"
+        let told = |e: &Range<usize>| e.end <= end && (e.end == end || !narrows(&k[e.clone()], lang));
+        whole.or_else(|| excerpt(&s.words, r, WORDS, lang)).filter(told)
     };
     let mut v: Vec<_> = starts.iter().zip(ends).map(part).collect::<Option<_>>()?;
     if v.iter().any(|p| later(&k[p.clone()], lang)) {
@@ -1109,7 +1213,7 @@ fn ordered(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Opti
     done(s, &mut v, lang);
     // "O primeiro é caro, o segundo é ruim": of what?
     let bare = v.iter().zip(&starts).all(|(p, x)| p.len() == 1 && x.2);
-    (v.len() >= 2 && n.is_none_or(|n| n == v.len()) && !bare && distinct(s, &v)).then_some(v)
+    (v.len() >= 2 && n.is_none_or(|n| n == v.len()) && !bare && distinct(s, &v, lang)).then_some(v)
 }
 /// "Quem eu sou, o que aconteceu, o que eu quero e em que tom": the parts of one question.
 pub fn asked(s: &Sentence, lang: &Lang, out: &mut Vec<Draft>) {
@@ -1263,12 +1367,12 @@ pub fn sequence(s: &Sentence, beside: [Option<&Sentence>; 2], lang: &Lang, out: 
 fn fails(k: &[&str], lang: &Lang) -> bool {
     const BAD: &str =
         "bad|worst|ruim|ruins|pior|piores|malo|malos|mala|malas|peor|peores|mau|maus|acabar|acaba|acabam|\
-         antigamente|antes|before|used|antiguamente|perder|perde|perdem|estragar|estraga|estragam|falir|fale|quebrar|quebra|quebram|matar|mata|matam|\
-         arruinar|arruína|destruir|destrói|errar|fracassar|queimar|espantar|afastar|piorar|enganar|roubar|\
-         endividar|lose|loses|losing|ruin|ruins|ruining|kill|kills|killing|break|breaks|breaking|destroy|\
-         destroys|fail|fails|waste|wastes|burn|scare|worse|scam|steal|bankrupt|broke|pierde|pierden|\
-         arruinar|arruina|matar|romper|quebrar|destruir|fracasar|quemar|espantar|empeorar|estafar|robar|\
-         engañar";
+         antigamente|antes|before|used|antiguamente|perder|perde|perdem|estragar|estraga|estragam|falir|fale|\
+         quebrar|quebra|quebram|matar|mata|matam|arruinar|arruína|destruir|destrói|errar|fracassar|queimar|\
+         espantar|afastar|piorar|enganar|roubar|endividar|lose|loses|losing|ruin|ruins|ruining|kill|kills|\
+         killing|break|breaks|breaking|destroy|destroys|fail|fails|waste|wastes|burn|scare|worse|scam|steal|\
+         bankrupt|broke|pierde|pierden|arruinar|arruina|matar|romper|quebrar|destruir|fracasar|quemar|\
+         espantar|empeorar|estafar|robar|engañar";
     const GOOD: &str =
         "peso|gordura|barriga|calorias|medo|vergonha|timidez|fome|sede|gelo|recorde|evitar|parar|deixar|\
          weight|fat|belly|calories|fear|ice|record|avoid|stop|without|habit|grasa|miedo|hambre|hielo|dejar";
@@ -1305,12 +1409,7 @@ pub fn sequences(all: &[Sentence], lang: &Lang, out: &mut Vec<Draft>) {
             continue;
         }
         at += 1;
-        let these = &all[first..at];
-        let s = Sentence {
-            words: these.iter().flat_map(|s| &s.words).copied().collect(),
-            doubts: these.iter().flat_map(|s| &s.doubts).copied().collect(),
-            ..these[0]
-        };
+        let s = together(&all[first..at]);
         let Some((from, v)) = in_turn(&s, 0..s.words.len(), lang) else {
             continue;
         };
@@ -1331,6 +1430,17 @@ pub fn sequences(all: &[Sentence], lang: &Lang, out: &mut Vec<Draft>) {
             d.what.kicker = say(&s.words[name]);
         }
         out.push(d);
+    }
+}
+/// Sentences said one after the other, as one.
+fn together<'a>(these: &[Sentence<'a>]) -> Sentence<'a> {
+    Sentence {
+        words: these.iter().flat_map(|s| &s.words).copied().collect(),
+        forces: these.iter().flat_map(|s| &s.forces).copied().collect(),
+        doubts: these.iter().flat_map(|s| &s.doubts).copied().collect(),
+        looks: these.iter().any(|s| s.looks),
+        busy: these.iter().map(|s| s.busy).sum::<f32>() / these.len() as f32,
+        ..these[0]
     }
 }
 /// The parts of `r` that come one after the other, when a word says so of each one, and where the first of
@@ -1516,7 +1626,31 @@ fn in_turn(s: &Sentence, r: Range<usize>, lang: &Lang) -> Option<(usize, Vec<Ran
         return None;
     }
     done(s, &mut parts, lang);
-    distinct(s, &parts).then_some((first, parts))
+    distinct(s, &parts, lang).then_some((first, parts))
+}
+/// Where something else begins to be said in the part `r` of a list: "paga depois sem | eu pagaria agora",
+/// "light | light is my favorite". Its end, when nothing is. `names`: the others are only names.
+fn said_of_it(s: &Sentence, r: &Range<usize>, names: bool, lang: &Lang) -> usize {
+    const VERBS: &str = "is|are|é|são|fica|ficam|es|son|queda|quedan";
+    let (w, k) = (&s.words[..], s.keys());
+    let silent = |i: usize| i > 0 && w[i - 1].part != w[i].part;
+    // But "o que | você fez" is one thing.
+    const WHAT: &str = "que|quem|como|quando|onde|se|that|what|who|when|where|how|which|if|as|than|quien|\
+                        cómo|cuando|donde|si";
+    let who = |i: &usize| {
+        let who = takes(lang.subjects, &k[*i..r.end]).is_some_and(|n| i + n < r.end);
+        who && silent(*i) && !lang.is(k[i - 1], WHAT)
+    };
+    let first = without_joints(w, r.clone(), lang).start;
+    // "…, you pay on time, and | you leave the room clean", "e aí | você confere" have nothing before them.
+    let said = without_leads(w, first..r.end, lang).start;
+    if let Some(at) = (said + 1..r.end).find(who) {
+        return at;
+    }
+    // "…, and light | light is my favorite": the first of them was taken for a stutter.
+    let twice = names && (r.start..=first).any(silent) && first > 0 && w[first - 1].stop.is_none();
+    let verb = (first + 1..r.end).find(|i| lang.is(k[*i], VERBS));
+    verb.filter(|i| twice && *i <= first + 3).unwrap_or(r.end)
 }
 /// The parts of an enumeration, `n` of them when it was said how many.
 fn items(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Option<Vec<Range<usize>>> {
@@ -1628,6 +1762,13 @@ fn items(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Option
             v[0].start += who;
         }
     }
+    // "A loja fecha cedo, o pedido vai amanhã, | e o frete é grátis": each one says something.
+    let names = v[..v.len() - 1]
+        .iter()
+        .all(|i| without_joints(w, i.clone(), lang).len() <= 2);
+    for i in v.iter_mut().filter(|_| n.is_some()) {
+        i.end = said_of_it(s, i, names, lang);
+    }
     // "Não é o preço, não é o prazo, é o atendimento"
     let denied = v
         .iter()
@@ -1721,6 +1862,21 @@ fn items(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Option
     if let Some(f) = v.first_mut().filter(|f| f.len() > 1 && !denied) {
         f.start += usize::from(lang.is(k[f.start], "thats|its|theyre|são|son|is|are"));
     }
+    // "Juros simples, juros compostos | e se der tempo | desconto", "menos o integral". But not "RG, CPF e,
+    // se for casado, certidão", nor "quanto custa, quanto demora e se tem garantia".
+    let asked = v.iter().any(|i| takes(lang.asks, &k[i.clone()]).is_some());
+    let given = |i: &Range<usize>| {
+        let whole = !asked && !(i.start..i.end - 1).any(|j| w[j].stop.is_some());
+        lang.is(k[i.start], "se|if|si|caso") && i.len() > 1 && whole
+    };
+    let less = |i: &Range<usize>| {
+        let but = lang.is(k[i.start], "exceto|excepto|except|salvo|tirando");
+        but || takes("menos o|a|os|as|el|la|los|las", &k[i.clone()]).is_some()
+    };
+    let given = v.iter().filter(|i| given(i)).count();
+    if n.is_some() && (given > 0 && given < v.len() || v.iter().any(less)) {
+        return None;
+    }
     // "Um RG, um comprovante de endereço" are said better without the articles, and "o açúcar vai diminuindo
     // aos poucos" with them: all of them or none.
     let before = |i: &Range<usize>| {
@@ -1775,6 +1931,7 @@ fn items(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Option
                 || that(&i.start))
             && !later(&k[i.clone()], lang)
             && takes(MORE, &k[i.clone()]) != Some(i.len())
+            && takes(lang.next, &k[i.clone()]) != Some(i.len())
             && so_on(&k[i.clone()], lang) != Some(i.len())
             // "A primeira, a segunda e a terceira"
             && !x.iter().all(|t| {
@@ -1785,7 +1942,7 @@ fn items(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Option
     // "1, abrir a conta": that is only which one it is.
     let any = |i: &Range<usize>| w[i.clone()].iter().any(|t| t.is_number());
     let which = (v.split_first()).is_some_and(|(f, rest)| f.len() == 1 && any(f) && !rest.iter().any(any));
-    (v.len() >= 2 && many && !which && v.iter().all(fine) && distinct(s, &v)).then_some(v)
+    (v.len() >= 2 && many && !which && v.iter().all(fine) && distinct(s, &v, lang)).then_some(v)
 }
 /// Whether each part says by itself what it says after the first one: not "não pode correr, gritar e
 /// empurrar", nor "respeitar o horário e o colega".
@@ -1883,7 +2040,8 @@ fn divided(
         let mut v = whole(before);
         let short = |at: &usize| {
             let (a, b) = (at - last.0.start, last.0.end - at);
-            a <= 5 && b <= 7 || a <= 3 && b <= 11
+            (a <= 5 && b <= 7 || a <= 3 && b <= 11)
+                && !of_both(s, last.0.start..*at, at + 1..last.0.end, lang)
         };
         match inside(&last.0).last().filter(|at| short(at)) {
             Some(at) => v.extend(halves(&last.0, *at)),
@@ -1951,6 +2109,20 @@ fn divided(
         None if closed || m == n && inside(&clauses[n - 1].0).is_empty() => Some(whole(&clauses[..n])),
         None => None,
     }
+}
+/// Whether what is said after the name `b` is said of `a` too: "a taxa e o tempo | têm que estar na mesma
+/// unidade".
+fn of_both(s: &Sentence, a: Range<usize>, b: Range<usize>, lang: &Lang) -> bool {
+    const THE: &str = "o|a|os|as|the|el|la|los|las|meu|minha|seu|sua|my|your|mi|tu|su";
+    const THEY: &str =
+        "tem|têm|são|estão|tão|tá|vão|ficam|podem|devem|precisam|valem|custam|saem|vêm|are|have|need|must|\
+         should|can|will|go|come|cost|son|están|van|tienen|deben|pueden|necesitan|quedan|valen|cuestan|salen|\
+         vienen";
+    let k = s.keys();
+    let a = without_joints(&s.words, a, lang);
+    let the = |i: usize| lang.is(k[i], THE);
+    let named = |r: &Range<usize>| r.len() >= 2 && the(r.start);
+    a.len() == 2 && named(&a) && named(&b) && b.len() > 3 && lang.is(k[b.start + 2], THEY)
 }
 /// Whether the words `k` only say which of them comes now: "a mais importante", "o principal", "the
 /// youngest", "a que eu mais gosto".
@@ -2053,6 +2225,8 @@ fn parts(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Vec<(R
     /// How the last one begins, besides "e": "a outra", "depois".
     const LAST: &str = "o|a|the|el|la? outro|outra|other|otro|otra|último|última|last / depois|então|then|\
                         finally|luego|después / por último|fim|fin";
+    const TOP: &str = "o|a|the|el|la|lo mais|most|más importante|important|principal";
+    const THE: &str = "o|a|os|as|the|el|la|los|las";
     let k = s.keys();
     let joins = |i: usize| lang.is(k[i], lang.and) || lang.is(k[i], lang.or);
     let mut v: Vec<(Range<usize>, bool)> = vec![];
@@ -2150,6 +2324,12 @@ fn parts(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Vec<(R
         if std::mem::take(&mut named) && c.len() > 1 && is(&c, "é|is|es") {
             c.start += 1;
         }
+        // "…, e a mais importante a garantia"
+        let top = takes(TOP, &k[name.clone()]).map(|n| name.start + n);
+        if let Some(i) = top.filter(|i| i + 1 < c.end && lang.is(k[*i], THE)) {
+            open |= joins(c.start);
+            c.start = i;
+        }
         if let Some(from) = when.take() {
             c.start = from;
         }
@@ -2207,13 +2387,20 @@ fn parts(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Vec<(R
     v
 }
 
+/// "Que pra mim é o mais importante", which is no step.
+fn rates(k: &[&str], lang: &Lang) -> bool {
+    const RATES: &str = "é|foi|era o|a|os|as pior|melhor|principal|mais / é|foi|era o|a que mais / is|was \
+                         the worst|best|biggest|main|most|hardest / es|fue|era el|la|lo peor|mejor|\
+                         principal|más / es|fue|era el|la|lo que más";
+    k.first().is_some_and(|w| lang.is(w, "que|which|that"))
+        && (0..k.len()).any(|i| takes(RATES, &k[i..]).is_some())
+}
 /// "Primeiro, …", and some sentences later "segundo, …": each one is announced when it comes.
 pub fn steps(all: &[Sentence], lang: &Lang, out: &mut Vec<Draft>) {
     /// Somebody who takes longer than this from one to the next is telling something else.
     const FAR: Us = 90 * SEC;
-    const RATES: &str = "é|foi|era o|a|os|as pior|melhor|principal|mais / é|foi|era o|a que mais / is|was \
-                         the worst|best|biggest|main|most|hardest / es|fue|era el|la|lo peor|mejor|\
-                         principal|más / es|fue|era el|la|lo que más";
+    const MOST: usize = 6;
+    const WHY: &str = "porque|pois|because|since|cause|pues";
     // Which one it is, and what it says.
     let step = |s: &Sentence, n: usize| -> Option<(Range<usize>, Range<usize>)> {
         let k = s.keys();
@@ -2261,7 +2448,23 @@ pub fn steps(all: &[Sentence], lang: &Lang, out: &mut Vec<Draft>) {
             continue;
         }
         from = found[found.len() - 1] + 1;
-        for (n, i) in found.into_iter().enumerate() {
+        // "O primeiro passo é abrir a caixa. O segundo é medir a peça. E o terceiro é colar tudo.": nothing
+        // is said between them. Each one is still there for when they take too long together, and is worth
+        // less than all of them wherever they are said, and however.
+        let mut most = f32::MAX;
+        if (3..=MOST).contains(&found.len()) && from - first == found.len() {
+            let s = together(&all[first..from]);
+            let v = ordered(&s, 0..s.words.len(), Some(found.len()), lang);
+            let beside = [first.checked_sub(1).map(|i| &all[i]), all.get(from)];
+            if let Some(v) = v {
+                let at = v[0].start..v[v.len() - 1].end;
+                if done_so(&s, at.clone(), beside, lang) {
+                    out.push(told(4.5, &s, &v, at, String::new(), "list-checks", lang));
+                    most = 3.7;
+                }
+            }
+        }
+        'found: for (n, i) in found.into_iter().enumerate() {
             let s = &all[i];
             let Some((name, mut rest)) = step(s, n) else {
                 continue;
@@ -2286,8 +2489,7 @@ pub fn steps(all: &[Sentence], lang: &Lang, out: &mut Vec<Draft>) {
                 }
                 let points =
                     k.get(from).is_some_and(|w| lang.is(w, lang.which)) && (passed == 0 || k[from] != "it");
-                let rates = lang.is(k[rest.start], "que|which|that")
-                    && (rest.start..first).any(|i| takes(RATES, &k[i..first]).is_some());
+                let rates = rates(&k[rest.start..first], lang);
                 // "A terceira é a que o povo mais reclama, …", "a primeira, se você for fazer uma só, faz
                 // essa, …"
                 let which = takes(
@@ -2308,6 +2510,15 @@ pub fn steps(all: &[Sentence], lang: &Lang, out: &mut Vec<Draft>) {
                 }
                 rest.start = first + usize::from(lang.is(k[first], "é|is|es"));
                 passed += 1;
+                // "La cuarta, que es la que más me costó, porque yo soy medio cabeza dura, es aprender a
+                // pedir ayuda"
+                if k.get(rest.start).is_some_and(|w| lang.is(w, WHY)) {
+                    let is = |i: &usize| s.words[i - 1].stop.is_some() && lang.is(k[*i], "é|is|es");
+                    match (rest.start + 1..rest.end - 1).find(is) {
+                        Some(i) => rest.start = i + 1,
+                        None => continue 'found,
+                    }
+                }
             }
             // "A segunda coisa é a cadeira, | e você não precisa gastar dinheiro"
             let Some(at) = excerpt(&s.words, one_sentence(&s.words, rest, lang), 12, lang) else {
@@ -2322,7 +2533,9 @@ pub fn steps(all: &[Sentence], lang: &Lang, out: &mut Vec<Draft>) {
             if at.len() <= 3 && lang.is(k[at.start], RATED) && lang.is(k[at.start - 1], "é|is|es") {
                 continue;
             }
-            out.push(phrase(3.9, s, at, &say(&s.words[name]), "list-checks", lang));
+            let mut d = phrase(3.9, s, at, &say(&s.words[name]), "list-checks", lang);
+            d.score = d.score.min(most);
+            out.push(d);
         }
     }
 }

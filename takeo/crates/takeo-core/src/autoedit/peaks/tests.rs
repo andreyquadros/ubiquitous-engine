@@ -350,11 +350,7 @@ fn a_sentence_is_shown_with_all_that_makes_it_true() {
         };
         r.shown().into_iter().map(of).collect::<Vec<_>>().join(" + ")
     };
-    let mut wrong = vec![];
-    let mut lines = include_str!("sentences.txt")
-        .lines()
-        .filter(|l| !l.is_empty() && !l.starts_with('#'));
-    while let (Some(said), Some(want)) = (lines.next(), lines.next()) {
+    let shown_as = |(said, want): (&str, &str)| {
         let (lang, text) = said.split_once(": ").unwrap();
         let as_usual = shown(lang, text, 400, 0);
         let got = if as_usual.is_empty() {
@@ -365,10 +361,23 @@ fn a_sentence_is_shown_with_all_that_makes_it_true() {
         } else {
             format!("= {as_usual}")
         };
-        if got.trim() != want.trim() {
-            wrong.push(format!("{said}\n{}", got.trim()));
-        }
-    }
+        (got.trim() != want.trim()).then(|| format!("{said}\n{}", got.trim()))
+    };
+    let lines: Vec<&str> = include_str!("sentences.txt")
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    let rows: Vec<(&str, &str)> = lines.chunks_exact(2).map(|l| (l[0], l[1])).collect();
+    // One after the other they take minutes on a slow machine.
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let some = rows.len().div_ceil(cores);
+    let wrong: Vec<String> = std::thread::scope(|s| {
+        let parts: Vec<_> = rows
+            .chunks(some)
+            .map(|rows| s.spawn(|| rows.iter().filter_map(|r| shown_as(*r)).collect::<Vec<_>>()))
+            .collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    });
     assert!(
         wrong.is_empty(),
         "{} are shown in another way:\n{}",
@@ -497,6 +506,13 @@ fn what_is_said_in_passing_is_left_out() {
 
 #[test]
 fn a_secret_is_not_shown_in_the_sentence_that_answers_either() {
+    let shown = |text: &str| {
+        found("pt", text)
+            .into_iter()
+            .map(|d| [d.what.kicker, d.what.text, d.what.detail].join(" "))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     for text in [
         "Qual é a senha? Girassol 22.",
         "A minha senha é essa. 482 190.",
@@ -504,11 +520,7 @@ fn a_secret_is_not_shown_in_the_sentence_that_answers_either() {
         "Qual é o código do portão? Girassol 42, e o portão novo custa 90 reais por mês.",
         "Primeiro, abra o painel. Segundo, a senha é 4821. Terceiro, exporte o arquivo.",
     ] {
-        let shown = found("pt", text)
-            .into_iter()
-            .map(|d| d.what.text)
-            .collect::<Vec<_>>()
-            .join(" ");
+        let shown = shown(text);
         assert!(
             !shown.contains(|c: char| c.is_ascii_digit()) && !shown.contains("irassol"),
             "{text}: {shown}"
@@ -883,13 +895,13 @@ fn record(n: &Narration, camera: bool) -> Recorded {
     }
 }
 
-/// Forty narrations as people speak, written for this test by an AI together with what somebody who edits videos
-/// would put on the screen and what never. Nobody read them before they were measured, once each, with rules
-/// that were ready: of the first sixteen, 87 of every 100 things that were shown were main points, 11 were
-/// neither here nor there and 2 were wrong; of the next twelve 80, 13 and 7; and of the last twelve, after how
-/// it is written was corrected, 87, 13 and none. What is shown now is about the same. Whoever changes a rule
-/// sees here what it does to people who say "né" and go back in the middle of a sentence. With `--nocapture`,
-/// all of it.
+/// Sixty-four narrations as people speak, written for this test by an AI together with what somebody who edits
+/// videos would put on the screen and what never. Nobody read them before they were measured, once each, with
+/// rules that were ready: of what was shown of the first sixteen, 87 of every 100 were main points, 11 were
+/// neither here nor there and 2 were wrong; of the next twelve 80, 13 and 7; of the next 87, 13 and none; of the
+/// next, where people fall silent in the middle of a sentence, 88, 9 and 3 with the rules of before; and of the
+/// last twelve 95, 5 and none. Whoever changes a rule sees here what it does to people who say "né" and go back
+/// in the middle of a sentence. With `--nocapture`, all of it.
 #[test]
 fn most_of_what_is_shown_is_a_main_point() {
     let all: Vec<Narration> = serde_json::from_str(include_str!("narrations.json")).unwrap();
@@ -929,7 +941,7 @@ fn most_of_what_is_shown_is_a_main_point() {
             "{total}: {good} good, {} bad; {met} of the {strong} strongest",
             bad.len()
         );
-        assert!(total >= 190, "only {total}");
+        assert!(total >= 320, "only {total}");
         assert!(good * 100 >= total * 80, "{good} of {total}");
         assert!(bad.len() * 100 <= total * 5, "{} of {total}: {bad:#?}", bad.len());
         assert!(met * 100 >= strong * 35, "{met} of {strong}");
@@ -1285,16 +1297,30 @@ fn a_never_waits_for_what_it_forbids() {
 /// The full stop goes away with the words before it, and the next sentence is not of the same one for that.
 #[test]
 fn what_is_left_of_a_sentence_that_was_cut_ends_there() {
-    for (told, last, want) in [
+    for (told, last, next, want) in [
         (
             "O segredo é treinar com calma e sem pressa.",
             3,
+            TALK,
             "O segredo | Treinar com *calma* | ",
         ),
-        ("O preço caiu 38% neste ano.", 2, "O preço caiu | 38% | "),
+        ("O preço caiu 38% neste ano.", 2, TALK, "O preço caiu | 38% | "),
+        // What comes next would be the rest of it if nothing had been cut.
+        (
+            "O preço do curso é o segredo de tudo.",
+            4,
+            "Mais de 90% dos alunos desistem do curso.",
+            "Mais de | 90% | dos alunos desistem do curso",
+        ),
+        (
+            "O desconto é de 50% na loja.",
+            2,
+            "se você pagar à vista o frete é grátis.",
+            "O desconto é de | 50% | ",
+        ),
     ] {
         for wait in [300, 500, 650] {
-            let mut n = lesson(&[HELLO, TALK, MORE, TALK, told, TALK, MORE, TALK]);
+            let mut n = lesson(&[HELLO, TALK, MORE, TALK, told, next, MORE, TALK]);
             for t in &mut n.told {
                 t.1 = wait;
             }
@@ -1317,9 +1343,10 @@ fn what_is_left_of_a_sentence_that_was_cut_ends_there() {
     }
 }
 
-/// Whoever stops to breathe has not ended the sentence, and a recogniser that writes full stops wrote none there.
-/// For one that never does, or that forgot them for a while, a silence is all that there is. A long one is always
-/// an end.
+/// Whoever stops to breathe has not ended the sentence. What can only be the rest of it is, and so is what
+/// comes after a comma that a recogniser wrote. For one that never writes full stops, or that forgot them for
+/// a while, that says nothing: a silence is all that there is. A long one is an end. But who announced three
+/// steps goes on until all three were said.
 #[test]
 fn a_breath_does_not_end_a_sentence() {
     const BREATH: i64 = 800;
@@ -1345,6 +1372,9 @@ fn a_breath_does_not_end_a_sentence() {
     ];
     // A capital letter begins another one.
     let two = ["O preço caiu 38%", "Neste ano a gente abre outra loja."];
+    // Nobody ends a sentence with "da", and who thinks what to say next may take longer.
+    let waits = ["O preço da", "casa caiu 38%."];
+    let begins = ["O preço da", "Casa caiu 38%."];
     let (fall, three) = (
         "O prazo de entrega | 30 dias / 2 dias | ",
         "Três passos | Abrir a caixa / Medir a peça / Chamar o cliente | ",
@@ -1353,9 +1383,16 @@ fn a_breath_does_not_end_a_sentence() {
         (fell, BREATH, 0..0, fall),
         (steps, BREATH, 0..0, three),
         (two, BREATH, 0..0, "O preço caiu | 38% | "),
-        (fell, BREATH, 0..9, ""),
-        (fell, BREATH, 2..7, ""),
+        (fell, BREATH, 0..9, fall),
+        (steps, BREATH, 0..9, three),
+        (steps, BREATH, 2..7, three),
         (fell, 1300, 0..0, ""),
+        (steps, 1300, 0..0, three),
+        (steps, 3000, 0..0, ""),
+        (waits, 1800, 0..0, "O preço da casa caiu | 38% | "),
+        (waits, 3000, 0..0, "Casa caiu | 38% | "),
+        (begins, BREATH, 0..0, "O preço da Casa caiu | 38% | "),
+        (begins, 1300, 0..0, "Casa caiu | 38% | "),
     ] {
         assert_eq!(
             shown(parts, pause, forgot.clone()),
@@ -1777,8 +1814,40 @@ fn what_is_said_with_force_is_a_point() {
     };
     let sure = [("peso", 0.6), ("peso", 0.7), ("de", 0.6)];
     assert_eq!(sure.map(|(word, sure)| heard(&only, word, sure)), [0, 1, 1]);
+    // Where a full stop would have been written, and was not, it may be half of a sentence. For who never
+    // writes one that says nothing.
+    let without = |all: bool| {
+        let mut n = lesson(&only.told.iter().map(|t| t.0.as_str()).collect::<Vec<_>>());
+        (n.told[4].1, n.told[4].2, n.told[5].1) = (1500, 3, 800);
+        for (i, t) in n.told.iter_mut().enumerate() {
+            if all || i == 4 {
+                t.0 = t.0.replace(['.', ','], "");
+            }
+            if all || i == 5 {
+                t.0 = t.0.to_lowercase();
+            }
+        }
+        let mut r = record(&n, false);
+        r.edit();
+        r.shown().len()
+    };
+    assert_eq!([without(false), without(true)], [0, 1]);
     let sure = [("desconhecido", 0.45), ("desconhecido", 0.6)];
     assert_eq!(sure.map(|(word, sure)| heard(&n, word, sure)), [0, 1]);
+    // A silence in the middle of the sentence is there for what comes after it, and not for what came before.
+    let waits = |told: &str| {
+        let mut n = lesson(&plain);
+        n.told[4].0 = told.into();
+        let mut r = record(&n, false);
+        r.edit();
+        r.shown().len()
+    };
+    let told = [
+        "A gente tem 14 pessoas.",
+        "A gente hum hum hum tem 14 pessoas.",
+        "A gente tem 14 pessoas hum hum hum e a loja abre cedo.",
+    ];
+    assert_eq!(told.map(waits), [0, 1, 0]);
     // Whoever works on the screen meanwhile is telling what they do, unless they stop to say it.
     let mut while_working = |pause, force| {
         n.told[4].4 = "busy".into();

@@ -5,16 +5,20 @@
 //! People speak in half sentences, joke, correct themselves and read aloud numbers that mean nothing to who
 //! watches. A wrong highlight costs more than several that are missing, so what is in doubt is left out.
 
+mod breath;
 mod find;
+mod given;
 mod icons;
 mod lexicon;
 mod lists;
 mod numbers;
 mod private;
 mod quantity;
+mod rest;
 mod reword;
 #[cfg(test)]
 mod tests;
+mod told;
 mod words;
 
 use super::speech::{self, overlapping, overlaps_any, TakePlan};
@@ -33,7 +37,9 @@ pub(crate) use reword::reword;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use words::{depends, means, say_marking, sentences, strongest, taken_back, words_of, Sentence, Tok};
+use words::{
+    acts, depends, has_content, means, say_marking, sentences, strongest, taken_back, words_of, Sentence, Tok,
+};
 
 /// Shown before its first word is said, and after the last one.
 const BEFORE: Us = 300 * MS;
@@ -62,6 +68,8 @@ const SURE: f32 = 0.5;
 const SURE_NUMBER: f32 = 0.3;
 /// What is only shown for the way it was said has nothing else that speaks for it.
 const SURE_STRESSED: f32 = 0.65;
+/// The line above may be of the sentence before.
+const BACK: Us = 12 * SEC;
 
 /// What `f` makes, or nothing if it fails: a sentence that nobody thought of costs its own highlights, and
 /// not the edit of a whole video. While Takeo is being made, a failure is a failure.
@@ -102,7 +110,7 @@ impl Draft {
     /// The same, when it is the drawing that says what is not so.
     fn denying(score: f32, s: &Sentence, at: Range<usize>, what: Highlight, beats: Vec<Us>) -> Self {
         Self {
-            score: score + 0.9 * s.force - s.doubt(&at) - 2.5 * s.busy,
+            score: score + 0.9 * s.force_of(&beats, at.clone()) - s.doubt(&at) - 2.5 * s.busy,
             what,
             beats,
             said: TimeRange::new(s.words[at.start].out.start, s.words[at.end - 1].out.end),
@@ -128,8 +136,25 @@ impl Draft {
         }
     }
 }
+/// The words `r`, from where what they begin with is said again: "célula mesclada, | célula mesclada é coisa do
+/// capeta". But not "nunca, nunca abra", nor "testar, testar e testar".
+fn once(s: &Sentence, r: Range<usize>, lang: &Lang) -> Range<usize> {
+    let k = s.keys();
+    let first = r.start..s.clause(r.start).end.min(r.end);
+    let again = first.end..(first.end + first.len()).min(r.end);
+    let same = k[first.clone()] == k[again.clone()] && again.end < r.end;
+    let same = same && s.words[again.end - 1].stop.is_none() && has_content(&s.words[first.clone()], lang);
+    let turns = || k[first.clone()].iter().any(|w| lang.is(w, lang.turns));
+    let does = || first.len() == 1 && acts(k[first.start], lang) || lang.is(k[again.end], lang.and);
+    if same && !turns() && !does() {
+        again.start..r.end
+    } else {
+        r
+    }
+}
 /// Words as they were said.
 fn phrase(score: f32, s: &Sentence, at: Range<usize>, kicker: &str, icon: &str, lang: &Lang) -> Draft {
+    let at = once(s, at, lang);
     let words = &s.words[at.clone()];
     // "Essa derruba muita gente": which one?
     let score = score
@@ -160,14 +185,25 @@ fn drafts(words: &[Tok], plan: &TakePlan, lang: &Lang, opens: bool) -> Vec<Draft
     let mut all = sentences(words, plan, lang);
     all.retain(|s| !s.words.is_empty());
     let mut v = vec![];
+    // "Lá fora custa 800 dólares | com o imposto custa 1.300": those may not be reais.
+    let abroad = lang.abroad();
+    let foreign: Vec<bool> = all.iter().map(|s| is_foreign(s, lang)).collect();
+    let thousands: Vec<bool> = all.iter().map(|s| numbers::in_thousands(s, lang)).collect();
     for (i, s) in all.iter().enumerate() {
+        let near = i.saturating_sub(2)..(i + 2).min(all.len());
+        let lang = if foreign[near].contains(&true) {
+            &abroad
+        } else {
+            lang
+        };
+        let thousands = thousands[i.saturating_sub(2)..i].contains(&true);
         let next = all.get(i + 1);
         let last = i.checked_sub(1).map(|i| &all[i]);
         v.append(&mut or_nothing(|| {
             let mut v = vec![];
             find::announced(s, next, lang, &mut v);
             find::contrast(s, next, lang, &mut v);
-            numbers::numbers(s, last, lang, &mut v);
+            numbers::numbers(s, [last, next], thousands, lang, &mut v);
             lists::lists(s, [last, next], lang, &mut v);
             lists::sequence(s, [last, next], lang, &mut v);
             lists::asked(s, lang, &mut v);
@@ -177,12 +213,13 @@ fn drafts(words: &[Tok], plan: &TakePlan, lang: &Lang, opens: bool) -> Vec<Draft
             v
         }));
     }
-    v.append(&mut or_nothing(|| {
-        let mut v = vec![];
-        lists::steps(&all, lang, &mut v);
-        lists::sequences(&all, lang, &mut v);
-        v
-    }));
+    for of_many in [lists::steps, lists::sequences] {
+        v.append(&mut or_nothing(|| {
+            let mut v = vec![];
+            of_many(&all, lang, &mut v);
+            v
+        }));
+    }
     // First comes who it is and what it is about.
     if let (true, Some(greeting), Some(start)) = (opens, all.get(1), all.get(4)) {
         for d in &mut v {
@@ -197,7 +234,24 @@ fn drafts(words: &[Tok], plan: &TakePlan, lang: &Lang, opens: bool) -> Vec<Draft
         }
     }
     let mut never = private::secrets(&all);
+    v.retain(|d| !repeats(d, &all, &never));
     never.extend(taken_back(words, lang));
+    never.extend(
+        all.windows(2)
+            .filter_map(|s| rest::unfinished(&s[0], &s[1], lang)),
+    );
+    let hangs: Vec<&Tok> = all.iter().filter_map(|s| rest::hangs(s, lang)).collect();
+    v.retain(|d| {
+        !hangs
+            .iter()
+            .any(|t| t.out.end == d.said.end && ends_with(&d.what, t))
+    });
+    let others = told::by_others(&all, lang);
+    v.retain(|d| {
+        !others
+            .iter()
+            .any(|r| r.overlaps(&d.said) && !told::is_told(d, r, words, lang))
+    });
     v.retain(|d| !never.iter().any(|r| r.overlaps(&d.said)) && !find::teases(&d.what, lang));
     let mut gone: Vec<(TimeRange, f32)> = vec![];
     v.retain_mut(|d| {
@@ -220,13 +274,47 @@ fn drafts(words: &[Tok], plan: &TakePlan, lang: &Lang, opens: bool) -> Vec<Draft
     });
     v
 }
+/// Whether a small line of `d` is of a sentence near it that must not be shown: "quanto tempo vale o código
+/// 4821? 90 segundos".
+fn repeats(d: &Draft, all: &[Sentence], never: &[TimeRange]) -> bool {
+    let keys = |line: &String| -> Vec<String> {
+        let keys = line.split_whitespace().map(|w| Tok::written(w).key);
+        keys.filter(|k| !k.is_empty()).collect()
+    };
+    let lines = [keys(&d.what.kicker), keys(&d.what.detail)];
+    let hidden = |s: &&Sentence| {
+        let (from, to) = (s.words[0].out.start, s.words[s.words.len() - 1].out.end);
+        let near = d.said.start < to + BACK && from < d.said.end + BACK;
+        near && never.iter().any(|r| r.contains(from))
+    };
+    all.iter().filter(hidden).any(|s| {
+        let said = |k: &String| s.words.iter().any(|t| t.key == *k);
+        lines.iter().any(|l| !l.is_empty() && l.iter().all(said))
+    })
+}
+/// Whether the last word that is read in `what` is `t`. A number says by itself how much it is.
+fn ends_with(what: &Highlight, t: &Tok) -> bool {
+    let numbers = matches!(what.look, HighlightLook::Number | HighlightLook::Compare);
+    let line = if what.detail.is_empty() && !numbers {
+        &what.text
+    } else {
+        &what.detail
+    };
+    let last = line.split_whitespace().next_back();
+    last.is_some_and(|w| Tok::written(w).key == t.key)
+}
+/// Whether money of another country is said in `s`.
+fn is_foreign(s: &Sentence, lang: &Lang) -> bool {
+    const HERE: &str = "reais|real|centavos|centavo";
+    let sign = |t: &Tok| ["US$", "€", "£"].iter().any(|c| t.text.contains(c)) || t.text.starts_with('$');
+    let money = |t: &Tok| lang.is(&t.key, lang.money) && !lang.is(&t.key, HERE);
+    !lang.currency.is_empty() && s.words.iter().any(|t| sign(t) || money(t))
+}
 /// Whether the recogniser is sure of every word that a highlight shows: "acacha medida" is not to be read in
 /// big letters. A small line that was not heard well takes the whole of it away: "~economiza | 90 reais | em
 /// taxas" and "10 mil reais | em ~dívidas" say something else without theirs. Only two lines go alone, for
 /// what is left says the same: the name of what took two times, and in how much time something grew or fell.
 fn heard_well(d: &mut Draft, words: &[Tok], lang: &Lang) -> bool {
-    /// The line above may be of the sentence before.
-    const BACK: Us = 12 * SEC;
     /// Short words that say which way round it is.
     const WAYS: &str = "mais|menos|antes|depois|more|less|before|after|más|después";
     /// Between the words of an amount: "dois mil | e quinhentos", "meio milhão | de reais".

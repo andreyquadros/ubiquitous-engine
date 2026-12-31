@@ -19,12 +19,15 @@ pub struct Figure<'a> {
 /// By how much a word multiplies the number before it: "10 mil".
 pub(crate) fn power(word: &str) -> Option<f64> {
     let w = word.to_lowercase();
-    let begins = |with: &[&str]| with.iter().any(|p| w.starts_with(p));
-    match w.as_str() {
-        "mil" | "k" => Some(1e3),
-        _ if begins(&["thousand"]) => Some(1e3),
-        _ if begins(&["milh", "milion", "million", "millon", "millón"]) => Some(1e6),
-        _ if begins(&["bilh", "billion", "billón"]) => Some(1e9),
+    if matches!(w.as_str(), "mil" | "k") {
+        return Some(1e3);
+    }
+    // A mark may be right after it. And "milho", "milhas", "bilhete" and "millionaire" are none.
+    match w.trim_end_matches(|c: char| !c.is_alphanumeric()) {
+        "thousand" | "thousands" => Some(1e3),
+        "milhão" | "milhao" | "milhões" | "milhoes" | "milion" | "million" | "millions" => Some(1e6),
+        "millón" | "millon" | "millones" => Some(1e6),
+        "bilhão" | "bilhao" | "bilhões" | "bilhoes" | "billion" | "billions" | "billón" => Some(1e9),
         _ => None,
     }
 }

@@ -1,21 +1,63 @@
 //! Numbers alone, and what goes from one to another.
 
+use super::given;
 use super::lexicon::{takes, Lang};
 use super::lists::begins_to_tell;
-use super::quantity::{in_figures, quantities, Kind, Quantity, OF_THEM};
+use super::quantity::{ends_counting, in_figures, quantities, Kind, Quantity, OF_THEM};
+use super::rest::{narrows, shown_there};
 use super::words::{
-    depends, describes, excerpt, guessed, guessed_low, has_content, letters, means, say, say_on, splits,
-    without_leads, Sentence, Tok, OPEN,
+    acts, depends, describes, excerpt, guessed, guessed_low, has_content, letters, means, say, say_on,
+    splits, without_leads, Sentence, Tok, OPEN,
 };
 use super::{icons, phrase, Draft};
 use crate::figure::plain;
 use crate::model::{Highlight, HighlightLook};
 use std::ops::Range;
 
-/// `last` is the sentence before this one.
-pub fn numbers(s: &Sentence, last: Option<&Sentence>, lang: &Lang, out: &mut Vec<Draft>) {
+/// Whether an amount of thousands or of millions is said in `s`: after "ele cobra 5 mil" somebody who says "a
+/// gente cobra 3" may mean 3 mil.
+pub fn in_thousands(s: &Sentence, lang: &Lang) -> bool {
+    let big = |q: &Quantity| q.power >= 1000.0 && matches!(q.kind, Kind::Money | Kind::Bare | Kind::Thing);
+    quantities(&s.words, lang).0.iter().any(big)
+}
+/// `beside` are the sentence before this one and the next one. `thousands`: they were said a moment ago.
+pub fn numbers(
+    s: &Sentence,
+    beside: [Option<&Sentence>; 2],
+    thousands: bool,
+    lang: &Lang,
+    out: &mut Vec<Draft>,
+) {
     const THAN: &str = "do que / de lo que / than / mesma|misma coisa|cosa que";
     let (mut all, names) = quantities(&s.words, lang);
+    // "The rent is one thousand | two hundred dollars", "1 metro e 80 | por 20": neither is all of it.
+    let [last, next] = beside;
+    let first = |s: &Sentence| {
+        let by = s
+            .words
+            .iter()
+            .position(|t| !lang.is(&t.key, "por|by|x") && !lang.is(&t.key, lang.and));
+        let q = quantities(&s.words, lang).0.into_iter().next()?;
+        by.filter(|i| q.words.start == *i).map(|_| q.value)
+    };
+    if let Some(l) = last.filter(|_| s.halves.0) {
+        if ends_counting(&l.words, lang)
+            .zip(first(s))
+            .is_some_and(|(a, b)| b < a)
+        {
+            all.remove(0);
+        }
+    }
+    if let Some(n) = next.filter(|_| s.halves.1) {
+        if ends_counting(&s.words, lang)
+            .zip(first(n))
+            .is_some_and(|(a, b)| b < a)
+        {
+            // "Mil e | duzentos reais"
+            let and = s.words.last().is_some_and(|t| lang.is(&t.key, lang.and));
+            all.retain(|q| q.words.end + usize::from(and) < s.words.len());
+        }
+    }
     if all.is_empty() || s.question {
         return;
     }
@@ -75,11 +117,74 @@ pub fn numbers(s: &Sentence, last: Option<&Sentence>, lang: &Lang, out: &mut Vec
         let Some((before, mut after)) = at.clone() else {
             continue;
         };
-        // "São três passos | abrir a conta, fazer o depósito…": what comes after it are the steps.
-        let goes_on = s.words[q.words.end - 1].stop.is_none() && lang.is(q.unit(), lang.listed);
-        if goes_on && begins_to_tell(&k, q.words.end, lang).is_some() {
+        // "Vendi 12 | cursos"
+        if q.kind == Kind::Bare && s.halves.1 && q.words.end == k.len() {
             continue;
         }
+        // "Ele cobra 5 mil | a gente cobra 3"
+        let figure = |t: &&Tok| t.is_number() || lang.counts(&t.key);
+        let assumed = q.kind == Kind::Money && s.words[q.words.clone()].iter().all(figure);
+        let assumed = assumed && !s.words[q.words.start].text.contains(|c: char| "$€£".contains(c));
+        let big = |p: &Quantity| p.power >= 1000.0 && p.words.end <= q.words.start && p.kind != Kind::Time;
+        if (q.kind == Kind::Bare || assumed)
+            && q.power == 1.0
+            && q.value < 1000.0
+            && q.value.fract() == 0.0
+            && (thousands || all.iter().any(big))
+            && (assumed || !has_content(&s.words[after.clone()], lang) || in_it(&k[after.clone()], lang))
+        {
+            continue;
+        }
+        // "The two apps I use every day are Notion | and the calculator", "os ingredientes são | dois ovos |
+        // farinha…": there something is told one by one.
+        const ARE: &str = "são|are|son";
+        const THE: &str = "the|my|our|these|os|as|meus|minhas|nossos|nossas|los|las|mis|nuestros|nuestras";
+        let few = q.kind == Kind::Thing && q.value <= 10.0;
+        let the = q.words.start > 0 && lang.is(k[q.words.start - 1], THE);
+        let are = |r: Range<usize>| k[r].iter().any(|w| lang.is(w, ARE));
+        let one = !before.is_empty() && lang.is(k[before.end - 1], ARE) && before.len() > 1;
+        let more = s.halves.1 || s.clause(q.words.end - 1).end < k.len();
+        if few && (the && are(q.words.end..k.len()) || one && more && lang.is(k[before.start], THE_ONES)) {
+            continue;
+        }
+        // "São três passos | abrir a conta, fazer o depósito…": what comes after it are the steps. And in
+        // "son tres pasos, abrir, revisar y firmar, bueno, cuatro" there are more of them.
+        let listed = lang.is(q.unit(), lang.listed);
+        let goes_on = s.words[q.words.end - 1].stop.is_none() && listed;
+        let more = |i: &usize| {
+            let alone = s.clause(*i) == (*i..i + 1);
+            alone && lang.in_words(&s.words[*i..i + 1]).is_some_and(|n| n.0 > q.value)
+        };
+        let more = listed && (q.words.end..k.len()).any(|i| more(&i));
+        if more || goes_on && begins_to_tell(&k, q.words.end, lang).is_some() {
+            continue;
+        }
+        // "…, coisa que em 11 anos eu nunca consegui": that is said of what came before.
+        const WHAT: &str = "coisa|algo|cosa que / something that|which";
+        if takes(WHAT, &k[before.clone()]).is_some() {
+            continue;
+        }
+        // "Aquelas 18 mil linhas viraram isso aqui": there everybody has to look at the screen.
+        let points = |i: &usize| shown_there(&k[*i..after.end]);
+        if let Some(i) = after.clone().find(points) {
+            if i > after.start {
+                continue;
+            }
+            after.end = i;
+        }
+        // "The third one is | we need 20 more of you", but not "if you pay in cash | you save 90 dollars".
+        const IS: &str = "is|are|was|were|é|são|foi|es|son|fue";
+        let begins = |i: &usize| s.words[*i].part != s.words[i - 1].part && lang.is(k[i - 1], IS);
+        let own = (before.start + 1..before.end).rev().find(begins);
+        let own = own.filter(|i| takes(lang.subjects, &k[*i..before.end]).is_some());
+        let before = own.unwrap_or(before.start)..before.end;
+        // "Que tenha 12 de proteína" is what somebody looks for, and "tenha 12 de proteína" is an order.
+        const MAY: &str =
+            "tenha|seja|haja|custe|leve|pese|dure|dê|esteja|traga|marque|dá|ponga|tenga|sea|haya|cueste|\
+             lleve|pese|dé|esté|traiga|marque";
+        let may = before.len() == 1 && before.start > 0 && lang.is(k[before.start], MAY);
+        let may = may && k[before.start - 1] == "que" && lang.code != "en";
+        let before = before.start - usize::from(may)..before.end;
         let (mut title, mut length) = (say(&s.words[before.clone()]), s.clause(q.words.start).len());
         // "São 200 por mês, então dá | 2.400 por ano": the others are what it was calculated from.
         let clause = s.clause(q.words.start).start..q.words.start;
@@ -89,8 +194,19 @@ pub fn numbers(s: &Sentence, last: Option<&Sentence>, lang: &Lang, out: &mut Vec
         let so = after_all
             || clause.start > 0
                 && takes(SO, &k[clause.clone()]).is_some_and(|n| clause.start + n + 2 > clause.end);
+        let are = |i: usize| lang.is(k[i], GIVES) && !lang.is(k[q.words.start - 1], "de");
+        let are = q.kind == Kind::Thing && clause.clone().any(are);
         let mut lonely = false;
-        if alone(s, &before, &after, lang) {
+        // "He lost half his savings | about thirty thousand dollars | in one night". But "830 orders in one
+        // day" says it.
+        let named = matches!(q.kind, Kind::Thing | Kind::Times);
+        let broken = match clause.start {
+            0 => s.halves.0,
+            i => s.words[i - 1].part != s.words[i].part,
+        };
+        let only_when =
+            !named && before.is_empty() && broken && !after.is_empty() && narrows(&k[after.clone()], lang);
+        if only_when || alone(s, &before, &after, lang) {
             // "No total foram 23 dias com ela parada, 23 dias": the first one says of what.
             // But in "que dá 10 dias, então você recebe os outros 10 em dinheiro" those are others.
             let told = |x: &(&Quantity, &Option<Around>)| {
@@ -111,6 +227,13 @@ pub fn numbers(s: &Sentence, last: Option<&Sentence>, lang: &Lang, out: &mut Vec
                 after = of;
             } else if let Some(c) = context(s, q, last, lang) {
                 title = c;
+            } else if given::given(s, q, lang).is_some() {
+                // What it depends on is too long to be shown.
+                continue;
+            } else if !so && !are && (only_when || s.halves.0 || s.halves.1) {
+                // "Eu adoro esse lugar | 14 pessoas | todo mundo feliz": what it is of is on one side or the
+                // other. But "são só 50 vagas" says it.
+                continue;
             } else {
                 lonely = q.kind != Kind::Percent && !so;
             }
@@ -120,6 +243,9 @@ pub fn numbers(s: &Sentence, last: Option<&Sentence>, lang: &Lang, out: &mut Vec
         {
             // "Com a planilha, leva 5 minutos", "nas pessoas de 50 anos, 60% tinha o mesmo"
             let told = context(s, q, last, lang).filter(|_| !before.is_empty() || framed(s, q, lang));
+            if told.is_none() && given::given(s, q, lang).is_some() {
+                continue;
+            }
             title = told.unwrap_or(title);
         } else if let Some(x) = all.iter().zip(&places).find(|x| same(q, x.0)) {
             // What is said again alone is stressed.
@@ -147,7 +273,18 @@ pub fn numbers(s: &Sentence, last: Option<&Sentence>, lang: &Lang, out: &mut Vec
             .any(|i| lang.is(k[i], lang.not) && lang.is(k[i + 1], lang.this));
         // "Trinta e oito por cento" is as short as "38%".
         let more = q.words.len().saturating_sub(2);
-        let short = match (s.words.len() - more, length.saturating_sub(more)) {
+        // "70% das pessoas desistem, | antes de completar o primeiro mês": what is said in one go is short.
+        let part = s.part(q.words.start);
+        // "É 15 por dia, 450 por mês, e no ano isso dá | 5.400 reais": the others lead to it.
+        let led = part.start > 0
+            && s.words[part.start - 1].stop.is_none()
+            && ![lang.and, lang.or].iter().any(|l| lang.is(k[part.start - 1], l))
+            && (part.start..q.words.start).all(|i| lang.is(k[i], lang.about) || lang.is(k[i], GIVES));
+        let alike = |p: &Quantity| !led && (p.kind == q.kind || p.kind == Kind::Bare);
+        let beside = |p: &Quantity| part.contains(&p.words.start) || alike(p);
+        let other = |v: &&f64| **v != q.value && all.iter().any(|p| p.value == **v && beside(p));
+        let others = values.iter().filter(other).count();
+        let short = match (part.len().saturating_sub(more), length.saturating_sub(more)) {
             (..=5, _) => 1.2,
             (..=9, _) => 0.7,
             (_, ..=6) => 0.5,
@@ -167,7 +304,7 @@ pub fn numbers(s: &Sentence, last: Option<&Sentence>, lang: &Lang, out: &mut Vec
             - bonus(rough, 0.8)
             - bonus(not, 2.0)
             - bonus(lonely, 0.6)
-            - 0.9 * (values.len() - 1) as f32
+            - 0.9 * others as f32
             - 0.8 * names as f32;
         let icon = icons::of_number(q.kind, &s.words, lang);
         let what = Highlight {
@@ -194,6 +331,13 @@ pub fn numbers(s: &Sentence, last: Option<&Sentence>, lang: &Lang, out: &mut Vec
         out.push(Draft::new(score, s, from..end, what, vec![beat], lang).made_of(s, &q.words));
     }
 }
+/// How what somebody tells one by one begins.
+const THE_ONES: &str = "os|as|the|my|our|los|las|mis|meus|minhas|nossos|nossas|nuestros|nuestras";
+/// Whether the words `k` only point at what it is in: "paguei 60 nele".
+fn in_it(k: &[&str], lang: &Lang) -> bool {
+    const IT: &str = "nele|nela|neles|nelas|nisso|nisto|it|them|él|ella|eso|on|in|for|en|por|pra|para|pelo";
+    k.iter().all(|w| lang.is(w, IT))
+}
 /// What is said before a number and after it.
 type Around = (Range<usize>, Range<usize>);
 /// The words before and after the number `q` that go with it. `None` when it is not to be shown.
@@ -201,6 +345,9 @@ fn place(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<Ar
     let k = s.keys();
     // "É mito que 90%…", "se cair 10%, …", "pra cada real investido, voltam 4", "antes custava 100, hoje…"
     if unsure(s, &q.words, lang) || only_was(s, q, lang) || loose(s, q, all, lang) {
+        return None;
+    }
+    if given::only_meant(s, q, lang) || given::lost(s, q, lang) {
         return None;
     }
     // "De duas a 3 aulas", "três das 5 lojas": the other one was not read.
@@ -219,16 +366,28 @@ fn place(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<Ar
             return None;
         }
     }
-    // "Caiu de 10 mil pra 8": that is only where it began.
-    let next = k
-        .get(q.words.end)
-        .filter(|_| s.words[q.words.end - 1].stop.is_none());
-    let from = q
-        .words
-        .start
-        .checked_sub(1)
-        .is_some_and(|i| lang.is(k[i], lang.from));
-    if from && next.is_some_and(|w| lang.is(w, lang.to)) {
+    // "Caiu de 10 mil pra 8", "fui de 3 clientes pra uma rede": that is only where it began. But not "precisa
+    // de 28 dias pra chegar na resistência total", nor "o desconto é de 50% pra quem já é aluno".
+    let from = at > 0 && lang.is(k[at - 1], lang.from);
+    let to = q.words.end;
+    let to = s.words[to - 1].stop.is_none() && k.get(to).is_some_and(|w| lang.is(w, lang.to));
+    if from && to {
+        let next = &s.words[q.words.end + 1..];
+        let is = |list: &str| next.first().is_some_and(|t| lang.is(&t.key, list));
+        let whom = is("cada|every|each|quem|todo|toda|todos|todas");
+        let changes = [lang.changes, lang.becomes, lang.rises, lang.falls];
+        let began = at > 1 && changes.iter().any(|l| lang.is(k[at - 2], l));
+        let value = |t: &&Tok| t.is_number() || lang.counts(&t.key) || lang.is(&t.key, lang.half);
+        let does = next.first().is_some_and(|t| acts(&t.key, lang));
+        if !whom && (began || !does && next.iter().take(3).any(value)) {
+            return None;
+        }
+    }
+    // "We went from | 200 users", and to how many was not read.
+    let falls = [lang.becomes, lang.rises, lang.falls];
+    let moved =
+        |i: usize| lang.code == "en" && lang.is(k[i], lang.changes) || falls.iter().any(|l| lang.is(k[i], l));
+    if from && at > 1 && moved(at - 2) {
         return None;
     }
     // "De 900 reais, sobrou 100": what matters is the other one.
@@ -242,6 +401,24 @@ fn place(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<Ar
         return None;
     }
     let (mut before, mut after) = around(s, q, all, lang)?;
+    // "We need 20 more of you"
+    let rest = q.words.end..s.clause(q.words.end - 1).end;
+    if after.is_empty() && (1..=4).contains(&rest.len()) && lang.is(k[rest.start], lang.added) {
+        after = rest;
+    }
+    // "O preço caiu | 200 reais agora": to that, and not by it.
+    let silent = |i: usize| i > 0 && s.words[i - 1].part != s.words[i].part;
+    let moves = [lang.rises, lang.falls]
+        .iter()
+        .any(|l| at > 0 && lang.is(k[at - 1], l));
+    if moves
+        && silent(at)
+        && k[q.words.end..s.clause(q.words.end - 1).end]
+            .iter()
+            .any(|w| lang.is(w, lang.now))
+    {
+        return None;
+    }
     // "A segunda custa 30": the second what?
     let nth = |i: usize| lang.ordinals.iter().any(|o| lang.is(k[i], o));
     let only_nth = before
@@ -262,9 +439,21 @@ fn place(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<Ar
     // "50%, mas só na segunda unidade": with all of it, or not at all.
     if let Some(c) = condition(s, after.end, lang) {
         after.end = c.end;
-        if after.len() > 11 || letters(&s.words[after.clone()]) > 72 {
+        if after.len() > 11 || letters(&s.words[after.clone()]) > 72 || given::cut_short(s, c.end, lang) {
             return None;
         }
+    }
+    // "Tem 40% de desconto, mas subiram o preço antes"
+    const CUT: &str = "desconto|off|discount|descuento";
+    let next = s.clause(q.words.end - 1).end;
+    let cut = q.kind == Kind::Percent && k[q.words.end..next].iter().any(|w| lang.is(w, CUT));
+    let catch = if cut {
+        "mas|porém|but|pero / só|solo|sólo que"
+    } else {
+        "só|solo|sólo que"
+    };
+    if (cut || q.kind == Kind::Money) && takes(catch, &k[next.max(after.end)..]).is_some() {
+        return None;
     }
     // "Você ganha 500 reais se indicar 10 amigos"
     if depends(&s.words, after.end, lang) {
@@ -276,20 +465,31 @@ fn place(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<Ar
     if k[after.clone()].iter().all(|w| lang.is(w, NONE)) {
         after.end = after.start;
     }
-    // "Se você atrasar, você perde 20% do desconto": with what it depends on, or not at all. When only "dá"
-    // is before the number, `context` finds it.
-    const IF: &str = "se|caso|si|if|unless";
+    // "The 40 dollar one broke in a week"
+    let unit = lang.is(k[q.words.end - 1], "dollar|euro|pound|buck") && q.value >= 2.0;
+    if unit && !after.is_empty() && lang.is(k[after.start], "one|ones") {
+        return None;
+    }
+    // "Se você atrasar, você perde 20% do desconto", "pra quem já é aluno, o curso sai por 90 reais": with
+    // what it depends on, or not at all. When only "dá" is before the number, `context` finds it.
     const MOST: usize = 60;
-    let says = before
+    let does = |i: usize| !lang.is(k[i], GIVES) && !lang.is(k[i], lang.he) && !lang.is(k[i], lang.leads);
+    // "If you sign up today, you get 30% off"
+    let own_words = if before.is_empty() {
+        own..at
+    } else {
+        before.clone()
+    };
+    // But not "se você não tem conta, com 50 reais você abre uma"
+    let says = own_words
         .clone()
-        .any(|i| !lang.is(k[i], GIVES) && !lang.is(k[i], lang.he));
-    let given = own
-        .checked_sub(1)
-        .map(|i| without_leads(&s.words, s.clause(i), lang).start);
-    // "Se hizo la campaña" is not a condition.
-    let cond = |i: usize| lang.is(k[i], IF) && !(lang.code == "es" && k[i] == "se");
-    if let Some(i) = given.filter(|i| says && *i < own.min(before.start) && cond(*i)) {
-        before.start = i;
+        .any(|i| does(i) && (!before.is_empty() || !lang.is(k[i], OPEN)));
+    // "Se você guardar 10 reais por dia, isso dá 3.650 reais por ano"
+    let counts = |i: usize| (i..own).any(|j| s.words[j].is_number() || lang.counts(k[j]));
+    let gives = own < at && !(own..at).any(does);
+    let given = given::given(s, q, lang).filter(|i| says || gives && counts(*i));
+    if let Some(i) = given.filter(|i| *i < own.min(own_words.start.max(1))) {
+        before = i..own_words.end;
         if letters(&s.words[before.clone()]) > MOST {
             return None;
         }
@@ -323,9 +523,9 @@ fn context(s: &Sentence, q: &Quantity, last: Option<&Sentence>, lang: &Lang) -> 
          saberlo / antes de que pregunten|preguntes / desde ya / al final";
     // "No" is "in the" in one language and "not" in another.
     let frames = match lang.code {
-        "pt" => "se|quando|com|sem|na|no|nas|nos|em|num|numa|hoje|antes|depois|desde",
-        "es" => "si|cuando|con|sin|en|hoy|antes|después|desde|al",
-        _ => "if|when|with|without|in|on|at|after|before|today|since|by",
+        "pt" => "se|quando|com|sem|na|no|nas|nos|em|num|numa|hoje|antes|depois|desde|pra|para|pras|pros|pro",
+        "es" => "si|cuando|con|sin|en|hoy|antes|después|desde|al|para",
+        _ => "if|when|with|without|in|on|at|after|before|today|since|by|for",
     };
     let (w, k) = (&s.words[..], s.keys());
     let clause = s.clause(q.words.start).start;
@@ -393,9 +593,18 @@ fn context(s: &Sentence, q: &Quantity, last: Option<&Sentence>, lang: &Lang) -> 
     // "Antes o estacionamento era de graça, custa 3 reais"
     let then = |i: usize| lang.is(k[i], "antes") && !lang.is(k[i + 1], "de|da|do|das|dos|del|que");
     let frames = frames && !then(before.start);
-    let frames = frames && takes(NOTHING, &k[before.clone()]).is_none();
-    // "Se você faz entrega é mil, 1.500 no máximo"
+    let frames =
+        frames && takes(NOTHING, &k[before.clone()]).is_none() && !given::aside(&k[before.clone()], lang);
+    // "Se você faz entrega é mil, 1.500 no máximo". But "for 2 people | it's 90 dollars" is one.
     let counts = before.clone().any(|i| w[i].is_number() || lang.counts(k[i])) && !framed(s, q, lang);
+    let one = || {
+        let mut inside = quantities(&w[before.clone()], lang).0.into_iter();
+        let of = inside
+            .next()
+            .is_some_and(|p| matches!(p.kind, Kind::Thing | Kind::Time));
+        of && inside.next().is_none() && matches!(q.kind, Kind::Money | Kind::Percent)
+    };
+    let counts = counts && !one();
     // "Podem vender um terço, que dá | 10 dias", "se o cadastro tiver certinho, dá | 3 minutos"
     let which = lang.is(k[clause], WHICH);
     if (frames || which) && fits(&w[before.clone()]) && !counts {
@@ -560,7 +769,8 @@ fn loose(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> bool {
         .rev()
         .find(|j| lang.is(k[*j], "depois|then|luego|después"));
     let goes = |w: &&str| lang.is_weak(w) || lang.is(w, COSTS);
-    let later = q.kind == Kind::Money
+    let rated = q.kind == Kind::Bare && takes(RATE, &k[q.words.end..]).is_some();
+    let later = (q.kind == Kind::Money || rated)
         && then.is_some_and(|j| {
             j + 1 < at && !lang.is(k[j + 1], "de|da|do|das|dos|del|that") && k[j + 1..at].iter().all(goes)
         });
@@ -584,7 +794,10 @@ fn condition(s: &Sentence, end: usize, lang: &Lang) -> Option<Range<usize>> {
     // After a colon comes what it is: "três regras: não vale dedo no olho, …".
     let apart = end < k.len() && s.words[end - 1].stop.is_some() && !s.words[end - 1].colon;
     let lists = [lang.given, lang.limited, lang.unless];
-    let begins = apart && lists.iter().any(|l| takes(l, &k[end..]).is_some());
+    let begins = apart && {
+        let c = &k[end..s.clause(end).end];
+        lists.iter().any(|l| takes(l, &k[end..]).is_some()) || narrows(c, lang)
+    };
     begins.then(|| end..s.clause(end).end)
 }
 const WHICH: &str = "que|that|who|which|quien";
@@ -613,6 +826,7 @@ fn around(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<(
     const MOST_BEFORE: usize = 7;
     /// Many short words are read as fast as a few long ones: "a diferença entre um e outro é de".
     const SHORT: usize = 36;
+    const MOST: usize = 60;
     const THE: &str = "o|a|os|as|um|uma|the|an|el|la|los|las|un|una";
     let w = &s.words[..];
     let joins = |i: usize| [lang.and, lang.or, BUT].iter().any(|l| lang.is(&w[i].key, l));
@@ -676,6 +890,20 @@ fn around(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<(
         // diner" is not cut there, nor "o lanche que eu vendo", nor "um e outro", nor "89 e 90".
         const ANDS: &str = "e|mas|porque|and|but|because|so|y|pero";
         const FOR_ME: &str = "mim|gente|mí|nosotros|me|us";
+        // "With the countertop and the sink it comes out to", "the new countertop and the old sink cost":
+        // what it comes to is for both of them.
+        const TOGETHER: &str = "com|somando|juntando|entre|with|adding|between|con|sumando";
+        const ONE: &str = "o|a|os|as|meu|minha|the|my|our|el|la|los|las|mi";
+        // But "o básico é barato e o completo é 99 reais" says something of each.
+        const IS: &str =
+            "é|são|foi|era|custa|sai|fica|tem|is|are|was|were|costs|has|es|son|fue|cuesta|sale|queda|tiene";
+        let first = &w[before.start].key;
+        let from = before.start;
+        let says = |i: usize| w[from..i].iter().any(|t| t.is_number() || lang.is(&t.key, IS));
+        let both = |i: usize| {
+            let named = lang.is(first, ONE) && lang.is(&w[i + 1].key, ONE) && !says(i);
+            i <= before.start + 4 && lang.is(&w[i].key, lang.and) && (lang.is(first, TOGETHER) || named)
+        };
         let new = |i: &usize| {
             let (this, next, last) = (w[*i], w[i + 1], w[i - 1]);
             match this.key.as_str() {
@@ -683,12 +911,14 @@ fn around(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<(
                 "pra" | "para" | "for" => lang.is(&next.key, FOR_ME),
                 key => {
                     let joins = lang.is(&next.key, OF) || next.is_number() || lang.is(&last.key, OPEN);
-                    lang.is(key, ANDS) && !joins
+                    lang.is(key, ANDS) && !joins && !both(*i)
                 }
             }
         };
         let Some(at) = (before.start + 1..before.end).find(new) else {
-            if long(&before) {
+            // "O custo total da reforma do apartamento foi de | 80 mil reais"
+            let whole = is_of(s, before.start..bound.min(before.end), lang) || before.clone().any(both);
+            if long(&before) && !(whole && letters(&w[before.clone()]) <= MOST) {
                 return None;
             }
             break;
@@ -711,10 +941,6 @@ fn around(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<(
             return None;
         }
     }
-    // "Uns 32%": nobody counts them.
-    while before.end > before.start.max(bound) && lang.is(&w[before.end - 1].key, lang.about) {
-        before.end -= 1;
-    }
     // "O banco ele": who it is was already said. But "chegam a 400%".
     while before.len() > 1
         && lang.is(&w[before.end - 1].key, lang.he)
@@ -727,7 +953,13 @@ fn around(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<(
     if !before.is_empty() && joins(before.end - 1) {
         before.start = before.end;
     }
-    let mut after = rest_of_clause(s, q.words.end, 9, lang);
+    before = given::told_last(s, before, lang);
+    // "Coloca 500 ml | não | 500 não | 300 ml"
+    let not_so = |i: usize| w[i].is_number() && lang.is(&w[i + 1].key, lang.not);
+    if given::of_others(s, &before, lang) || before.clone().any(not_so) {
+        return None;
+    }
+    let mut after = given::told_first(s, rest_of_clause(s, q.words.end, 9, lang), lang)?;
     // "8 em cada 10 pessoas | vão ter uma dor nas costas daquelas fortes em algum momento da vida"
     if after.is_empty()
         && w[q.words.clone()]
@@ -751,8 +983,17 @@ fn around(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<(
     // "30% a menos"
     if after.is_empty() && w[q.words.end - 1].stop.is_none() {
         let k = s.keys();
-        let n = takes(lang.more, &k[q.words.end..s.clause(q.words.end - 1).end]).unwrap_or(0);
+        let end = s.clause(q.words.end - 1).end;
+        let n = takes(lang.more, &k[q.words.end..end]).unwrap_or(0);
+        // But "1.500 reais mais o condomínio" is a sum.
+        let n = if n == 1 && q.words.end + 1 < end { 0 } else { n };
         after = q.words.end..q.words.end + n;
+        // "…nos primeiros doze meses e depois é corrigida pela inflação"
+        let cut = (q.words.end + 1..end).find(|i| joins(*i)).unwrap_or(end);
+        let limit = q.words.end..cut;
+        if n == 0 && has_content(&w[limit.clone()], lang) && narrows(&k[limit.clone()], lang) {
+            after = given::told_first(s, limit, lang)?;
+        }
     }
     // "Em 40% dos casos", "with 20% down"
     let within = before.len() == 1 && lang.is(&w[before.start].key, "em|com|en|con|in|with");
@@ -789,9 +1030,26 @@ fn around(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> Option<(
     let says = q.kind != Kind::Bare || !before.is_empty() || !after.is_empty();
     (says && !half).then_some((before, after))
 }
+/// Whether the words `r` end with what says that something is so much: "a altura do prédio mais alto da
+/// cidade é de".
+fn is_of(s: &Sentence, r: Range<usize>, lang: &Lang) -> bool {
+    const IS: &str = "é|são|foi|foram|era|eram|is|was|are|were|es|son|fue|fueron";
+    let k = s.keys();
+    // "É de só 12%"
+    let mut is = r.rev().filter(|i| !lang.is(k[*i], ONLY) && k[*i] != "de");
+    is.next().is_some_and(|i| lang.is(k[i], IS))
+}
 /// The words `r` as the small line over a number, or none of them when they say nothing.
 fn kicker(s: &Sentence, mut r: Range<usize>, lang: &Lang) -> Range<usize> {
     const LEAST: usize = 5;
+    /// Without these the number would say the opposite, or nothing: "devo 5 mil reais", "caiu 40%".
+    const SHORT: &str =
+        "devo|deve|some|somem|sumiu|tira|tirou|perco|perde|perdi|falta|faltam|sobra|sobrou|rende|rendeu|cabe|\
+         cabem|pesa|mede|dura|durou|caiu|cai|subiu|sobe|ganho|ganha|ganhei|gasto|gasta|gastei|pago|paga|\
+         paguei|debo|debe|cae|cayó|sube|subió|quita|quitó|pierde|perdí|faltan|sobran|gana|gano|gané|gasté|\
+         pagué|mide|duró|rinde|caben|owe|owes|owed|lost|lose|loses|save|saves|saved|earn|earns|earned|fell|\
+         cut|need|needs|pay|pays|paid|spent|spend|gain|gained|grew|rose|keep|leave|avoid|deixa|deixe|evita|\
+         evite|deja|deje|dejen|eviten";
     let w = &s.words[..];
     // "Põe aí"
     while r.end > r.start && lang.is(&w[r.end - 1].key, "aí|lá|ali|aqui|ahí|allí|there|here|like") {
@@ -800,7 +1058,8 @@ fn kicker(s: &Sentence, mut r: Range<usize>, lang: &Lang) -> Range<usize> {
     let words = &w[r.clone()];
     // "I wanna say 9"
     let says = words.iter().any(|t| lang.is(&t.key, lang.says));
-    if says || !has_content(words, lang) || letters(words) <= LEAST {
+    let short = words.iter().any(|t| lang.is(&t.key, SHORT));
+    if says || !short && (!has_content(words, lang) || letters(words) <= LEAST) {
         r.end = r.start;
     }
     r
@@ -893,6 +1152,13 @@ fn range(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<(usize, Draft)> 
         let from =
             a.words.start - usize::from(a.words.start > 0 && lang.is(k[a.words.start - 1], lang.between));
         let opens = from < a.words.start;
+        // "A segunda guerra durou 6 anos | de 39 a 45", "interior é de 7 a 15": of what?
+        let first = without_leads(&s.words, s.clause(from).start..from, lang);
+        let last = b.words.end..s.clause(b.words.end - 1).end;
+        let says = |r: Range<usize>| has_content(&s.words[r], lang);
+        if b.kind == Kind::Bare && !says(last) && (s.halves.0 || !says(first)) {
+            continue;
+        }
         // "1 e 30" could be anything, and "de 100 metros e 200 metros" are two of them.
         let apart = !opens || a.kind != Kind::Bare && !lang.is(k[from], "entre|between");
         if apart && lang.is(k[between.start], lang.and) {
@@ -913,7 +1179,9 @@ fn range(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<(usize, Draft)> 
             lang,
         );
         let mut start = without_leads(&s.words, s.clause(from).start..from, lang);
-        if start.len() <= 5 && has_content(&s.words[start.clone()], lang) {
+        let short = letters(&s.words[start.start..end]) <= 60;
+        let short = start.len() <= 5 || start.len() <= 7 && short;
+        if short && has_content(&s.words[start.clone()], lang) {
             start.end = from;
             d = phrase(
                 3.2,
@@ -1005,6 +1273,36 @@ fn with_parts(s: &Sentence, all: &[Quantity], lang: &Lang) -> Vec<Quantity> {
         .filter(within)
         .filter_map(|i| in_figures(w[i], i, lang));
     v.extend(parts.filter(part));
+    // "De cada 10 mesas que a gente atende, só duas pedem sobremesa": a small number is one there.
+    const ONLY: &str = "só|apenas|somente|uns|umas|only|just|about|around|solo|sólo|unos|unas";
+    let of_every = |i: usize| {
+        let each = |q: &Quantity| {
+            let from = q.words.start.saturating_sub(4);
+            (from..q.words.start).any(|i| takes(lang.out_of, &k[i..]) == Some(q.words.start - i))
+        };
+        let whole = all.iter().rfind(|q| q.words.end <= i && each(q))?;
+        let begins = w[i - 1].stop.is_some() || lang.is(k[i - 1], ONLY);
+        // "Vinte e poucos", "vinte e um", "thirty something", but not "only two change their mind"
+        let some = |t: &&&Tok| lang.is(&t.key, lang.and) || lang.is(&t.key, lang.some) && t.key != "change";
+        let next = w
+            .get(i + 1)
+            .filter(|t| !t.is_number() && !lang.counts(&t.key) && !some(t));
+        let new = !all.iter().any(|q| q.words.contains(&i)) && w[i].stop.is_none();
+        let (n, _) = lang
+            .in_words(&w[i..i + 1])
+            .filter(|n| (2.0..whole.value).contains(&n.0))?;
+        (begins && new && next.is_some_and(|t| !lang.is(&t.key, lang.or))).then(|| Quantity {
+            words: i..i + 1,
+            kind: Kind::Bare,
+            value: n,
+            before: String::new(),
+            figure: format!("{n}"),
+            power: 1.0,
+            after: String::new(),
+        })
+    };
+    let said: Vec<Quantity> = (1..w.len()).filter_map(of_every).collect();
+    v.extend(said);
     v.sort_by_key(|q| q.words.start);
     v
 }
@@ -1034,7 +1332,8 @@ fn of_those(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>
     });
     let them = |p: &Quantity| takes(OF_THEM, &k[p.words.end..]).filter(|_| w[p.words.end - 1].stop.is_none());
     let could = |p: &Quantity| -> Vec<&Quantity> {
-        let more = |a: &&Quantity| a.kind == Kind::Thing && a.words.end <= p.words.start && a.value > p.value;
+        let more = |a: &&Quantity| a.value > p.value || p.kind == Kind::Percent;
+        let more = |a: &&Quantity| a.kind == Kind::Thing && a.words.end <= p.words.start && more(a);
         all.iter().filter(more).collect()
     };
     // "Tenho 3 filhos e 12 clientes, e 2 deles moram comigo": which of them?
@@ -1095,10 +1394,16 @@ fn of_those(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>
     if !told && (says || after.is_none()) || unsure(s, &part.words, lang) {
         return Some(None);
     }
+    // "Foram 96 avaliações, e 91% delas são positivas": those are not 91 of the 96.
+    let figure = if part.kind == Kind::Percent {
+        part.text()
+    } else {
+        format!("{}{}", part.before, part.figure)
+    };
     let what = Highlight {
         look: HighlightLook::Number,
         kicker: if told { say(&w[before]) } else { String::new() },
-        text: format!("{}{} {the} {}", part.before, part.figure, whole.text()),
+        text: format!("{figure} {the} {}", whole.text()),
         detail: after.clone().map_or(String::new(), |r| say_on(&w[r])),
         icon: icons::about(&s.words, lang).into(),
         ..Highlight::default()
@@ -1114,7 +1419,8 @@ fn share(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>> {
     const THEY: &str =
         "eu|você|vocês|nós|ele|ela|eles|elas|i|you|we|he|she|they|yo|tú|él|ella|nosotros|ellos|ellas / a \
          gente";
-    const NAMED: &str = "o|a|do|da|no|na|ao|à|el|la|del|al|the|número|number";
+    const NAMED: &str =
+        "o|a|os|as|do|da|dos|das|no|na|nos|nas|ao|à|aos|às|el|la|los|las|del|al|the|número|number";
     let (whole, w, part, each) = all.iter().find_map(|w| part_of(s, w, all, lang))?;
     let k = s.keys();
     let is = |i: usize, list: &str| k.get(i).is_some_and(|k| lang.is(k, list));
@@ -1157,6 +1463,11 @@ fn share(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>> {
     // But "a cada 3 clientes 1 pede desconto" are.
     let of_them = part.kind == Kind::Thing && whole.end == bound;
     let other = part.kind != Kind::Bare && part.unit() != w.unit() && !of_them;
+    // "5 ml | a cada 8 horas | por 7 dias"
+    const DURING: &str = "por|for|durante|during|until|até|hasta";
+    if each && part.kind == Kind::Time && first > 0 && is(first - 1, DURING) {
+        return Some(None);
+    }
     if each && other && !is(whole.start, "de|em|en|out|of|in") {
         if first < whole.start {
             return None;
@@ -1180,6 +1491,14 @@ fn share(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>> {
     let counted = part.kind != Kind::Thing || s.words[whole.clone()].iter().any(|t| t.key == part.unit());
     let end = (end - usize::from(!counted)).max(whole.end);
     let mut after = rest_of_clause(s, end, most, lang);
+    // "De cada 10 vagas, 7 são pra marcar com antecedência"
+    const ARE: &str = "é|são|era|eram|foi|foram|is|are|was|were|es|son|era|eran|fue|fueron";
+    if each && after.is_empty() && !stops(end - 1) && is(end, ARE) {
+        let what = rest_of_clause(s, end + 1, most - 1, lang);
+        if has_content(&s.words[what.clone()], lang) {
+            after = end..what.end;
+        }
+    }
     // "23 dos 50 produtos que mais vendem faltaram"
     let rest = end..if end == k.len() || stops(end - 1) {
         end
@@ -1460,6 +1779,10 @@ fn change(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>> 
         let Some((a, b)) = in_one_power(a, b, up, lang) else {
             continue;
         };
+        // "Antes demorava 2 horas, agora demora 40", "hoje demora 40, antes demorava 2 horas"
+        if !(if now_and_then { b.lends(&a) } else { a.lends(&b) }) {
+            return Some(None);
+        }
         let (a, b) = (&a, &b);
         let wrong = |(x, y): (f64, f64)| x == y || up.is_some_and(|up| up != (y > x));
         if a.value <= 0.0 || a.sizes(b).is_some_and(wrong) {
@@ -1479,7 +1802,13 @@ fn change(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>> 
         let mut of_b = rest_of_clause(s, b.words.end, 8, lang);
         let left = of_b.is_empty() && has_content(&s.words[b.words.end..s.clause(b.words.end - 1).end], lang);
         // "400 a month, and now 90": it goes for both.
-        let shared = of_b.is_empty() && !left && rate(of_a.start);
+        // And in "mil reais depois de um ano viram 2 mil" it says when.
+        const AFTER: &str = "depois|após|em|dentro|after|in|within|over|después|en|tras";
+        let when = |r: &Range<usize>| {
+            let time = || k[r.clone()].iter().any(|w| lang.is(w, lang.time));
+            becomes && !r.is_empty() && lang.is(k[r.start], AFTER) && time()
+        };
+        let shared = of_b.is_empty() && !left && (rate(of_a.start) || when(&of_a));
         let apart = !of_a.is_empty() && k[of_a.clone()] != k[of_b.clone()] && !shared;
         let fits = |r: &Range<usize>| r.len() <= 5 && letters(&s.words[r.clone()]) <= 26;
         if apart && (left || !fits(&of_a) || !fits(&of_b)) {
@@ -1518,11 +1847,15 @@ fn change(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>> 
         // "O custo caiu de" is "o custo", and "our page used to load" is "our page".
         let mut lead = without_leads(&s.words, s.clause(since).start..since, lang);
         if then_and_now && !goes {
+            let before = !lead.is_empty() && lang.is(k[lead.start], "before|antes");
             while !lead.is_empty() && lang.is(k[lead.start], lang.then) {
                 lead.start += 1;
             }
             let verb = |i: &usize| used_to(*i..*i + 1) && (*i == 0 || !lang.is(k[i - 1], OPEN));
             lead.end = lead.clone().find(verb).unwrap_or(lead.end);
+            if before {
+                lead = without_when(s, lead, since, lang);
+            }
         }
         let verbs = [lang.from, lang.changes, lang.then, lang.about, lang.not];
         while lead.end > lead.start && {
@@ -1587,6 +1920,30 @@ fn change(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>> 
     }
     None
 }
+/// Who or what the words `r` are of, when they begin with when it was: "before the diet I weighed" is "I
+/// weighed", and "antes de cambiar de proveedor la harina" is "la harina". `at`: the number after them.
+fn without_when(s: &Sentence, r: Range<usize>, at: usize, lang: &Lang) -> Range<usize> {
+    const OF: &str = "de|del|da|do|das|dos|com|con";
+    const THE: &str = "o|a|os|as|el|la|los|las|meu|minha|nosso|nossa|mi|nuestro|nuestra|the|my|our";
+    let k = s.keys();
+    let when = !r.is_empty()
+        && match lang.code {
+            "en" => takes(lang.subjects, &k[r.start..]).is_none(),
+            _ => lang.is(k[r.start], OF),
+        };
+    if !when {
+        return r;
+    }
+    let who = r.clone().find(|i| takes(lang.subjects, &k[*i..r.end]).is_some());
+    let named = |i: &usize| lang.is(k[*i], THE) && !lang.is(k[i - 1], OF);
+    let who = who.or_else(|| (r.start + 1..r.end).rev().find(named));
+    // "Antes de que naciera la niña salíamos 3 veces": only what they did is known.
+    match who.filter(|_| k[r.start + 1..].first() != Some(&"que")) {
+        Some(i) => i..r.end,
+        None if means(s.words[at - 1], lang) => at - 1..at,
+        None => at..at,
+    }
+}
 impl Quantity {
     /// Whether one may become the other.
     fn compares(&self, other: &Self) -> bool {
@@ -1634,7 +1991,38 @@ fn another(s: &Sentence, a: &Quantity, b: &Quantity, lang: &Lang) -> bool {
         let goes_on = s.words.get(q.words.end).is_some_and(|t| means(t, lang));
         q.value >= 2.0 && k[q.words.end - 1] == "dollar" && goes_on
     };
-    right_by(b, lang.added) || near(b, lang.wanted) || paid || earned || owed || differ || fee(a) != fee(b)
+    // "Vendia 10 por dia | agora tem 3 concorrentes", "tinha 40 clientes | hoje tem reunião com 3 deles"
+    const HAS: &str = "tem|têm|temos|tenho|há|hay|tengo|tenemos|theres|have|has|got|are";
+    let per = |q: &Quantity| takes(RATE, &k[q.words.end..]).is_some();
+    let exists = b.words.start > 0 && lang.is(k[b.words.start - 1], HAS);
+    let things = a.kind == Kind::Bare && b.kind == Kind::Thing && per(a) && !per(b) && exists;
+    let of_them = takes(OF_THEM, &k[b.words.end..]).is_some();
+    let differ = differ || things || of_them;
+    let apart = paid || earned || owed || differ || fee(a) != fee(b) || of_who(s, a, b, lang);
+    right_by(b, lang.added) || near(b, lang.wanted) || apart
+}
+/// Whether the number `a` is how old somebody was, or how many they were, which did not become `b`: "I was 20
+/// when I started, and now I own 3 companies", "a gente era 2, e agora tem 12 lojas".
+fn of_who(s: &Sentence, a: &Quantity, b: &Quantity, lang: &Lang) -> bool {
+    const WHEN: &str = "quando|when|cuando";
+    const AGE: &str = "aos|age|aged|idade|edad / a los";
+    const WAS: &str = "was|were|era|éramos";
+    const IS: &str = "é|são|somos|is|are|am|its|im|were|theyre|es|son";
+    const WHO: &str = "i|he|she|we|they|you|eu|ele|ela|gente|nós|yo|él|ella|nosotros";
+    if a.kind != Kind::Bare {
+        return false;
+    }
+    let (k, at) = (s.keys(), a.words.start);
+    let before = |n: usize, list: &str| at >= n && lang.is(k[at - n], list);
+    let then = s.words[a.words.end - 1].stop.is_none() && lang.is(k[a.words.end], WHEN);
+    let aged = (1..=2).any(|n| at >= n && takes(AGE, &k[at - n..at]) == Some(n));
+    let is = k[a.words.end..b.words.start]
+        .iter()
+        .rev()
+        .take(4)
+        .any(|w| lang.is(w, IS));
+    let many = b.kind == Kind::Thing && !before(2, "there") || before(2, WHO);
+    then || aged || before(1, WAS) && many && !is
 }
 /// "De 80 para 120 mil": the first one is of thousands too. `up`: whether it is said that it grew. `None`
 /// when nobody can tell what it is: "foi de 100 para 20 mil".

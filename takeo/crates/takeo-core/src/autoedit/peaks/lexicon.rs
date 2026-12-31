@@ -239,6 +239,14 @@ fn follow(expression: &str, keys: &[&str]) -> Option<usize> {
 }
 
 impl Lang {
+    /// The same where nobody knows of which country a price is.
+    pub fn abroad(&self) -> Self {
+        Self {
+            costs: "",
+            currency: "",
+            ..*self
+        }
+    }
     pub fn is(&self, key: &str, list: &str) -> bool {
         list.split('|').any(|w| w == key)
     }
@@ -292,7 +300,7 @@ impl Lang {
                     break;
                 }
                 n = i + 1;
-            } else if n != i || !self.is(key, self.and) {
+            } else if n == 0 || n != i || !self.is(key, self.and) {
                 break;
             }
             if t.stop.is_some() {
@@ -697,8 +705,8 @@ static PT: Lang = Lang {
         ),
         (
             1.2,
-            "por exemplo /  tipo assim / uma vez / teve um|uma / ano passado / naquela época / na época / \
-               ele|ela falou|disse|respondeu|perguntou / eu falei|disse|respondi|perguntei",
+            "por exemplo / tipo assim / uma vez / teve um|uma / ano passado / naquela época / na época / ele|\
+             ela falou|disse|respondeu|perguntou / eu falei|disse|respondi|perguntei",
         ),
     ],
     cries: "que coisa|lindo|linda|lindos|lindas|legal|massa|bacana|maravilha|delícia|beleza|saudade|raiva|\
@@ -734,19 +742,21 @@ static PT: Lang = Lang {
     drops: "esqueça|esqueçam|esquece|corte|cortem|corta|tire|tirem|tira|elimine|eliminem|elimina|largue|\
             larguem|larga|fuja|fujam|foge|abandone|abandonem|remova|removam|retire|retirem|dispense|\
             dispensem|ignore|ignorem|exclua",
-    denies: "é? claro|óbvio|lógico|só que? não / que nada / eu? errei / eu? me? enganei|confundi / falei \
-             errado|besteira|bobagem / erro|engano meu / nem sempre|tanto / eu? acho|creio / talvez / eu? \
-             não sei|lembro / errado / mentira / mito / falso / falsa / balela / nada disso / nada a ver / \
-             não é bem? verdade|assim|nada? / não mesmo / dizem|diziam / aham / sei / isso|que? é mentira|\
-             mito|falso|balela|errado / mas|só|porém que? isso? não é verdade|assim? / mas|porém isso? é \
-             mentira|mito|falso|balela|lenda / é? brincadeira / tô|estou brincando|zoando / zoeira / até \
-             parece / quem dera / conversa fiada / eu? nem|não sei se isso? é verdade|assim|mesmo|real / \
-             eu? nem|não sei se isso? procede / eu? não tenho certeza / eu? não sei de|da onde saiu|veio|\
-             tiraram / mas nunca|não é|foi|são|era|acontece",
+    denies: "é? claro|óbvio|lógico|só que? não / desculpa|desculpe|perdão é|são|foi|foram mais|menos / que \
+             nada / eu? errei / eu? me? enganei|confundi / falei errado|besteira|bobagem / erro|engano meu / \
+             nem sempre|tanto / eu? acho|creio / talvez / eu? não sei|lembro / errado / mentira / mito / \
+             falso / falsa / balela / nada disso / nada a ver / não é bem? verdade|assim|nada? / não mesmo / \
+             dizem|diziam / supostamente / aham / sei / pelo menos eu? achava|pensava / eu achava|pensava / \
+             era assim antes / só|apenas de|como um? exemplo / só|apenas um exemplo / só|apenas pra dar um \
+             exemplo|uma ideia / isso|que? é mentira|mito|falso|balela|errado / mas|só|porém que? isso? não \
+             é verdade|assim? / mas|porém isso? é mentira|mito|falso|balela|lenda / é? brincadeira / eu? tô|\
+             tou|estou brincando|zoando / zoeira / até parece / quem dera / conversa fiada / eu? nem|não sei \
+             se isso? é verdade|assim|mesmo|real / eu? nem|não sei se isso? procede / será mesmo? / eu? não \
+             tenho certeza / eu? não sei de|da onde saiu|veio|tiraram / mas nunca|não é|foi|são|era|acontece",
     corrects: "quer dizer / quero dizer / ou melhor / aliás / perdão / digo / desculpa|desculpe|desculpem / \
                minto / melhor dizendo / corrigindo / ops / opa / não não? / não peraí|pera|espera",
-    unless: "a não ser / a menos que|se / exceto / salvo / menos se|quando|que|o|a|os|as|um|uma|esse|essa / \
-             mas não o|a|os|as|um|uma / antes que / até que",
+    unless: "a não ser / a menos que|se / exceto / salvo / menos se|quando|que|o|a|os|as|um|uma|esse|essa|\
+             pra|para|pro|no|na|nos|nas / mas não o|a|os|as|um|uma / antes que / até que",
     given: "se|caso / só|somente|apenas se|quando / pra|para|por cada",
     limited: "mas|porém|só que? isso? é|foi|são|vale|funciona? só|somente|apenas / só que isso? é|na|no|nas|\
               nos|em|pra|para|com|se|depende / mas na verdade|prática / mas? isso? depende / isso? sem|fora \
@@ -754,12 +764,15 @@ static PT: Lang = Lang {
               ela? valor|preço? varia|variam / mas atenção|cuidado|olha|calma|aí / depois voltou / desde|\
               contanto que / mas não pra|para|no|na|nos|nas|em|com|aos|às|se|quando / mais #",
     refutes: "ninguém sabe de|da / tá|está|tão mentindo / isso|esse|essa? é|era|são um|uma? golpe|mito|\
-              mentira|balela|lenda|furada|lorota|falso|falsa / diz|dizem|dizia|diziam|falam|falou|falaram|\
-              disse|disseram o|a|os|as|ele|ela|eles|elas|meu|minha|um|uma / é|era o que .. fala|falam|\
-              falaram|diz|dizem|disseram|pergunta|perguntam|promete|prometem / segundo ele|ela|eles|elas|o|\
-              a|os|as / conforme ele|ela|eles|elas / se eu? não me engano|falha / até onde eu sei / conta \
-              outra / eu? nunca medi|contei|testei|conferi / eu? ainda? vou|preciso confirmar|conferir / \
-              depois eu? confirmo / eu? discordo",
+              mentira|balela|lenda|furada|cilada|besteira|bobagem|lorota|falso|falsa / diz|dizem|dizia|\
+              diziam|falam|falou|falaram|disse|disseram o|a|os|as|no|na|nos|nas|ele|ela|eles|elas|meu|minha|\
+              um|uma / é|era o que .. fala|falam|falaram|diz|dizem|disseram|pergunta|perguntam|promete|\
+              prometem|pensa|pensam|acha|acham|vendem / segundo ele|ela|eles|elas|o|a|os|as|aquele|aquela / \
+              eu? li|vi isso? não sei onde / eu? li|vi isso? em algum lugar / eu? li|vi isso? na internet / \
+              não tem|é nada de verdade / esse tipo de anúncio|propaganda|promessa / conforme ele|ela|eles|\
+              elas / se eu? não me engano|falha / até onde eu sei / conta outra / eu? nunca medi|contei|\
+              testei|conferi / eu? ainda? vou|preciso confirmar|conferir / depois eu? confirmo / eu? \
+              discordo / isso|isto é? no|na|em papel|teoria",
     supposes: "imagina|imagine|imaginem|suponha|suponham|suponhamos|supondo|digamos / vamos|vamo supor|\
                imaginar / faz|fazer de conta / ah tá|claro / nossa? que novidade",
     lies: "mito|mitos|mentira|mentiras|falso|falsa|balela|lenda / não é bem? verdade|certo / acha|acham|\
@@ -1290,14 +1303,16 @@ static EN: Lang = Lang {
             mustnt|myth|myths|lie|lies|false|wrong|untrue|avoid|avoids|stop|thinks|thought|believe|believes|\
             claim|claims|supposedly|almost|nearly",
     drops: "forget|cut|drop|skip|remove|quit|ditch|ignore|eliminate|lose",
-    denies: "wrong / false / nope / my mistake|bad / i was wrong / i misspoke / not really|true|quite|\
-             exactly|always|anymore|necessarily / i think|guess|believe|suppose / maybe / perhaps / i dont \
-             know / not at all / im? just|only? kidding|joking / thats|its|it|this|which is? not|isnt|wrong|\
-             false|untrue true|right|so|correct? / thats|its|which is? a lie|myth|joke / except|but thats|\
-             its|it|that is? not|isnt|doesnt|wrong|false true|so|right|work? / as if / yeah right / a total|\
-             complete? lie|myth / they say|said / supposedly / allegedly / i? dont know|sure if|whether \
-             thats|its|it|this is? even? true|right|real / im? not sure if|whether|about? thats|its|it|\
-             this? is? even? true|right|real|that? / but it|they|he|she never is|was|are|do|does|did",
+    denies: "wrong / false / nope / sorry its|it is? more|less|fewer / my mistake|bad / i was wrong / i \
+             misspoke / not really|true|quite|exactly|always|anymore|necessarily / i think|guess|believe|\
+             suppose / maybe / perhaps / i dont know / not at all / im? just|only? kidding|joking / thats|\
+             its|it|this|which is? not|isnt|wrong|false|untrue true|right|so|correct? / thats|its|which is? \
+             a lie|myth|joke / except|but thats|its|it|that is? not|isnt|doesnt|wrong|false true|so|right|\
+             work? / as if / yeah right / a total|complete? lie|myth / they say|said / i heard / supposedly \
+             / allegedly / i|we|they|it|you used to / at least i|we thought / just|only? an example / just \
+             as an example / i? dont know|sure if|whether thats|its|it|this is? even? true|right|real / im? \
+             not sure if|whether|about? thats|its|it|this? is? even? true|right|real|that? / but it|they|he|\
+             she never is|was|are|do|does|did",
     corrects: "i mean / sorry / no wait? / wait / or? rather / actually / correction / oops / make that / \
                scratch that / no sorry / excuse me",
     unless: "unless / until / except / minus / but? not the|my|your|our|this|these|those",
@@ -1308,10 +1323,14 @@ static EN: Lang = Lang {
               reality / but then|careful|wait / as long as / provided|providing / just not / but? heads up \
               / that doesnt apply|count|include / but not on|for|in|with|at|if|when / plus #",
     refutes: "nobody|noone knows where|if / no one knows where|if / or so they|he|she say|says|claim|claims \
-              / at least thats what / says|said|claims the|he|she|they|my|some|a / thats|its|this|that|which \
-              is? a|just? scam|myth|lie|hoax|joke / according to / if im not mistaken|wrong / as far as i \
-              know / i never measured|checked|counted|tested / i still need to check|confirm / i disagree / \
-              i dont agree|buy",
+              / at least thats what / thats what they|he|she|people|some|everybody|everyone .. say|says|said|\
+              claim|claims / thats what the|my|your box|ad|ads|label|website|site|manual|guy|seller|salesman|\
+              brochure|package|packaging|company|guru|gurus|boss|brother|dad|mom|neighbor|internet|\
+              commercial .. says|say|said|claims|claim / thats the|their pitch|promise|claim|theory / its? \
+              garbage|nonsense|crap|rubbish|bogus / i say that|this every / says|said|claims the|he|she|they|\
+              my|some|a / thats|its|this|that|which is? a|just? scam|myth|lie|hoax|joke / according to / if \
+              im not mistaken|wrong / as far as i know / i never measured|checked|counted|tested / i still \
+              need to check|confirm / i disagree / i dont agree|buy / thats|that|this is? on|in paper|theory",
     supposes: "imagine|suppose|supposing|pretend / lets say|imagine|pretend|suppose / picture this|it / oh \
                great|sure|right / yeah sure",
     lies: "myth|myths|lie|lies|false|untrue|supposedly|allegedly|imagine / not|isnt|aint true|right|correct \
@@ -1357,9 +1376,8 @@ static EN: Lang = Lang {
         "sixth",
     ],
     first: "first of? all? / firstly",
-    next:
-        "and? then / and? after that / and? next up|one? / and? finally / and? last|lastly / and? last but \
-           not least",
+    next: "and? then / and? after that / and? at|in the end / and? next up|one? / and? finally / and? last|\
+           lastly / and? last but not least",
     subjects: "you|i|we",
     step: "step|tip|rule|mistake|reason|number|stage|part|thing|one|point|problem|secret|trick",
     and: "and",
@@ -1371,7 +1389,7 @@ static EN: Lang = Lang {
               brought",
     rises: "grew|grows|grow|jumped|jumps|rose|increased|increases|improved|up|raised",
     falls: "dropped|drops|drop|fell|falls|decreased|decreases|reduced|reduces|cut|cuts|down|slashed",
-    becomes: "became|becomes|become|turned|turns|turn into",
+    becomes: "became|becomes|become|turned|turns|turn",
     would: "would|could|should|might|may",
     then: "was|were|had|used|before|took|cost|paid|spent|started",
     was: &[],
@@ -1606,6 +1624,7 @@ static ES: Lang = Lang {
             "el gran|mayor|peor|principal error .. es|fue que?",
         ),
         cue(4.4, "El error", "circle-x", Rest, "el error que .. es|son que?"),
+        cue(4.4, "El fallo", "circle-x", Rest, "el fallo que .. es|son que?"),
         cue(
             3.4,
             "La mejor parte",
@@ -1806,26 +1825,32 @@ static ES: Lang = Lang {
             creían|piensa|piensan|pensaba|pensaban|dicen|decían|parece|imagina|casi",
     drops: "olviden|olvida|olvide|olviden|corten|corta|corte|quiten|quita|quite|eliminen|elimina|elimine|\
             dejen|deja|deje|ignoren|ignora|ignore|abandonen|abandona|saquen|saca",
-    denies: "claro|obvio que? no / me equivoqué|confundí / error mío / dije mal / no siempre|tanto / yo? \
-             creo / quizá|quizás / tal vez / no sé / para nada / según? dicen / falso / falsa / mentira / \
-             mito / error / incorrecto / no es? cierto|verdad|así / no tanto / es? broma / qué va / nada de \
-             eso / pero eso? no es? cierto|verdad|así? / pero? eso? es mentira|falso|mito|broma / yo? no|ni \
-             sé si eso? es cierto|verdad|así / no sé de dónde sale|salió|sacaron / pero nunca|no es|fue|son|\
-             era|pasa",
+    denies: "claro|obvio que? no / perdón|disculpa es|son|fue|fueron más|menos / me equivoqué|confundí / \
+             error mío / dije mal / no siempre|tanto / yo? creo / quizá|quizás / tal vez / no sé / para nada \
+             / según? dicen / supuestamente / eso|así pensábamos|pensaba|creía|creíamos|creían|pensaban \
+             todos? / al menos eso? creía|pensaba|creíamos|pensábamos / solo|sólo un|como|de ejemplo / solo|\
+             sólo para dar un ejemplo / falso / falsa / mentira / mito / error / incorrecto / no es? cierto|\
+             verdad|así / no tanto / es? broma / estoy bromeando|jugando / qué va / nada de eso / pero eso? \
+             no es? cierto|verdad|así? / pero? eso? es mentira|falso|mito|broma / yo? no|ni sé si eso? es \
+             cierto|verdad|así / no sé de dónde sale|salió|sacaron / será cierto|verdad? / pero nunca|no es|\
+             fue|son|era|pasa",
     corrects: "quiero|quise decir / digo / perdón / perdona|perdonen|disculpa|disculpen / mejor dicho / o \
                mejor / o sea / no no? / corrijo / miento / ups",
-    unless: "a menos que / a no ser / salvo / excepto / menos si|cuando|el|la|los|las|mi|tu|su / pero no \
-             el|la|los|las|un|una / antes de? que / hasta que",
+    unless:
+        "a menos que / a no ser / salvo / excepto / menos si|cuando|el|la|los|las|mi|tu|su|para|en|con / \
+         pero no el|la|los|las|un|una / antes de? que / hasta que",
     given: "si / solo|sólo si|cuando / para|por cada",
     limited: "pero? eso|esto? precio? varía|varían / pero eso? es|fue|son|vale|funciona? solo|sólo|depende \
               / solo|sólo en|para|con|si|cuando / depende / eso? sin contar|incluir|el|la|los|las / aparte \
               el|la|los|las / pero en la práctica|realidad / pero ojo|cuidado|atención|después|luego / \
               siempre que / siempre y cuando / pero no en|para|con|los|las|si|cuando / más #",
-    refutes: "nadie sabe de|si / o? al? menos? eso dicen|dice / dice|dicen|dijo|dijeron el|la|los|las|él|\
-              ella|ellos|mi|un|una / es lo que .. dicen|dice|pregunta|preguntan / eso? es un|una? estafa|\
-              mito|mentira|cuento|engaño|falso / según él|ella|ellos|el|la|los|las / si no me equivoco|falla \
-              / hasta donde sé / luego|después lo confirmo / nunca lo medí|conté|probé / no estoy de \
-              acuerdo",
+    refutes:
+        "nadie sabe de|si / o? al? menos? eso dicen|dice / dice|dicen|dijo|dijeron|decía|decían|promete|\
+         prometía|anuncia|anunciaba el|la|los|las|él|ella|ellos|mi|un|una / eso? es lo que .. dicen|dice|\
+         pregunta|preguntan|venden|vende|piensa|piensan|creen|prometen / eso? es un|una? estafa|mito|mentira|\
+         cuento|engaño|falso|tontería|basura|disparate|estupidez / según él|ella|ellos|el|la|los|las / si no \
+         me equivoco|falla / hasta donde sé / luego|después lo confirmo / nunca lo medí|conté|probé / no \
+         estoy de acuerdo / eso|esto es? en el? papel|teoría",
     supposes: "imagina|imagínate|imaginen|imagine|supongamos|supón|digamos|pongamos / vamos a suponer|\
                imaginar / ah claro / qué novedad",
     lies: "mito|mitos|mentira|mentiras|falso|falsa / no es? verdad|cierto / cree|creen|creía|creían|piensa|\
@@ -1882,8 +1907,8 @@ static ES: Lang = Lang {
         "paso|consejo|regla|error|motivo|número|etapa|truco|cosa|punto|parte|razón|detalle|problema|secreto",
     and: "y",
     or: "o|u",
-    from: "de",
-    to: "a",
+    from: "de|del|desde",
+    to: "a|al|hasta",
     changes: "pasó|pasaron|pasa|pasamos|pasé|bajó|bajaron|baja|bajamos|subió|subieron|sube|cayó|cayeron|cae|\
               aumentó|disminuyó|redujo|reduce|creció|saltó|cambió",
     rises: "subió|subieron|sube|subimos|aumentó|aumentaron|creció|crecieron|saltó",

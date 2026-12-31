@@ -57,6 +57,16 @@ impl Quantity {
         let measured = |q: &Self| measure(q.unit());
         self.unit() == other.unit() || measured(self).is_some() && measured(self) == measured(other)
     }
+    /// Whether `other`, a number alone, may be of what this one is of: after "2 horas" 40 are minutos, and
+    /// after "1 litro" 900 are ml.
+    pub fn lends(&self, other: &Self) -> bool {
+        let times = match self.kind {
+            Kind::Time => 5.0,
+            _ if measure(self.unit()).is_some() => 50.0,
+            _ => return true,
+        };
+        other.kind != Kind::Bare || other.value < times * self.value
+    }
     /// How much each of two is, in the same unit. `None` when that is not known.
     pub fn sizes(&self, other: &Self) -> Option<(f64, f64)> {
         let time = |q: &Self| seconds(q.unit().split(' ').next().unwrap_or("")).map(|s| q.value * s);
@@ -71,9 +81,11 @@ impl Quantity {
 const MEASURES: [&str; 4] = [
     "giga|gigas|gb|gigabyte|gigabytes|mega|megas|mb|megabyte|megabytes|tera|teras|tb|terabyte|terabytes|kb|\
      kilobytes",
-    "km|quilômetro|quilômetros|kilómetro|kilómetros|kilometer|kilometers|metro|metros|meter|meters|centímetro|\
-     centímetros|centimeters|cm|milímetros|millimeters|mm|mile|miles|milla|millas|foot|feet|inch|inches",
-    "kg|quilo|quilos|kilo|kilos|grama|gramas|gramo|gramos|gram|grams|tonelada|toneladas|ton|tons|pound|ounces",
+    "km|quilômetro|quilômetros|kilómetro|kilómetros|kilometer|kilometers|metro|metros|meter|meters|\
+     centímetro|centímetros|centimeters|cm|milímetros|millimeters|mm|mile|miles|milla|millas|foot|feet|inch|\
+     inches",
+    "kg|quilo|quilos|kilo|kilos|grama|gramas|gramo|gramos|gram|grams|tonelada|toneladas|ton|tons|pound|\
+     ounces",
     "litro|litros|liter|liters|ml|mililitros|milliliters",
 ];
 /// What is said right after a unit and is a part of it: "3 dias úteis", "48 metros quadrados".
@@ -90,21 +102,30 @@ fn measure(unit: &str) -> Option<usize> {
 /// date, the hour, a line of code. A year only says when.
 pub fn quantities(s: &[&Tok], lang: &Lang) -> (Vec<Quantity>, usize) {
     let (mut found, mut names) = (vec![], 0);
-    let mut i = 0;
+    let (mut i, mut known) = (0, 0);
     while i < s.len() {
         let paid = found.iter().any(|q: &Quantity| q.kind == Kind::Money);
+        let part = is_a_part(s, i, known, lang);
         match read(s, i, paid, lang) {
             Read::Quantity(q) => {
                 i = q.words.end;
-                found.push(q);
+                if part {
+                    names += 1;
+                } else {
+                    found.push(q);
+                }
             }
             Read::Name(n) => {
                 names += 1;
                 i += n;
             }
             Read::Year(n) => i += n,
-            Read::Word => i += 1,
+            Read::Word => {
+                i += 1;
+                continue;
+            }
         }
+        known = i;
     }
     let mut i = 0;
     while i + 1 < found.len() {
@@ -119,8 +140,14 @@ pub fn quantities(s: &[&Tok], lang: &Lang) -> (Vec<Quantity>, usize) {
             let after = format!("{}{and} {}", a.after, b.text());
             let b = found.remove(i + 1);
             (found[i].after, found[i].words.end) = (after, b.words.end);
-        } else if joined && between.len() == 1 && only("em|en|by") && a.value == b.value {
-            // "De 10 em 10 minutos" is neither 10 nor 10 minutes.
+        } else if joined
+            && between.len() == 1
+            && only("em|en|by|por")
+            && a.value == b.value
+            && (a.kind == Kind::Bare || a.kind == b.kind)
+        {
+            // "De 10 em 10 minutos" is neither 10 nor 10 minutes, and "10 por 10" is a size. But not "20
+            // reais por 20 fotos".
             found.drain(i..i + 2);
             names += 1;
         } else {
@@ -128,6 +155,45 @@ pub fn quantities(s: &[&Tok], lang: &Lang) -> (Vec<Quantity>, usize) {
         }
     }
     (found, names)
+}
+
+/// Whether what is said right before word `i` is a part of the same number, and was not read: "ten and |
+/// fifteen thousand", "one point | two", "mil | doscientos millones". What comes before word `known` was.
+fn is_a_part(s: &[&Tok], i: usize, known: usize, lang: &Lang) -> bool {
+    /// "One and three quarter cups"
+    const PARTS: &str = "quarter|quarters|third|thirds|fifth|fifths|eighth|eighths|tenths";
+    let word = |n: usize| {
+        let at = i.checked_sub(n).filter(|at| *at >= known)?;
+        s[at..i]
+            .iter()
+            .all(|t| t.stop.is_none())
+            .then_some(s[at].key.as_str())
+    };
+    let counts = |k: &str| lang.counts(k) || power(k).is_some();
+    match (word(1), word(2)) {
+        (Some(k), _) if counts(k) => true,
+        // But not "this is the big one and 90% get it wrong".
+        (Some(k), Some("one")) if lang.is(k, lang.and) => {
+            s.get(i + 1).is_some_and(|t| lang.is(&t.key, PARTS))
+        }
+        (Some(k), Some(before)) if lang.is(k, lang.point) => counts(before) || before == "one",
+        (Some(k), Some(before)) => lang.is(k, lang.and) && counts(before),
+        _ => false,
+    }
+}
+/// Whether the words `s` end with a number, or with a part of one: "the rent is one thousand | two hundred
+/// dollars". How much it is, when that is known.
+pub fn ends_counting(s: &[&Tok], lang: &Lang) -> Option<f64> {
+    let last = s.last()?;
+    if lang.is(&last.key, lang.and) {
+        return ends_counting(&s[..s.len() - 1], lang);
+    }
+    let figures = number(&last.text, lang).map(|f| f.value);
+    let year = |v: &f64| last.text.len() == 4 && (1900.0..2100.0).contains(v);
+    figures
+        .filter(|v| !year(v))
+        .or_else(|| power(&last.key))
+        .or_else(|| lang.in_words(&s[s.len() - 1..]).map(|n| n.0))
 }
 
 enum Read {
@@ -163,7 +229,7 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
     let word = |i: usize| s.get(i).filter(|_| i == from || s[i - 1].stop.is_none()).copied();
     let is = |i: usize, list: &str| word(i).is_some_and(|t| lang.is(&t.key, list));
     // "Menos 5 graus", but "menos 5 minutos" is another thing.
-    if is(from, lang.minus) && word(from + 1).is_some() {
+    if is(from, lang.minus) && word(from + 1).is_some() && !is(from + 1, lang.minus) {
         return match read(s, from + 1, paid, lang) {
             Read::Quantity(q)
                 if q.value > 0.0
@@ -179,6 +245,14 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
             }
             _ => Read::Word,
         };
+    }
+    // "A few hundred dollars", "a quarter of a million", "a couple of thousand"
+    if lang.code == "en" && is(from, "few|couple|several|quarter|quarters|third|thirds") {
+        let at = from + 1 + usize::from(is(from + 1, "of"));
+        let at = at + usize::from(is(at, "a"));
+        if is(at, "hundred|thousand|million|billion") {
+            return Read::Name(at + 1 + usize::from(is(at + 1, lang.money)) - from);
+        }
     }
     // "The fee is point five percent", but not "at this point five percent of them leave"
     const BEFORE_POINT: &str =
@@ -232,8 +306,8 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
     if let Some((value, n)) = in_two(&s[i..], lang) {
         /// "As comissões são | de 20 e 5 por cento", "a maquininha | cobra 50 e 5 por cento de taxa"
         const TWO: &str =
-            "de|são|son|eram|eran|cobra|cobram|cobro|cobran|custa|custam|cuesta|cuestan|paga|pago|pagam|pagan|\
-             pagamos|ganho|ganha|gano|gana|recebo|recebe|recibo|recibe";
+            "de|são|son|eram|eran|cobra|cobram|cobro|cobran|custa|custam|cuesta|cuestan|paga|pago|pagam|\
+             pagan|pagamos|ganho|ganha|gano|gana|recebo|recebe|recibo|recibe";
         let end = i + n;
         let sign = s[end - 1].text.ends_with('%');
         let share = match () {
@@ -312,6 +386,11 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
     // The first word after the number.
     let mut end = i + a.n;
     q.value = if below(&q.before) { -a.value } else { a.value };
+    // "Medio millón de personas" are "500 mil personas".
+    let many = |t: &Tok| t.key.ends_with('s') && lang.is_thing(&t.key) && !lang.is_weak(&t.key);
+    if is(i, lang.half) && is(end, "de") && !is(end + 1, lang.money) && word(end + 1).is_some_and(many) {
+        end += 1;
+    }
     (q.figure, q.power) = (a.figure, a.power);
     // "Não custa 3 e 42": what comes after that verb is a price, and so is what is compared with one.
     let costs = from
@@ -319,9 +398,11 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
         .is_some_and(|i| s[i].stop.is_none() && lang.is(&s[i].key, lang.costs));
     let priced = q.kind == Kind::Money || costs || paid;
     if priced && a.digits && a.value.fract() == 0.0 && a.value < 1000.0 && !lang.currency.is_empty() {
-        // "3 e 42", but not "de 39 e 52 reais"
+        // "3 e 42", but not "de 39 e 52 reais" nor "90 e 10 pessoas já compraram"
+        let people = |t: &&Tok| t.key.ends_with('s') && !t.key.ends_with("ais") && !lang.is_weak(&t.key);
         let cents = word(end + 1)
             .filter(|t| is(end, lang.and) && t.key.len() == 2)
+            .filter(|t| t.stop.is_some() || word(end + 2).is_none_or(|t| !people(&t)))
             .and_then(|t| t.key.parse::<u8>().ok());
         if let Some(c) = cents.filter(|c| *c >= 10 && !is(end + 2, lang.money) && !is(end + 2, lang.time)) {
             return Read::Quantity(Quantity {
@@ -417,13 +498,21 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
         }
         if lang.is(unit, lang.cents) {
             q.value /= 100.0;
-        } else if let Some((c, n)) = cents(&s[end + 1..], lang).filter(|_| s[end].stop.is_none()) {
+        } else if s[end].stop.is_none() && a.value.fract() == 0.0 {
             // "5 reais e 50 centavos"
-            if a.value.fract() == 0.0 {
-                q.value += c / 100.0;
-                q.figure = format!("{}{}{c:02}", plain(a.value, lang.decimal_comma), lang.comma());
-                q.power = 1.0;
-                end += n;
+            match cents(&s[end + 1..], a.value, lang) {
+                Some(Ok((c, n))) => {
+                    q.value += c / 100.0;
+                    q.figure = format!("{}{}{c:02}", plain(a.value, lang.decimal_comma), lang.comma());
+                    q.power = 1.0;
+                    end += n;
+                    // "1 euro 20" are "1.20 euros".
+                    if lang.code != "pt" && matches!(unit, "euro" | "pound" | "peso") && q.value > 1.0 {
+                        q.after.push('s');
+                    }
+                }
+                Some(Err(n)) => return Read::Name(end + 1 + n - from),
+                None => {}
             }
         }
         return done(q, end + 1);
@@ -481,8 +570,8 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
         let one = a.value.fract() != 0.0 || a.value < 2.0;
         let many = lang.code == "en" || t.key.ends_with('s') || one;
         let named = t.key.chars().count() >= 3 && many || measure(&t.key).is_some();
-        // "Everyone between 18 and 25 pays"
-        let does = lang.is(&t.key, DOES);
+        // "Everyone between 18 and 25 pays", "we sold 40 yesterday"
+        let does = lang.is(&t.key, DOES) || lang.is(&t.key, WHEN);
         // "Only 12 answered", but not "40 armed guards".
         let noun = word(end + 1).is_some_and(|n| goes_before(t, n, one, lang));
         let does = does || lang.code == "en" && t.key.ends_with("ed") && !noun;
@@ -518,8 +607,12 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
     }
     // "7 da manhã"
     let part = "manhã|tarde|noite|madrugada|mañana|noche|morning|afternoon|evening";
-    let hour = is(end, "da|de|in") && (is(end + 1, part) || is(end + 1, "la|the") && is(end + 2, part))
-        || is(end, "am|pm|oclock");
+    let of_day = |i: usize| is(i, "da|de|in") && (is(i + 1, part) || is(i + 1, "la|the") && is(i + 2, part));
+    // "Até 11 e 59 da noite"
+    if is(end, "e|y") && of_day(end + 2) {
+        return Read::Name(end + 2 - from);
+    }
+    let hour = of_day(end) || is(end, "am|pm|oclock");
     let of_a_month = is(end, "de|of") && is(end + 1, lang.months);
     if of_a_month || hour || is(end, lang.months) || named && !is(end, lang.time) {
         return Read::Name(end - from);
@@ -554,6 +647,11 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
                 }
                 return and_half(q, end + 1);
             }
+            // "50 push ups"
+            if lang.code == "en" && is(end + 1, "ups|ins|outs|offs|downs") {
+                q.after = format!("{} {}", q.after, s[end + 1].text);
+                return done(q, end + 2);
+            }
             // "10 maiores bancos", "40 happy customers"
             let one = a.value.fract() == 0.0 && a.value < 2.0;
             let noun = word(end + 1).filter(|n| goes_before(t, n, one, lang));
@@ -566,13 +664,24 @@ fn read(s: &[&Tok], from: usize, paid: bool, lang: &Lang) -> Read {
             (q.kind, q.before) = (Kind::Money, sign(lang.currency));
             done(q, end)
         }
-        // In words only what is said to be something: "cinco" alone is as often a figure of speech.
+        // In words only what is said to be something: "cinco" alone is as often a figure of speech. But
+        // "entre diez y quince mil" are two amounts.
         None if a.digits || a.parts > 1 || a.power > 1.0 || a.value.fract() != 0.0 || of_every(end) => {
+            done(q, end)
+        }
+        None if from > 0
+            && s[from - 1].stop.is_none()
+            && lang.is(&s[from - 1].key, "entre|between")
+            && is(end, lang.and)
+            && word(end + 1).is_some()
+            && amount(&s[end + 1..], lang).is_some() =>
+        {
             done(q, end)
         }
         None => Read::Word,
     }
 }
+const WHEN: &str = "yesterday|today|tomorrow|tonight|twice|once|again|altogether|ontem|amanhã|ayer|mañana";
 /// After a number, these are not what is counted.
 const DOES: &str =
     "pays|costs|gets|needs|takes|makes|goes|comes|means|lets|gives|says|has|does|wants|saves|came|went|got|\
@@ -599,15 +708,41 @@ fn below(sign: &str) -> bool {
     sign.starts_with(['-', '−'])
 }
 
-/// "E 50 centavos", "e 50" at the end of a clause: how many, and how many words they take.
-fn cents(s: &[&Tok], lang: &Lang) -> Option<(f64, usize)> {
-    let and = usize::from(lang.is(&s.first().filter(|t| t.stop.is_none())?.key, lang.and));
-    let a = amount(&s[and..], lang)?.ok()?;
+/// "E 50 centavos", "e 50" at the end of a clause, "2 reais e 50 o quilo", "1 euro 20 a liter", after
+/// `price`: how many, and how many words they take. `Err`, with these words, when they may be the price of
+/// something else: "15 reais e 10 a barba".
+fn cents(s: &[&Tok], price: f64, lang: &Lang) -> Option<Result<(f64, usize), usize>> {
+    const EACH: &str = "o|os|as|cada|el|la|al|a|per|each";
+    const SOLD: &str = "quilo|kilo|kg|grama|gramo|litro|metro|km|quilômetro|kilómetro|unidade|unidad|hora|\
+                        minuto|dia|día|semana|mês|mes|dúzia|docena|pacote|paquete|caixa|caja|par|peça|pieza|\
+                        copo|vaso|lata|saco|pedaço|pedazo|fatia|porção|porción|cento|folha|hoja|página|\
+                        pessoa|persona";
+    let first = s.first()?;
+    let joins = |k: &str| first.stop.is_none() && first.key == k;
+    let con = lang.code == "es" && joins("con");
+    let and = usize::from(con || lang.and.split('|').any(joins));
+    let a = amount(s.get(and..)?, lang)?.ok()?;
     let n = and + a.n;
     let last = s[n - 1].stop.is_some() || s.len() == n;
     let named = !last && lang.is(&s[n].key, lang.cents);
+    let each = !last && lang.is(&s[n].key, EACH);
     let fine = a.value.fract() == 0.0 && a.value < 100.0;
-    (fine && (named || and == 1 && last && a.value >= 10.0)).then_some((a.value, n + usize::from(named)))
+    // But "10 dollars and 20 a month", "50 reais e 20 a entrega" and "18 reais e 12 a entrega" are two prices.
+    let sold = each && (lang.is(&s[n].key, "cada") || s.get(n + 1).is_some_and(|t| lang.is(&t.key, SOLD)));
+    let said = match (and, lang.code) {
+        (0, "pt") => false,
+        (0, _) => a.power == 1.0 && (last || each),
+        (_, "en") => last,
+        _ => last || each && (con || price < 20.0 && sold),
+    };
+    if !fine || !named && a.value < 10.0 {
+        return None;
+    }
+    if named || said {
+        return Some(Ok((a.value, n + usize::from(named))));
+    }
+    let round = a.value % 5.0 == 0.0 || a.value >= 95.0;
+    (and == 1 && lang.code != "en" && each && price < 20.0 && round).then_some(Err(n))
 }
 /// "E meia", "e 30 minutos" after "2 horas": how much of that unit, and how many words.
 fn rest_of_time(s: &[&Tok], unit: &str, lang: &Lang) -> Option<(f64, usize)> {
@@ -872,14 +1007,27 @@ fn group(s: &[&Tok], first: bool, lang: &Lang) -> Option<Group> {
         said(1.0, 0)
     } else if lang.is(&t.key, lang.zero) && next(lang.point) {
         said(0.0, 1)
-    } else if lang.is(&t.key, lang.one)
-        && t.stop.is_none()
-        && s.get(1).is_some_and(|t| power(&t.key).is_some())
-    {
-        said(1.0, 1)
     } else {
-        None
+        let power = lang.is(&t.key, lang.one) && s.get(1).is_some_and(|t| power(&t.key).is_some());
+        let more = t.key == "one" && first && is_more_than_one(&s[1..], lang);
+        (t.stop.is_none() && (power || more))
+            .then(|| said(1.0, 1))
+            .flatten()
     }
+}
+/// "And a half million", "point two million", "point five percent" after "one". But not "at one point five
+/// people left".
+fn is_more_than_one(s: &[&Tok], lang: &Lang) -> bool {
+    let point = s
+        .first()
+        .is_some_and(|t| lang.is(&t.key, lang.point) && t.stop.is_none());
+    let end = if point {
+        decimals(&s[1..], lang).map(|d| 1 + d.1)
+    } else {
+        half(s, lang)
+    };
+    let big = |t: &&Tok| power(&t.key).is_some() || t.key == "percent";
+    end.is_some_and(|n| s[n - 1].stop.is_none() && s.get(n).is_some_and(big))
 }
 /// "Vinte e cinco", "zero five", "one four": the digits after the point, and how many words they take.
 fn decimals(s: &[&Tok], lang: &Lang) -> Option<(String, usize)> {

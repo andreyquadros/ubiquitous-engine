@@ -126,9 +126,9 @@ pub fn secrets(all: &[Sentence]) -> Vec<TimeRange> {
     let whole: Vec<Vec<&Tok>> = all.iter().map(|s| s.words.clone()).collect();
     let mut hide = hidden(&whole);
     // "Minha senha é girassol | quarenta e dois": it was all said before the silence, and it is of the whole.
-    let of = |(i, s): (usize, &Vec<&'_ Tok>)| vec![i; s.split_inclusive(|t| t.rests).count()];
+    let of = |(i, s): (usize, &Vec<&'_ Tok>)| vec![i; s.chunk_by(|a, b| a.part == b.part).count()];
     let of = whole.iter().enumerate().flat_map(of);
-    let parts = whole.iter().flat_map(|s| s.split_inclusive(|t| t.rests));
+    let parts = whole.iter().flat_map(|s| s.chunk_by(|a, b| a.part == b.part));
     let parts: Vec<Vec<&Tok>> = parts.map(<[_]>::to_vec).collect();
     for (i, part) in of.zip(hidden(&parts)) {
         hide[i] |= part;
