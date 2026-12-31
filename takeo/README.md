@@ -75,9 +75,12 @@ inteiro.
     diferença e nenhum estava em um lugar errado. Nas duas medidas anteriores, 2 de 92 e 5 de 75 estavam.
   - **O texto:** para dois leitores, também de IA, cerca de 6 em cada 10 estavam prontos, 3 em cada 10 diziam pouco e 1 em
     cada 8 dizia algo errado. Parte desses textos foi corrigida depois da medida.
-  - **As palavras trocadas:** em outro teste, vozes sintéticas leram 16 narrações e o menor modelo de voz do Takeo as
-    transcreveu. De 34 destaques, 4 mostravam uma palavra ou um número que ninguém disse. As regras foram ajustadas com
-    essas mesmas vozes; com a voz de uma pessoa, ainda não foi medido.
+  - **As palavras trocadas:** em outro teste, o menor modelo de voz do Takeo ouviu 7 horas de pessoas lendo frases soltas
+    em português, inglês e espanhol, do acervo público [FLEURS](https://huggingface.co/datasets/google/fleurs)
+    (CC BY 4.0). Dessas gravações saíram 28 destaques, e 4 mostravam uma palavra ou um número que ninguém disse. Sem
+    conferir a certeza de cada palavra, sairiam 70, e 30 teriam esse erro. Com 16 narrações lidas por vozes sintéticas,
+    foram 4 de 31. Parte das regras foi ajustada com as gravações desses dois testes. Falta medir com uma pessoa
+    explicando algo do começo ao fim.
 
   Leia cada destaque antes de publicar. Essas narrações estão em
   `crates/takeo-core/src/autoedit/peaks/narrations.json` com as 28 das duas anteriores, e um teste falha se uma mudança
