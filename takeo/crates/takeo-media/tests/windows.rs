@@ -2,8 +2,11 @@
 //! card: what only a card can do says that it was skipped.
 #![cfg(target_os = "windows")]
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Mutex, Once};
+use std::time::{Duration, Instant};
 use takeo_media::os::d3d::{Converter, D3d, Input, TexUse};
 use takeo_media::os::decoder::Decoder;
 use takeo_media::os::pixels::{bgra_to_nv12, PxRect};
@@ -15,6 +18,36 @@ use takeo_media::*;
 const W: u32 = 640;
 const H: u32 = 360;
 const N: u32 = 90;
+
+/// What the tests are doing now. Media Foundation may stop answering, and then the log would only say which test did
+/// not end: when something takes two minutes, this says what it was and ends the program.
+static NOW: Mutex<Vec<(u32, String, &str, Instant)>> = Mutex::new(vec![]);
+/// Over when it is dropped.
+struct Doing(u32);
+fn doing(what: &'static str) -> Doing {
+    static WATCH: Once = Once::new();
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    WATCH.call_once(|| {
+        std::thread::spawn(|| loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let now = NOW.lock().unwrap();
+            if let Some((_, test, what, _)) = now.iter().find(|d| d.3.elapsed() > Duration::from_secs(120)) {
+                // Not `eprintln!`: the test would keep it to itself.
+                let _ = writeln!(std::io::stderr(), "{test} stopped while {what}");
+                std::process::exit(101);
+            }
+        });
+    });
+    let test = std::thread::current().name().unwrap_or("a thread").to_owned();
+    let n = NEXT.fetch_add(1, Relaxed);
+    NOW.lock().unwrap().push((n, test, what, Instant::now()));
+    Doing(n)
+}
+impl Drop for Doing {
+    fn drop(&mut self) {
+        NOW.lock().unwrap().retain(|d| d.0 != self.0);
+    }
+}
 
 /// Variable frame rate on purpose: after every tenth picture nothing happens for four frames.
 fn stamp(i: u32) -> i64 {
@@ -151,7 +184,10 @@ fn config(path: PathBuf, codec: VideoCodec, audio: bool) -> EncoderConfig {
 }
 /// Second by second, first the pictures and then the sound, as the export does.
 fn encode(cfg: &EncoderConfig) -> Result<String> {
+    let opening = doing("opening the encoder");
     let mut e = os::create_encoder(cfg)?;
+    drop(opening);
+    let writing = doing("writing pictures and sound");
     let name = e.name();
     let (mut i, mut heard) = (0, 0);
     while i < N {
@@ -166,13 +202,18 @@ fn encode(cfg: &EncoderConfig) -> Result<String> {
             heard = to;
         }
     }
+    drop(writing);
+    let _d = doing("closing the file");
     e.finish()?;
     Ok(name)
 }
 
 /// Every picture right, at its time, and then seeking all over the file.
 fn check(path: &Path, opts: DecodeOptions) {
+    let opening = doing("opening the decoder");
     let mut d = os::open_video(path, opts).unwrap();
+    drop(opening);
+    let reading = doing("reading the pictures");
     assert_eq!((d.info().width, d.info().height), (W, H));
     for i in 0..N {
         let f = d
@@ -194,7 +235,9 @@ fn check(path: &Path, opts: DecodeOptions) {
     }
     assert!(d.next_frame().unwrap().is_none());
     assert!(d.next_frame().unwrap().is_none());
+    drop(reading);
 
+    let _d = doing("seeking");
     let mut at = |t: i64, want: u32| {
         d.seek(t).unwrap();
         for k in want..(want + 3).min(N) {
@@ -226,7 +269,9 @@ fn round_trip(codec: VideoCodec) {
         "{codec:?}: {name}; hardware encoders: {:?}",
         encoders(codec, true)
     );
+    let looking = doing("looking at the file");
     let info = os::probe(&path).unwrap();
+    drop(looking);
     println!("{info:?}");
     assert_eq!((info.width, info.height, info.has_audio), (W, H, true));
     println!("{:?} {}", mp4::scan(&path), boxes(&path));
@@ -246,6 +291,7 @@ fn round_trip(codec: VideoCodec) {
     check(&path, DecodeOptions::default());
     check(&path, DecodeOptions { max_size: Some(320) });
 
+    let _d = doing("reading the sound");
     let pcm = os::decode_audio(&path).unwrap();
     let frames = pcm.len() as i64 / 2;
     assert!((frames - stamp(N) * 48 / 1000).abs() < 4800, "{frames} samples");
@@ -276,6 +322,7 @@ fn hevc_round_trip() {
 /// A file made by x264, with B-frames, an edit list and missing pictures: what people import.
 #[test]
 fn imported_file_with_b_frames() {
+    let _d = doing("reading the file");
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bframes.mp4");
     let kept: Vec<u32> = (0..60).filter(|n| !matches!(n % 10, 5 | 6)).collect();
     let time = |n: u32| n as i64 * 1_000_000 / 30;
@@ -308,6 +355,7 @@ fn imported_file_with_b_frames() {
 /// What a crash leaves is readable, and finishing a recording gives an ordinary file.
 #[test]
 fn fragmented_recording() {
+    let _d = doing("recording");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("take-1-screen.mp4");
     let cfg = WriterConfig {
@@ -386,6 +434,7 @@ fn fragmented_recording() {
 /// A decoder holds back several pictures until it is told that there are no more.
 #[test]
 fn short_videos_show_every_picture() {
+    let _d = doing("writing and reading");
     let dir = tempfile::tempdir().unwrap();
     for n in [1, 2, 5, 9, 20] {
         let path = dir.path().join(format!("{n}.mp4"));
@@ -406,6 +455,7 @@ fn short_videos_show_every_picture() {
 /// A phone held upright: the file says "turn a quarter clockwise".
 #[test]
 fn rotation_is_applied() {
+    let _d = doing("writing and reading");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.mp4");
     let mut e = os::create_encoder(&config(path.clone(), VideoCodec::H264, false)).unwrap();
@@ -446,6 +496,7 @@ fn rotation_is_applied() {
 
 #[test]
 fn hostile_files() {
+    let _d = doing("reading broken files");
     let dir = tempfile::tempdir().unwrap();
     let p = |n: &str| dir.path().join(n);
     assert!(matches!(os::probe(&p("none.mp4")), Err(MediaError::NotFound(_))));
@@ -495,6 +546,7 @@ fn hostile_files() {
 
 #[test]
 fn sound_without_video() {
+    let _d = doing("reading the sound");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.wav");
     // Mono at 22,050 Hz: it has to be converted.
@@ -521,6 +573,7 @@ fn sound_without_video() {
 
 #[test]
 fn hostile_frames_and_abandoned_files() {
+    let _d = doing("writing");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.mp4");
     let cfg = config(path.clone(), VideoCodec::H264, false);
@@ -575,6 +628,7 @@ fn hostile_frames_and_abandoned_files() {
 /// A decoder made on one thread and used on another, and on a thread of the interface (single-threaded COM).
 #[test]
 fn threads() {
+    let _d = doing("reading");
     use windows::Win32::System::Com::*;
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bframes.mp4");
     let mut d = os::open_video(&path, Default::default()).unwrap();
@@ -602,6 +656,7 @@ fn threads() {
 /// The conversion of the card against the reference one: catches BT.601, full range and swapped planes.
 #[test]
 fn colours_of_the_card() {
+    let _d = doing("converting");
     use windows::Win32::Graphics::Dxgi::Common::*;
     let d = D3d::new(None).unwrap();
     println!("{:?} video: {}", d.adapter(), d.video);
@@ -658,6 +713,7 @@ fn colours_of_the_card() {
 /// Textures straight into the encoder of the card, the way the screen is recorded.
 #[test]
 fn encoder_of_the_card() {
+    let _d = doing("trying the encoder");
     let d = D3d::new(None).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let cfg = WriterConfig {
