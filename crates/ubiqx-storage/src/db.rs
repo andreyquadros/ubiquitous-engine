@@ -21,12 +21,18 @@ use crate::migrations;
 ///   text stays readable in the file until something else happens to be written over it.
 ///   The setting belongs to the connection, not to the file, which is why it is here. The
 ///   overwritten page reaches the main file with the next checkpoint of the write-ahead
-///   log; the erasures that must leave nothing behind run that checkpoint themselves.
+///   log; the erasures that must leave nothing behind run that checkpoint themselves. One
+///   case SQLite misses before 3.55.0 is taken care of in `page_space`.
+/// * `temp_store = MEMORY` keeps in memory what SQLite would write to a file in the system's
+///   temporary folder, such as the copy of the whole database that `VACUUM` works on. SQLite
+///   deletes that file at once, but its bytes stay on the disk, outside the app's folder and
+///   out of reach of every later erasure.
 const PRAGMAS: &str = "PRAGMA journal_mode = WAL; \
                        PRAGMA synchronous = NORMAL; \
                        PRAGMA busy_timeout = 5000; \
                        PRAGMA foreign_keys = ON; \
-                       PRAGMA secure_delete = ON;";
+                       PRAGMA secure_delete = ON; \
+                       PRAGMA temp_store = MEMORY;";
 
 /// A cheap-to-clone handle to one SQLite connection.
 ///
@@ -202,6 +208,16 @@ mod tests {
             memory.with(|conn| Ok(secure_delete(conn))).expect("with"),
             1
         );
+    }
+
+    #[test]
+    fn no_connection_writes_to_the_temporary_folder() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db = Db::open(&dir.path().join("ubiqx.sqlite")).expect("open");
+        let temp_store: i64 = db
+            .with(|conn| Ok(conn.query_row("PRAGMA temp_store", [], |row| row.get(0))?))
+            .expect("pragma");
+        assert_eq!(temp_store, 2, "2 is MEMORY");
     }
 
     #[test]

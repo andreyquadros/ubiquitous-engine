@@ -1,6 +1,7 @@
-//! `BlockRepo::fold_log` (integrator decision 36): after a block is scrubbed, and after
-//! "delete all data", no older copy of a row is left in the write-ahead log or in the
-//! database file. Against a database file in a temporary directory.
+//! `BlockRepo::fold_log` and `BlockRepo::clear_old_copies` (integrator decisions 36 and
+//! 42): after a block is scrubbed, and after "delete all data", no older copy of a row is
+//! left in the write-ahead log or in the database file. Against a database file in a
+//! temporary directory.
 
 use std::path::{Path, PathBuf};
 
@@ -131,6 +132,96 @@ fn a_row_already_in_the_file_is_overwritten_there_by_the_fold() {
     next.title = "Outra janela".into();
     BlockRepo::insert(&store, &next).unwrap();
     assert!(BlockRepo::get(&store, "b2").unwrap().is_some());
+}
+
+/// A closed block of something else, whose row is as long as `text` makes it.
+fn other(n: usize, text: usize) -> ActivityBlock {
+    ActivityBlock {
+        title: "Um documento".into(),
+        title_key: "um documento".into(),
+        url: None,
+        domain: None,
+        is_open: false,
+        ai_payload: Some("x".repeat(text)),
+        ..block(&format!("{n:036}"))
+    }
+}
+
+/// A store where the scrubbed block of [`scrubbed`] shares its page of the file with other
+/// rows, and SQLite had to lay that page out again while the block was open. Everything is
+/// folded, and the block is already private.
+///
+/// What is written is what the app writes: blocks, and the text for the AI into the blocks
+/// that are closed. The sizes are chosen for a page of 4096 bytes, and each can change by
+/// some 20 bytes (most by 50 to 200) without changing what happens:
+///
+/// 1. The table's first page is full: a short row, a long one, and one of 401 bytes.
+/// 2. The second page has eight rows of 231 bytes. Four of them grow, each leaves a hole
+///    where it was, and the block of the page is written after them, last on the page.
+/// 3. The short row of the first page grows, and the row of 401 bytes has to leave that
+///    page for the second one. It fits none of the holes there and not what is free after
+///    the last row, only all of it together: the page is laid out again without holes,
+///    and every row on it moves.
+///
+/// SQLite before 3.55.0 does not overwrite what the last rows leave behind then, not even
+/// with `secure_delete`. The scrub that follows only reaches the row where it is now.
+fn scrubbed_after_its_page_was_laid_out_again(dir: &Path) -> (SqliteStore, PathBuf, String) {
+    let path = dir.join("ubiqx.db");
+    let store = SqliteStore::new(Db::open(&path).unwrap());
+    let rows = [(0, 100), (1, 3200), (2, 270)]
+        .into_iter()
+        .chain((3..11).map(|n| (n, 100)));
+    for (n, text) in rows {
+        BlockRepo::insert(&store, &other(n, text)).unwrap();
+    }
+    let grow = |n: usize, text: usize| {
+        let row = other(n, text);
+        let payload = row.ai_payload.as_deref().unwrap();
+        store
+            .set_ai_payload(&row.id, payload, row.ended_at)
+            .unwrap();
+    };
+    for n in [3, 5, 7, 9] {
+        grow(n, 300);
+    }
+    let mut page = block(&format!("{:036}", 99));
+    BlockRepo::insert(&store, &page).unwrap();
+    grow(0, 420);
+    page.is_open = false;
+    page.title = PRIVATE.into();
+    page.title_key = PRIVATE.to_lowercase();
+    page.url = None;
+    page.domain = None;
+    BlockRepo::update(&store, &page).unwrap();
+    store.fold_log().unwrap();
+    (store, path, page.id)
+}
+
+#[test]
+fn a_copy_left_in_space_no_row_uses_is_cleared_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, path, id) = scrubbed_after_its_page_was_laid_out_again(dir.path());
+    if rusqlite::version_number() < 3_055_000 {
+        // Without this the test would pass with nothing to clear, and prove nothing.
+        assert_eq!(
+            (on_disk(&path, TITLE), on_disk(&path, ADDRESS)),
+            ((true, false), (true, false)),
+            "the rows above no longer make SQLite leave a copy behind: choose other sizes"
+        );
+    }
+
+    store.clear_old_copies(&id).unwrap();
+    assert_eq!(on_disk(&path, TITLE), (false, false));
+    assert_eq!(on_disk(&path, &TITLE.to_lowercase()), (false, false));
+    assert_eq!(on_disk(&path, ADDRESS), (false, false));
+    assert_eq!(wal_len(&path), 0, "the log is truncated");
+    // The rows are what they were.
+    let row = BlockRepo::get(&store, &id).unwrap().unwrap();
+    assert_eq!((row.title.as_str(), row.url), (PRIVATE, None));
+    for n in 0..11 {
+        let row = BlockRepo::get(&store, &other(n, 0).id).unwrap().unwrap();
+        assert_eq!(row.title, "Um documento", "row {n}");
+    }
 }
 
 #[test]

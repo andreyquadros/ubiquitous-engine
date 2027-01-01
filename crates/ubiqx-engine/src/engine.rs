@@ -67,6 +67,9 @@ impl Engine {
     }
 
     /// Starts the engine and also returns the sample channel sender (for tests / replay).
+    /// Without the sampler ([`LoopConfig::without_sampler`]) this sender is the only one:
+    /// keep it for as long as the engine runs. Once it is dropped the tracker stops, and on
+    /// its way out it closes and stores the open block, on its own task, whenever that runs.
     pub fn start_with(
         deps: EngineDeps,
         cfg: LoopConfig,

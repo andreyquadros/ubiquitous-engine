@@ -261,7 +261,8 @@ execução verde do job `nofap-system-smoke` nele (hoje `hosts` e `resolver` abe
   de comando, `ubiqx-shield-helper`, para a CI e para a remoção sem o app.
 - **`ubiqx-storage`**: as tabelas `nofap_day` (contagens por dia e hora), `nofap_sites` (lista da pessoa, sites
   aprendidos como hash com sal, adiamentos) e `nofap_state` (a configuração, uma linha), na migração 3. Toda conexão
-  abre com `secure_delete`, e o apagamento do histórico passa o WAL para o arquivo principal.
+  abre com `secure_delete`, e o apagamento do histórico passa o WAL para o arquivo principal. Depois de reescrever um
+  bloco como privado, `page_space.rs` ainda procura a cópia que o SQLite anterior à 3.55.0 pode deixar no arquivo.
 - **`ubiqx-ai::explicit`**: `LlmExplicitDetector` sobre o mesmo cliente roteado do ubiqX; para o tipo
   `nofap_vision`, nenhuma linha de log no caminho de sucesso e o custo gravado na hora cheia.
 

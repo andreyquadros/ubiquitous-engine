@@ -123,6 +123,16 @@ pub fn capture_for_block(
         sent_to_ai: false,
     };
     state.deps.repos.screenshots.insert(&shot)?;
+    // Taking the picture needed a while, and a hit that came meanwhile may have been scrubbed
+    // already. Asked now that the row is in: a scrub that is still to come deletes it.
+    if crate::tracker::about_a_hit(state, block) {
+        for shot in state.deps.repos.screenshots.delete_for_block(&block.id)? {
+            unlink(&shot);
+        }
+        return Err(CoreError::Invalid(
+            "a hit came while the window was captured".into(),
+        ));
+    }
     state.last_capture.lock().insert(block.id.clone(), now);
     state.deps.sink.emit(EngineEvent::ScreenshotTaken {
         screenshot_id: shot.id.clone(),
