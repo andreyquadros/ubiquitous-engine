@@ -3,6 +3,7 @@
 
 use super::known::{is_known, is_of_amounts, is_small, is_verb};
 use super::lists::*;
+use super::numbers::{is_a_cell, is_mixed};
 use super::{Number, Of, Said};
 use crate::autoedit::peaks::lexicon::takes;
 use std::ops::Range;
@@ -172,7 +173,18 @@ impl Said<'_> {
             let things = self
                 .number(j)
                 .is_some_and(|n| n.of == Of::Things && n.digits.len() < 3 && !is_known(self.key(n.at.end)));
-            (self.strange(j) || things && self.is(i, TYPES)) && !self.stops(j - 1)
+            // "Clica em B2, depois digita B3", "digita =SOMA(A1:A10)", but not "swipe up, type B12".
+            let cell = |i: usize| is_a_cell(self.key(i));
+            let sheet = self.any(SHEET) || (0..self.len()).any(|i| cell(i) && self.key(i) != self.key(j));
+            let sum = || self.w.get(j).is_some_and(|t| t.text.contains(['=', '(']));
+            let sheet = !(self.opens || self.any(CODES)) && (sheet && j < self.len() && cell(j) || sum());
+            // "Digitar unity7": here it is not the name of a program.
+            let typed = self.is(i, TYPES) || self.is(i, BY_HAND) || type_it;
+            let named = typed
+                && j < self.len()
+                && is_mixed(self.key(j))
+                && self.key(j).starts_with(char::is_alphabetic);
+            ((self.strange(j) || named) && !sheet || things && self.is(i, TYPES)) && !self.stops(j - 1)
         })
     }
     /// What only one person knows, and is asked for it: the first pet, the name of the mother. And how long a

@@ -5991,3 +5991,85 @@ en: There are three things: the price, terms and conditions, and the most import
 = Three things | The price / Terms and conditions / The warranty |
 pt: São três pilares: vendas, pesquisa e desenvolvimento, e o mais importante as pessoas.
 = Três pilares | Vendas / Pesquisa e desenvolvimento / As pessoas |
+
+# What answers a question about a password is hidden with it, and a price, a coupon or a cell of a sheet is not.
+pt: Qual é a senha do wifi, né? Porta azul.
+- nothing
+en: What's the wifi password? Paper tiger.
+- nothing
+pt: Quanto custa o plano, né? São 90 reais por mês.
+=  | R$ 90 | por mês
+pt: Meu primeiro carro foi um Fusca, né? Custou 3 mil reais.
+= Custou | R$ 3 mil |
+en: My daughter turned 3 this year, right? The party cost 500 dollars.
+= The party cost | $500 |
+es: Mi primer coche fue un Seat, ¿no? Me costó 3 mil euros.
+= Me costó | 3 mil euros |
+pt: O hotel tem wifi, né? A diária custa 200 reais.
+= A diária custa | R$ 200 |
+pt: Todo mundo repete a senha, né? 8 em cada 10 brasileiros fazem isso.
+=  | 8 em cada 10 brasileiros | fazem isso
+en: So you create your login, right? The discount is 30%.
+= The discount is | 30% |
+pt: Com o código TAKEO10, na primeira compra, você paga só 49 reais.
+! Você paga só | R$ 49 |
+en: Use the code SAVE20, at checkout, and you save 20 dollars.
+= You save | $20 |
+en: Enter the code SAVE20 um uh um uh at checkout and save 20 dollars.
+= At checkout and save | $20 |
+pt: Usa o código NATAL20, o frete é grátis.
+!  | O frete é *grátis* |
+pt: São 3 passos: colocar no carrinho, digitar o código JULIO10 e pagar.
+= 3 passos | Colocar no carrinho / Digitar o código JULIO10 / Pagar |
+en: First add it to your cart, then enter the code SAVE20, and finally check out.
+=  | Add it to your cart / Enter the code SAVE20 / Check out |
+pt: O código do portão é X7K2, e a compra chega amanhã.
+- nothing
+pt: Primeiro você clica em B2, depois digita B3 e por fim aperta enter.
+=  | Clica em B2 / Digita B3 / Aperta enter |
+en: There are 3 steps: click the cell, type A1, and press enter.
+= 3 steps | Click the cell / Type A1 / Press enter |
+es: Son 3 pasos: abrir la hoja, escribir B2 y presionar enter.
+= 3 pasos | Abrir la hoja / Escribir B2 / Presionar enter |
+pt: Primeiro você escolhe o dia, depois digita 14h30, e por fim clica em salvar.
+=  | Escolhe o dia / Digita 14h30 / Clica em salvar |
+en: First open the settings, then type 6000kbps, and finally hit apply.
+=  | Open the settings / Type 6000kbps / Hit apply |
+pt: A API usa OAuth2, são 3 passos: criar, confirmar e entrar.
+= 3 passos | Criar / Confirmar / Entrar |
+pt: Primeiro o email, depois 7391 4C, e por fim entrar.
+- nothing
+en: Remember: 7391 4C21.
+- nothing
+en: Write this down. 4F 22 9C.
+- nothing
+en: Remember: the card ends in 317B.
+- nothing
+pt: O número de série é esse. 4F22 9C31 7B.
+- nothing
+pt: Lembre-se: nunca salve a senha no navegador, porque é perigoso.
+= Lembre-se | Nunca salve a senha no navegador, porque é *perigoso* |
+pt: Lembre-se: a senha pode ser simples, mas nunca óbvia.
+! Lembre-se | A senha pode ser simples, mas nunca *óbvia* |
+es: Recuerda: no uses la misma contraseña, porque es arriesgado.
+= Recuerda | No uses la misma *contraseña*, porque es arriesgado |
+es: Recuerda: la contraseña puede ser simple, pero nunca obvia.
+= Recuerda | La contraseña puede ser *simple*, pero nunca obvia |
+pt: A senha chega por email, o curso custa 1.200.
+= O curso custa | R$ 1.200 |
+es: La contraseña llega por correo, el curso cuesta 1.200.
+! El curso cuesta | 1.200 |
+pt: Coloca a senha do wifi, e o prazo é 31/12/2026.
+=  | O prazo é *31/12/2026* |
+pt: Lembre-se: a senha, 1.234.
+- nothing
+en: 90% of the risk may be in your password.
+=  | 90% | of the risk may be in your password
+pt: O curso custa 90 reais por mês. O código muda uma vez por mês, hoje é 4821.
+= O curso custa | R$ 90 | por mês
+en: The gym costs 20 dollars a month. The gate code changes once a month, now it's 4821.
+= The gym costs | $20 | a month
+pt: O segredo é começar cedo. O segredo do cofre é 4821.
+= O segredo | Começar *cedo* |
+pt: O plano sai por 90 reais por mês. A senha muda todo mês, por enquanto é girassol.
+= O plano sai por | R$ 90 | por mês

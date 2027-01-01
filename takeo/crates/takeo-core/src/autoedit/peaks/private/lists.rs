@@ -148,12 +148,24 @@ pub(super) const NUMBERED: &str =
 /// And before a digit that is glued to them they are the name of something: "html5".
 pub(super) const TECH: &str =
     "html|css|php|java|vue|sha|base|utf|ipv|wpa|usb|hdmi|ddr|win|node|swift|next|web";
+/// So are these, where nothing is said of a password: "a API usa OAuth2", but not "coloca a senha, unity5".
+pub(super) const PROGRAMS: &str =
+    "oauth|aes|fido|hs|rsa|tls|http|wifi|auth|bootstrap|angular|laravel|django|ubuntu|debian|photoshop|\
+     premiere|blender|unity|unreal";
 pub(super) const BOTH: &str =
     "2fa|1password|7zip|2d|3d|b2b|b2c|p2p|e2e|w3c|k8s|i18n|s3|ec2|ps2|ps3|ps4|ps5|mp3|mp4|mp5|v1|v2|v3|v4|\
      a3|a4|a5|i3|i5|i7|i9|m1|m2|m3|m4|f1|f2|f3|f4|f5|f6|f7|f8|f9|f10|f11|f12|h264|h265|x86|x64|md5|es5|es6|\
      co2|h2o|y2k|c4d";
 /// Units that are only written right after a number.
 pub(super) const GLUED: &str = "min|kg|cm|mm|ml|fps|hz|mhz|ghz|tb|mp|k|m|mi|bi|p|x|h|s|d|g|º|ª|st|nd|rd|th";
+/// So are these, where nothing is said of a password.
+pub(super) const MEASURES: &str =
+    "khz|kbps|mbps|gbps|dpi|ppi|mah|kwh|kw|hs|hrs|am|pm|seg|oz|lb|lbs|ft|mg|kcal|cal|db|pts|rem";
+/// Where "B3" is only where something is.
+pub(super) const SHEET: &str =
+    "célula|células|cell|cells|celda|celdas|planilha|planilhas|planilla|planillas|spreadsheet|spreadsheets|\
+     hoja|hojas|sheet|sheets|excel|coluna|colunas|columna|columnas|column|columns|linha|linhas|fila|filas|\
+     row|rows|fórmula|fórmulas|formula|formulas";
 /// Before a year.
 pub(super) const DATES: &str =
     "em|in|en|de|of|del|desde|since|until|até|hasta|from|by|ano|year|año|entre|between";

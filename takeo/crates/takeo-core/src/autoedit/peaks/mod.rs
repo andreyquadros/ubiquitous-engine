@@ -282,15 +282,25 @@ fn repeats(d: &Draft, all: &[Sentence], never: &[TimeRange]) -> bool {
         keys.filter(|k| !k.is_empty()).collect()
     };
     let lines = [keys(&d.what.kicker), keys(&d.what.detail)];
+    let time = |s: &Sentence| (s.words[0].out.start, s.words[s.words.len() - 1].out.end);
+    let has = |s: &Sentence, l: &[String]| {
+        s.words
+            .windows(l.len())
+            .any(|w| w.iter().zip(l).all(|(t, k)| t.key == *k))
+    };
+    // What its own sentence says is not of the other one: "90 reais por mês. O código muda uma vez por mês".
+    let own = |s: &&Sentence| time(s).0 <= d.said.start && d.said.start < time(s).1;
+    let own = all.iter().find(own);
+    let lines = lines
+        .into_iter()
+        .filter(|l| !l.is_empty() && !own.is_some_and(|s| has(s, l)));
     let hidden = |s: &&Sentence| {
-        let (from, to) = (s.words[0].out.start, s.words[s.words.len() - 1].out.end);
+        let (from, to) = time(s);
         let near = d.said.start < to + BACK && from < d.said.end + BACK;
         near && never.iter().any(|r| r.contains(from))
     };
-    all.iter().filter(hidden).any(|s| {
-        let said = |k: &String| s.words.iter().any(|t| t.key == *k);
-        lines.iter().any(|l| !l.is_empty() && l.iter().all(said))
-    })
+    let lines: Vec<Vec<String>> = lines.collect();
+    all.iter().filter(hidden).any(|s| lines.iter().any(|l| has(s, l)))
 }
 /// Whether the last word that is read in `what` is `t`. A number says by itself how much it is.
 fn ends_with(what: &Highlight, t: &Tok) -> bool {

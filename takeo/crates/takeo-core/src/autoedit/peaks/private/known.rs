@@ -92,7 +92,8 @@ const OTHERS: &str =
 
 /// How it is.
 const DESCRIBES: &str =
-    "fraca|fracas|fraco|forte|fortes|obrigatória|obrigatório|opcional|segura|seguro|seguras|insegura|\
+    "perigoso|perigosa|arriscado|arriscada|peligroso|peligrosa|arriesgado|arriesgada|dangerous|risky|unsafe|\
+     fraca|fracas|fraco|forte|fortes|obrigatória|obrigatório|opcional|segura|seguro|seguras|insegura|\
      inseguras|única|único|únicas|secreta|secreto|pessoal|temporária|provisória|importante|importantes|\
      essencial|longa|longas|curta|curtas|igual|iguais|diferente|diferentes|nova|novo|novas|velha|velhas|\
      antiga|antigas|proibido|proibida|proibidos|proibidas|permitido|permitida|obrigatório|obrigatória|\

@@ -465,7 +465,16 @@ impl Said<'_> {
             if definite && !not && is_it && self.number(first).is_some_and(long) {
                 return true;
             }
-            if definite && !not && self.bare(p.clone()).any(|n| !n.is_year()) {
+            // "A senha, 1.234", "a senha, gente, vai ser 1.234", but not "a senha chega por email, o curso custa
+            // 1.200".
+            let other = |k: usize, n: &Number| {
+                const IT: &str = "número|number|ser|estar|ficar|quedar";
+                let it = [PASSWORD, CODES, KEYS, IT].iter().any(|l| self.is(k + 1, l));
+                self.is(k, ARTICLES) && k + 1 < n.at.start && !it
+            };
+            let of_it = |n: &Number| n.at.start <= first || !(p.start..n.at.start).any(|k| other(k, n));
+            let told = |n: &Number| !n.is_year() && (n.of == Of::Nothing || of_it(n));
+            if definite && !not && self.bare(p.clone()).any(told) {
                 return true;
             }
             colon = false;
@@ -528,6 +537,11 @@ impl Said<'_> {
             lists.iter().any(|l| self.is(*i, l)) && self.number(*i).is_none()
         };
         let start = r.start + r.clone().take_while(leads).count();
+        // "Mas agora é girassol", "mas no cofre é girassol", but not "a senha pode ser simples, mas nunca óbvia".
+        let denies = |i: usize| self.is(i, NOT) && !(self.is(i, "no") && self.is(r.start, "mas"));
+        if self.is(r.start, "mas|but|pero") && (r.start..start).any(denies) {
+            return false;
+        }
         let start = start + usize::from(asked && start + 1 < r.end && self.is(start, WITH));
         let cut = |i: &usize| self.is(*i, BUT) || self.is(*i, AND) && *i > start && !self.strange(*i + 1);
         let end = (start..r.end).find(cut).unwrap_or(r.end);
@@ -690,7 +704,12 @@ impl Said<'_> {
             .numbers
             .iter()
             .any(|n| n.at.end == link && n.at.start >= start && (n.of == Of::Nothing || self.is_a_row(n)));
-        let date = (start..link).any(|k| self.is(k, MONTHS));
+        // "12 de março como senha", "May 5th as the password", but not "it may be as important as your password".
+        let digit = |k: usize| self.key(k).starts_with(|c: char| c.is_ascii_digit());
+        let date = (start..link).any(|k| {
+            let day = (k.saturating_sub(2).max(start)..link.min(k + 3)).any(digit);
+            self.is(k, MONTHS) && (day || k + 1 == link)
+        });
         link - start <= 6 && start < link && (self.strange(start) || last || date)
     }
 }

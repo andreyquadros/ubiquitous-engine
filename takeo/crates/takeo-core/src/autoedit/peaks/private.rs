@@ -15,8 +15,9 @@ mod written;
 
 use super::words::{Sentence, Stop, Tok};
 use crate::time::TimeRange;
-use known::{describes, is, is_known, is_small, FIELDS};
+use known::{describes, is, is_known, is_small, is_verb, FIELDS};
 use lists::*;
+use numbers::is_a_coupon;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -144,6 +145,10 @@ struct Said<'a> {
     english: bool,
     /// It is a question, also with a "né?" at the end.
     asked: bool,
+    /// What comes next says that it is for who buys: "use the code SAVE20 | at checkout".
+    bought: bool,
+    /// Here or beside it something is said of what opens something.
+    opens: bool,
 }
 impl<'a> Said<'a> {
     fn new((w, asked): (Vec<&'a Tok>, bool)) -> Self {
@@ -156,6 +161,8 @@ impl<'a> Said<'a> {
             numbers: vec![],
             english: false,
             asked,
+            bought: false,
+            opens: false,
         };
         s.numbers = s.find_numbers();
         s.english = s.any(ENGLISH);
@@ -271,13 +278,18 @@ impl<'a> Said<'a> {
             || self.lists_them()
     }
     fn near(&self) -> Near {
-        let words = (0..self.len()).any(|i| self.is(i, PASSWORD) || self.is(i, LOCKS) || self.is_open(i));
+        let words = self.has_a_password();
         let words = words || self.enters() || self.any("campos|fields") && self.any(TYPES);
-        let codes = || (0..self.len()).any(|i| (self.is(i, CODES) || self.is(i, KEYS)) && !self.is_other(i));
         Near {
-            digits: words || codes() && !self.is_offered(),
+            digits: words || self.has_a_key() && !self.is_offered(),
             words,
         }
+    }
+    fn has_a_password(&self) -> bool {
+        (0..self.len()).any(|i| self.is(i, PASSWORD) || self.is(i, LOCKS) || self.is_open(i))
+    }
+    fn has_a_key(&self) -> bool {
+        (0..self.len()).any(|i| (self.is(i, CODES) || self.is(i, KEYS)) && !self.is_other(i))
     }
     /// "Usa o código BLACK50 no carrinho": who says it wants everybody to know it. But not "o código do portão é
     /// X7K2, e a compra chega amanhã".
@@ -290,14 +302,45 @@ impl<'a> Said<'a> {
             (unit > 0 || n.of == Of::Amount) && self.is(n.at.end + unit, "off")
         };
         let offered = self.any(OFFERED) || self.numbers.iter().any(less);
-        !self.any(PASSWORD) && (offered || self.pieces().into_iter().any(bought))
+        let bought = || self.pieces().into_iter().any(bought) || self.is_for_the_shop();
+        !self.any(PASSWORD) && (offered || bought())
+    }
+    /// "Use the code SAVE20, at checkout": what is said apart from the code is only of it when it looks like the
+    /// code of a shop and nothing is there that it could open.
+    fn is_for_the_shop(&self) -> bool {
+        let mut codes = (0..self.len()).filter(|i| self.is_a_word(*i)).peekable();
+        let coupon = codes.peek().is_some() && codes.all(|i| is_a_coupon(self.key(i)));
+        let opens = [DEVICES, LOCKS, PLACES].iter().any(|l| self.any(l));
+        coupon && !opens && self.any(CODES) && (self.bought || self.is_where_one_pays(0..self.len()))
+    }
+    /// "No carrinho", "at checkout", "na sua primeira compra", but not "take off your shoes", "checkout is at
+    /// noon" nor "la compra llega mañana".
+    fn is_where_one_pays(&self, r: Range<usize>) -> bool {
+        const AT: &str = "at|on|in|for|no|na|em|en|para|pra|por";
+        const YOUR: &str = "el|la|the|a|sua|tu|su|your|my|primeira|primera|first|próxima|next|hora|da|de";
+        let at = |i: usize| (0..i).rev().find(|k| !self.is(*k, YOUR));
+        r.into_iter().any(|i| {
+            self.is(i, "carrinho|carrito|cart|frete|shipping|envío")
+                || self.is(i, "checkout|compra|purchase") && at(i).is_some_and(|k| self.is(k, AT))
+        })
     }
 }
 
 /// Which of the sentences tell a secret, each one with what is said around it.
 fn hidden(all: Vec<(Vec<&Tok>, bool)>) -> Vec<bool> {
-    let all: Vec<Said> = all.into_iter().map(Said::new).collect();
+    let mut all: Vec<Said> = all.into_iter().map(Said::new).collect();
+    for i in 1..all.len() {
+        all[i - 1].bought =
+            all[i].is(0, "at|in|on|no|na|nos|nas|en|para|pra|for") && all[i].is_where_one_pays(1..4);
+    }
     let near: Vec<Near> = all.iter().map(Said::near).collect();
+    let opens: Vec<bool> = all.iter().map(|s| s.has_a_password() || s.has_a_key()).collect();
+    for i in 0..all.len() {
+        if opens[i.saturating_sub(2)..opens.len().min(i + 2)].contains(&true) {
+            all[i].opens = true;
+            all[i].numbers = all[i].find_numbers();
+        }
+    }
     let few = |i: usize, most: usize| all[i].len() <= most;
     let mut hide = vec![false; all.len()];
     let mut only = vec![false; all.len()];
@@ -316,11 +359,15 @@ fn hidden(all: Vec<(Vec<&Tok>, bool)>) -> Vec<bool> {
         let asked = i > 0 && all[i - 1].asks() || i > 1 && all[i - 2].asks() && few(i - 1, 4) && few(i, 8);
         let first = s.end(0);
         let loose = around.words || asked;
+        // "What's the wifi password? Paper tiger." But "at least 12" and "fast enough for Netflix, and it costs
+        // 60 dollars" are no passwords.
+        let what = (1..3).any(|n| i >= n && all[i - n].asks_what_it_is());
+        let whole = around.words && what && first == s.len() && !s.is_a_limit();
         let alone = loose
-            && s.pieces()
-                .into_iter()
-                .take(3)
-                .any(|p| s.is_loose(p.clone(), asked && p.end == first));
+            && s.pieces().into_iter().take(3).any(|p| {
+                let answers = asked && p.end == first;
+                s.is_loose(p.clone(), answers) || answers && whole && s.is_loose(p, false)
+            });
         // "O CPF dela é esse. 342. 159. 78."
         let named = |s: &Said| [DOCUMENTS, CALLS, NAMES].iter().any(|l| s.any(l));
         let noted = |s: &Said| s.len() < 6 && s.any(KEEP);
@@ -363,8 +410,18 @@ fn hidden(all: Vec<(Vec<&Tok>, bool)>) -> Vec<bool> {
 }
 impl Said<'_> {
     fn is_only_numbers(&self) -> bool {
-        let n: usize = self.numbers.iter().map(|n| n.at.len()).sum();
+        // "4F22 9C31 7B", but "A54" is the name of a phone.
+        let mixed = (0..self.len()).filter(|i| self.number(*i).is_none() && self.is_a_word(*i));
+        let mixed = mixed.count();
+        let mixed = if mixed + self.numbers.len() > 1 { mixed } else { 0 };
+        let n = mixed + self.numbers.iter().map(|n| n.at.len()).sum::<usize>();
         n > 0 && self.len() <= n + usize::from(self.any(AND))
+    }
+    /// "At least 12", "no mínimo 12", "hasta 32"
+    fn is_a_limit(&self) -> bool {
+        const LIMITS: &str = "least|most|mínimo|máximo|hasta|até|up|menos|mais|more|less|más|around|about|\
+                              cerca|entre|between|uns|unos|umas|unas|some|only|só|solo|sólo";
+        self.has(0..3, LIMITS) && !self.numbers.is_empty()
     }
     /// "Essa é a senha", "that's the code for the gate": what was said before is it.
     fn points_back(&self) -> bool {
@@ -384,8 +441,26 @@ impl Said<'_> {
             .find(|i| self.is(*i, PASSWORD) || self.is(*i, CLAVE) || self.is_open(*i));
         named.is_some_and(|i| i > near.start)
     }
+    /// But "o hotel tem wifi, né?" asks nothing.
     fn questions(&self) -> bool {
-        self.asked
+        const WHICH: &str = "qual|quais|cuál|cuáles|what|whats|which|wheres|whos|hows";
+        const WHO: &str =
+            "que|quê|qué|quem|quién|onde|dónde|como|cómo|quando|cuándo|who|where|how|when|quanto";
+        let marked = self.w.last().is_some_and(|t| t.stop == Stop::Question);
+        marked || self.asked && (self.any(WHICH) || self.has(0..3, WHO) || self.is_a_name())
+    }
+    /// "E o código, né?", "a senha do cofre, hein?"
+    fn is_a_name(&self) -> bool {
+        let does = |i: usize| (is_verb(self.key(i)) || self.is(i, IS)) && !self.is(i, "de|da|do|das|dos");
+        let at = usize::from(self.is(0, AND));
+        let short = at > 0 || self.len() < 6 && self.numbers.is_empty();
+        short && (self.is(at, ARTICLES) || self.is(at, WHOSE)) && !(at + 1..self.len()).any(does)
+    }
+    /// "What's the wifi password?", but not "how strong is your password?" nor "precisa de login?".
+    fn asks_what_it_is(&self) -> bool {
+        const WHICH: &str = "qual|cuál|what|whats|esqueci|forgot|olvidé|era|was";
+        const HOW: &str = "how|como|cómo";
+        self.any(PASSWORD) && (self.is_a_name() || self.any(WHICH) && !self.is(0, HOW))
     }
     fn asks(&self) -> bool {
         const WHAT: &str = "o|que|qué|qual|cuál|what|which|how|como|cómo|com|con";

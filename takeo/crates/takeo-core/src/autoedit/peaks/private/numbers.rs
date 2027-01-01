@@ -5,9 +5,33 @@ use super::lists::*;
 use super::{Near, Number, Of, Said, LONG};
 use crate::autoedit::peaks::words::Tok;
 
+/// "BLACK50": how the codes look that everybody may use, and not "X7K2".
+pub(super) fn is_a_coupon(key: &str) -> bool {
+    let stem = key.trim_end_matches(|c: char| c.is_ascii_digit());
+    stem.chars().count() > 2 && stem.chars().all(char::is_alphabetic)
+}
+/// "B3", "AB12": where something is in a sheet.
+pub(super) fn is_a_cell(key: &str) -> bool {
+    let digits = key.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let few = (1..=2).contains(&(key.len() - digits.len())) && (1..=3).contains(&digits.len());
+    few && digits.bytes().all(|b| b.is_ascii_digit())
+}
+/// "14h30", "10x15", "1080p60", "128kbps", "OAuth2", but not "4K7"
+fn is_a_measure(key: &str) -> bool {
+    let digit = |c: char| c.is_ascii_digit();
+    let (stem, unit) = (key.trim_end_matches(digit), key.trim_start_matches(digit));
+    let two = unit.split_at_checked(1).is_some_and(|(sign, last)| match sign {
+        "h" => last.len() == 2 && last.chars().all(digit),
+        "x" => !last.is_empty() && last.chars().all(digit),
+        "p" | "k" => is(last, "24|25|30|48|50|60|90|120|144|240"),
+        _ => false,
+    });
+    let first = unit.len() < key.len();
+    first && (two || is(unit, MEASURES)) || !first && is(stem, PROGRAMS)
+}
 /// Letters and digits in one word that is no amount: "tigre7", "B4", "7vidas", but not "10min", "covid19" nor
 /// "mp3".
-fn is_a_word(key: &str) -> bool {
+pub(super) fn is_mixed(key: &str) -> bool {
     let digit = |c: char| c.is_ascii_digit();
     let (stem, unit) = (key.trim_end_matches(digit), key.trim_start_matches(digit));
     if unit.len() == key.len() {
@@ -19,6 +43,12 @@ fn is_a_word(key: &str) -> bool {
 }
 
 impl Said<'_> {
+    /// Whether word `i` is letters and digits that are no amount. "Digita 14h30" says when, but "a senha |
+    /// 14h30" does not.
+    pub(super) fn is_a_word(&self, i: usize) -> bool {
+        let key = self.key(i);
+        is_mixed(key) && (self.opens || !is_a_measure(key))
+    }
     pub(super) fn find_numbers(&self) -> Vec<Number> {
         let mut v: Vec<Number> = vec![];
         let mut i = 0;
@@ -86,7 +116,7 @@ impl Said<'_> {
         if digits.is_empty() {
             return None;
         }
-        if is_a_word(self.key(i)) {
+        if self.is_a_word(i) {
             return None;
         }
         let only = |more: &str| text.chars().all(|c| c.is_ascii_digit() || more.contains(c));
@@ -161,7 +191,8 @@ impl Said<'_> {
             return Of::Things;
         }
         let symbol = [SYMBOLS, TURNS, IS, AND].iter().any(|l| is(key, l));
-        if symbol || is_small(key) || next(end).is_some() {
+        // "7391 4C21" is one code.
+        if symbol || is_small(key) || next(end).is_some() || self.is_a_word(end) {
             return Of::Nothing;
         }
         match () {
@@ -196,7 +227,14 @@ impl Said<'_> {
                 && self.numbers.iter().any(|m| m.at.start == n.at.end + 1);
             n.digits.len() == 1 && (zeros || times || self.is(n.at.end, MANY))
         };
-        if self.numbers.iter().any(same) {
+        // "Remember: the card ends in 317B"
+        let ends = |i: usize| {
+            let digit = self.key(i).starts_with(|c: char| c.is_ascii_digit());
+            let named = near.digits || digit && self.has(i.saturating_sub(8)..i, CARD);
+            let last = self.before(i, 1, "em|en|in|com|con|with") && self.before(i, 2, ENDS);
+            last && named && self.number(i).is_none() && self.is_a_word(i)
+        };
+        if self.numbers.iter().any(same) || (0..self.len()).any(ends) {
             return true;
         }
         while i < self.numbers.len() {
