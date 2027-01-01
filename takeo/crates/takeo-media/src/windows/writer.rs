@@ -6,6 +6,7 @@
 use super::d3d::*;
 use super::pixels::{bgra_to_nv12, PxRect};
 use super::sys::*;
+use super::watch::{Progress, Watch, TICK};
 use crate::VideoCodec;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -540,7 +541,7 @@ impl Mp4Writer {
     }
 
     /// Pictures accepted and not encoded yet, and pictures encoded.
-    fn progress(&self) -> Option<(u64, u64)> {
+    fn progress(&self) -> Progress {
         progress(&self.writer, self.video)
     }
     pub fn backlog(&self) -> u64 {
@@ -577,8 +578,8 @@ impl Mp4Writer {
     }
 
     /// Completes the file. The last picture lasts until `end` (100 ns units), or a nominal frame when `end` is not
-    /// after it. A broken driver may never return from `Finalize`, so that runs on a thread of its own: after
-    /// `patience` without progress this returns an error and leaves that thread behind.
+    /// after it. `Finalize` may never return, and not only with a broken driver, so that runs on a thread of its own:
+    /// after `patience` without progress (see `Watch`) this returns an error and leaves that thread behind.
     pub fn finish(mut self, end: i64, patience: Duration) -> Result<()> {
         let last = self.pending.take();
         let frame = HNS / self.cfg.fps.max(1) as i64;
@@ -608,27 +609,27 @@ impl Mp4Writer {
             })
             .map_err(|e| err(e.to_string()))?;
 
-        let (mut seen, mut since) = (None, Instant::now());
+        let mut watch = Watch::new(patience, software);
         let result = loop {
-            match done.recv_timeout(Duration::from_millis(50)) {
+            match done.recv_timeout(TICK) {
                 Ok(r) => break r,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break Err(err("Finalize interrompido")),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let now = progress(&watched, video);
-                    // Only an encoder that still owes pictures can be stuck: writing the index of a large file may take
-                    // long, and shows no progress. Without statistics there is no way to tell.
-                    if now != seen || now.is_none_or(|n| n.0 == 0) {
-                        (seen, since) = (now, Instant::now());
+                    if !watch.is_stuck(now) {
+                        continue;
                     }
-                    if !software && since.elapsed() > patience {
-                        if suspect {
-                            HARDWARE_BROKEN.store(true, Relaxed);
-                        }
-                        return Err(err(
-                            "o codificador da placa de vídeo parou de responder; na próxima vez será usado o \
-                             codificador por software",
-                        ));
+                    tracing::error!(?now, software, "Finalize does not return");
+                    if software {
+                        return Err(err("o codificador de vídeo parou de responder"));
                     }
+                    if suspect {
+                        HARDWARE_BROKEN.store(true, Relaxed);
+                    }
+                    return Err(err(
+                        "o codificador da placa de vídeo parou de responder; na próxima vez será usado o \
+                         codificador por software",
+                    ));
                 }
             }
         };
@@ -649,7 +650,7 @@ impl Mp4Writer {
     }
 }
 
-fn progress(w: &IMFSinkWriter, stream: u32) -> Option<(u64, u64)> {
+fn progress(w: &IMFSinkWriter, stream: u32) -> Progress {
     let mut s = MF_SINK_WRITER_STATISTICS {
         cb: size_of::<MF_SINK_WRITER_STATISTICS>() as u32,
         ..Default::default()

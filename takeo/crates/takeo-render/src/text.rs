@@ -3,7 +3,7 @@
 
 use cosmic_text::fontdb::{self, Database, Source as FontSource};
 use cosmic_text::{Attrs, Buffer, Fallback, Family, FontSystem, Hinting, Metrics, PlatformFallback, Shaping};
-use cosmic_text::{Weight, Wrap};
+use cosmic_text::{FeatureTag, FontFeatures, Weight, Wrap};
 use parking_lot::{Mutex, MutexGuard};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
@@ -74,6 +74,7 @@ impl Layout {
 struct LayoutKey {
     font: FontFamily,
     align: u8,
+    tabular: bool,
     /// Width, size and line height.
     metrics: [u32; 3],
     spans: Vec<(String, u16)>,
@@ -248,6 +249,7 @@ impl Engine {
         let key = LayoutKey {
             font: b.font,
             align: b.align as u8,
+            tabular: b.tabular,
             metrics: [b.rect.w, b.size, b.line_height].map(f32::to_bits),
             spans: b.spans.iter().map(|s| (s.text.clone(), s.weight)).collect(),
         };
@@ -274,9 +276,15 @@ impl Engine {
     fn shape(&mut self, b: &TextBlock) -> Layout {
         let (ascent, descent) = self.metrics.get(&b.font).copied().unwrap_or((0.95, 0.25));
         let line = b.size * b.line_height;
-        let base = Attrs::new()
+        let mut base = Attrs::new()
             .family(Family::Name(family_name(b.font)))
             .letter_spacing(tracking(b.font));
+        if b.tabular {
+            // Of the whole block: the engine looks at the first letter of a word to know how to write all of it.
+            let mut features = FontFeatures::new();
+            features.enable(FeatureTag::new(b"tnum"));
+            base = base.font_features(features);
+        }
         let mut buffer = Buffer::new_empty(Metrics::new(b.size, line));
         buffer.set_hinting(Hinting::Disabled);
         buffer.set_wrap(Wrap::WordOrGlyph);

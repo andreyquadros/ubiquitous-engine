@@ -342,6 +342,7 @@ pub fn overlay_name(k: &OverlayKind) -> &'static str {
         OverlayKind::Ink { .. } => K::ElInk,
         OverlayKind::Board { .. } => K::ElBoard,
         OverlayKind::Motion { .. } => K::ElMotion,
+        OverlayKind::Highlight(_) => K::ElHighlight,
     })
 }
 

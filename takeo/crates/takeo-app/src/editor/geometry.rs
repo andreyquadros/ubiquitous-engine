@@ -3,17 +3,19 @@
 
 use takeo_core::geom::{Rect, Vec2};
 use takeo_core::model::*;
-use takeo_core::scene::{Draw, Frame, Video};
+use takeo_core::scene::{Draw, Frame, Panel, Video};
 use takeo_core::time::Us;
 use takeo_core::timeline::TimelineMap;
 
 /// Places in pixels of the drawn frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Places {
     pub canvas: Rect,
     /// Where the whole recording lands, zoom included. `None` over a card.
     pub screen: Option<Rect>,
     pub camera: Option<Rect>,
+    /// Of the highlights that are not over the whole picture: the drawing finds the place and the size of each one.
+    pub panels: Vec<Panel>,
 }
 
 /// A picture of a file on the frame.
@@ -76,6 +78,24 @@ impl Places {
             canvas,
             screen,
             camera,
+            panels: frame.panels.clone(),
+        }
+    }
+    /// What can be grabbed of an element that is on this picture.
+    pub fn shape(&self, o: &Overlay) -> Shape {
+        let OverlayKind::Highlight(h) = &o.kind else {
+            return shape(&o.kind);
+        };
+        let Some(Panel { rect: r, size, .. }) = self.panels.iter().find(|p| p.id == o.id) else {
+            return Shape::Fixed;
+        };
+        let (w, tall) = (self.canvas.w.max(1.0), self.canvas.h.max(1.0));
+        // Under the hand it is already there, while the picture is still on its way.
+        let mid = h.at.unwrap_or(Vec2::new(r.center().x / w, r.center().y / tall));
+        Shape::Panel {
+            rect: Rect::from_center(mid, r.w / w, r.h / tall),
+            // One that found its place by itself may have been made smaller for it, and is taken as it is seen.
+            size: if h.at.is_some() { h.size } else { *size },
         }
     }
     /// The rectangle in which the coordinates of an element of this space go from 0 to 1.
@@ -87,10 +107,12 @@ impl Places {
     }
 }
 
-/// These two have a place of their own, whatever the document says.
+/// These have a place of their own, whatever the document says.
 pub fn space_of(o: &Overlay) -> Space {
     match o.kind {
-        OverlayKind::LowerThird { .. } | OverlayKind::ProgressBar { .. } => Space::Canvas,
+        OverlayKind::LowerThird { .. } | OverlayKind::ProgressBar { .. } | OverlayKind::Highlight(_) => {
+            Space::Canvas
+        }
         _ => o.space,
     }
 }
@@ -99,13 +121,28 @@ pub fn space_of(o: &Overlay) -> Space {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
     Box(Rect),
+    /// Grows as a whole around its middle: its proportions are those of what is written in it.
+    Panel {
+        rect: Rect,
+        size: f32,
+    },
     /// Ends of an arrow, or the point and the label of a callout.
     Pair(Vec2, Vec2),
     Point(Vec2),
     /// Nothing to move.
     Fixed,
 }
-pub fn shape(k: &OverlayKind) -> Shape {
+impl Shape {
+    /// The box around it, when it is one, and what of it can be pulled.
+    pub fn sides(&self) -> Option<(Rect, &'static [(i8, i8)])> {
+        match self {
+            Shape::Box(r) => Some((*r, &GRIPS)),
+            Shape::Panel { rect, .. } => Some((*rect, &CORNERS)),
+            _ => None,
+        }
+    }
+}
+fn shape(k: &OverlayKind) -> Shape {
     match k {
         OverlayKind::Text { rect, .. }
         | OverlayKind::Outline { rect, .. }
@@ -129,9 +166,10 @@ pub fn shape(k: &OverlayKind) -> Shape {
             });
             Shape::Box(Rect::new(a.x, a.y, b.x - a.x, b.y - a.y))
         }
-        OverlayKind::LowerThird { .. } | OverlayKind::ProgressBar { .. } | OverlayKind::Board { .. } => {
-            Shape::Fixed
-        }
+        OverlayKind::LowerThird { .. }
+        | OverlayKind::ProgressBar { .. }
+        | OverlayKind::Board { .. }
+        | OverlayKind::Highlight(_) => Shape::Fixed,
     }
 }
 pub fn set_shape(k: &mut OverlayKind, s: &Shape) {
@@ -148,6 +186,9 @@ pub fn set_shape(k: &mut OverlayKind, s: &Shape) {
         (OverlayKind::Callout { at, label_at, .. }, Shape::Pair(a, b)) => (*at, *label_at) = (*a, *b),
         (OverlayKind::Arrow { from, to, .. }, Shape::Pair(a, b)) => (*from, *to) = (*a, *b),
         (OverlayKind::Step { at, .. }, Shape::Point(p)) => *at = *p,
+        (OverlayKind::Highlight(h), Shape::Panel { rect, size }) => {
+            (h.at, h.size) = (Some(rect.center()), *size)
+        }
         (k @ OverlayKind::Ink { .. }, Shape::Box(to)) => {
             let Shape::Box(from) = shape(k) else { return };
             let OverlayKind::Ink { strokes } = k else { return };
@@ -182,8 +223,11 @@ pub const GRIPS: [(i8, i8); 8] = [
     (-1, 1),
     (-1, 0),
 ];
+pub const CORNERS: [(i8, i8); 4] = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
 /// Smallest side a box can be dragged to, 0..1.
 const MIN: f32 = 0.02;
+/// How small and how large a highlight can be made.
+pub const SIZES: (f32, f32) = (0.5, 2.0);
 
 /// `s` after moving `grip` by `d` (0..1 of the space). At least a corner of it stays on the picture.
 pub fn moved(s: &Shape, grip: Grip, d: Vec2) -> Shape {
@@ -211,6 +255,22 @@ pub fn moved(s: &Shape, grip: Grip, d: Vec2) -> Shape {
             Shape::Box(Rect::new(x, y, w, h))
         }
         (Shape::Box(r), _) => Shape::Box(keep(Rect::new(r.x + d.x, r.y + d.y, r.w, r.h))),
+        (Shape::Panel { rect: r, size }, Grip::Edge(ex, ey)) => {
+            // As far from the middle as the hand took the corner, along the diagonal.
+            let corner = Vec2::new(ex as f32 * r.w / 2.0, ey as f32 * r.h / 2.0);
+            let to = corner + d;
+            let k =
+                (to.x * corner.x + to.y * corner.y) / (corner.x * corner.x + corner.y * corner.y).max(1e-6);
+            let new = (size * k).clamp(SIZES.0, SIZES.1);
+            Shape::Panel {
+                rect: Rect::from_center(r.center(), r.w * new / size, r.h * new / size),
+                size: new,
+            }
+        }
+        (Shape::Panel { rect: r, size }, _) => Shape::Panel {
+            rect: Rect::from_center(inside(r.center() + d), r.w, r.h),
+            size: *size,
+        },
         (Shape::Pair(a, b), Grip::First) => Shape::Pair(inside(*a + d), *b),
         (Shape::Pair(a, b), Grip::Second) => Shape::Pair(*a, inside(*b + d)),
         (Shape::Pair(a, b), _) => Shape::Pair(inside(*a + d), inside(*b + d)),
@@ -314,6 +374,7 @@ mod tests {
         let frame = Frame {
             width: 1000,
             height: 500,
+            panels: vec![],
             layers: vec![
                 Draw::Video(Video {
                     blur: 30.0,
@@ -369,6 +430,7 @@ mod tests {
                     width: 1000,
                     height: 500,
                     layers,
+                    panels: vec![],
                 },
                 Some(&take()),
             );
@@ -381,7 +443,7 @@ mod tests {
             &Frame {
                 width: 10,
                 height: 10,
-                layers: vec![],
+                ..Default::default()
             },
             None,
         );

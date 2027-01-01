@@ -16,6 +16,7 @@ mod draw;
 mod ease;
 mod face;
 mod graphics;
+mod highlight;
 mod ink;
 mod keys;
 mod overlays;
@@ -35,7 +36,7 @@ pub use draw::*;
 use crate::captions::Cue;
 use crate::geom::{Rect, Vec2};
 use crate::model::{
-    Anchor, CameraLayout, Card, ClipSource, Id, Overlay, OverlayKind, Project, Span, Take, ZoomFocus,
+    Anchor, CameraLayout, Card, ClipSource, Id, Overlay, OverlayKind, Project, Space, Span, Take, ZoomFocus,
 };
 use crate::motion::progress;
 use crate::runs::runs;
@@ -137,7 +138,7 @@ impl SceneContext {
             if matches!(o.kind, OverlayKind::Redact { .. }) {
                 ctx.redactions.push((o.clone(), hidden_ranges(&ctx.map, &o.span)));
             } else {
-                ctx.overlays.push((o.clone(), ctx.map.resolve(&o.span)));
+                ctx.overlays.push((o.clone(), ctx.map.shown(o)));
             }
         }
         ctx.redactions.retain(|o| !o.1.is_empty());
@@ -178,7 +179,7 @@ impl SceneContext {
                 v
             }
         };
-        overlays::canvas_overlays(self, t, &cv, &mut layers);
+        let panels = overlays::canvas_overlays(self, t, &cv, &mut layers);
         keys::draw(self, t, captions, &cv, &mut layers);
         if captions {
             captions::draw(self, t, &cv, &mut layers);
@@ -187,6 +188,7 @@ impl SceneContext {
             width,
             height,
             layers,
+            panels,
         }
     }
 
@@ -450,10 +452,37 @@ impl SceneContext {
     /// Area taken by the floating camera while `during` lasts. It ignores the zoom, when it is only smaller, so
     /// that what stays clear of it does not move.
     fn bubble_over(&self, during: TimeRange, cv: &Canvas) -> Option<Rect> {
+        self.bubbles(during, cv).into_iter().reduce(xform::union)
+    }
+    /// The same, with each of the places that it has in that time.
+    fn bubbles(&self, during: TimeRange, cv: &Canvas) -> Vec<Rect> {
+        // Under a highlight that takes the whole picture there is no camera to keep clear of.
+        let hides = |(o, ranges): &(Overlay, Vec<TimeRange>)| {
+            matches!(&o.kind, OverlayKind::Highlight(h) if h.full)
+                && ranges
+                    .iter()
+                    .any(|r| r.start <= during.start && during.end <= r.end)
+        };
+        if self.overlays.iter().any(hides) {
+            return vec![];
+        }
+        let mut all = vec![];
+        for c in self.stages(during, cv).filter_map(|s| s.cam) {
+            if c.bubble > 0.5 && !all.contains(&c.rect) {
+                all.push(c.rect);
+            }
+        }
+        all
+    }
+    /// Area taken by the recording while `during` lasts, where it is not under the whole camera. It ignores the zoom.
+    fn recording_over(&self, during: TimeRange, cv: &Canvas) -> Option<Rect> {
+        let covered = |s: &Stage| {
+            s.cam
+                .is_some_and(|c| c.bubble < 0.5 && c.rect.w * c.rect.h > 0.9 * cv.w * cv.h)
+        };
         self.stages(during, cv)
-            .filter_map(|s| s.cam)
-            .filter(|c| c.bubble > 0.5)
-            .map(|c| c.rect)
+            .filter(|s| !covered(s))
+            .map(|s| s.screen.rect)
             .reduce(xform::union)
     }
     /// The layout asked for at `t`, before anything is animated.
@@ -485,11 +514,117 @@ impl SceneContext {
                 .is_some_and(|c| xform::intersect(c.rect, seen).is_some())
         })
     }
+    /// Where the pointer is on the canvas, when the recording is shown.
+    fn pointer_on(&self, t: Us, cv: &Canvas) -> Option<Vec2> {
+        let i = self.segment_at(t)?;
+        let at = self.pointer.raw(&self.map, i, t)?;
+        Some(self.view(i, t, cv)?.at(at))
+    }
+    /// Where the face is on the canvas while the camera is more than a small picture over the screen. Without having
+    /// found one, it is where people put it.
+    fn face_on(&self, t: Us, cv: &Canvas) -> Option<Rect> {
+        let i = self.segment_at(t)?;
+        let cam = self
+            .view(i, t, cv)?
+            .cam
+            .filter(|c| c.bubble < 0.5 && c.opacity > 0.5)?;
+        let clip = self.clips.get(self.clip_of(i)?)?;
+        let ClipKind::Take(take) = clip.kind else {
+            return None;
+        };
+        let (take, style) = (self.project.takes.get(take)?, &self.project.camera);
+        let src = self.map.segments[i].to_source(t);
+        let face = self.faces_of(i).and_then(|f| f.at(src));
+        let Some(face) = face else {
+            return Some(cam.rect.sub(Rect::new(0.34, 0.12, 0.32, 0.62)));
+        };
+        let wanted = style.center_face.then_some(face);
+        let shape = cam.rect.w / cam.rect.h.max(1e-3);
+        let uv = camera::framing(take.camera_aspect(), shape, wanted, style.zoom);
+        let mut x = (face.x - uv.x) / uv.w;
+        if style.mirror {
+            x = 1.0 - x - face.w / uv.w;
+        }
+        let seen = Rect::new(x, (face.y - uv.y) / uv.h, face.w / uv.w, face.h / uv.h);
+        // With the hair and the neck.
+        Some(xform::grow(cam.rect.sub(seen), cam.rect.h * seen.h * 0.22))
+    }
+    /// What somebody put over the canvas in `during`, apart from the lower thirds.
+    fn placed(&self, during: TimeRange, cv: &Canvas) -> Vec<Rect> {
+        (self.overlays.iter())
+            .filter(|(o, ranges)| o.space == Space::Canvas && ranges.iter().any(|r| r.overlaps(&during)))
+            .flat_map(|(o, _)| taken(&o.kind))
+            .map(|(rect, around)| margin(cv.rect().sub(rect), around * cv.s))
+            .collect()
+    }
+    /// What somebody put over the recording in `during`, for [`pinned`](Self::pinned).
+    fn pins(&self, during: TimeRange) -> Vec<Pin<'_>> {
+        (self.overlays.iter())
+            .filter(|(o, ranges)| o.space == Space::Screen && ranges.iter().any(|r| r.overlaps(&during)))
+            .flat_map(|(o, ranges)| taken(&o.kind).into_iter().map(move |p| (ranges.as_slice(), p)))
+            .collect()
+    }
+    /// Where those are at `t`: they follow the zoom.
+    fn pinned(&self, pins: &[Pin], t: Us, cv: &Canvas) -> Vec<Rect> {
+        let there = |p: &&Pin| p.0.iter().any(|r| r.contains(t));
+        if !pins.iter().any(|p| there(&p)) {
+            return vec![];
+        }
+        let Some(view) = self.segment_at(t).and_then(|i| self.view(i, t, cv)) else {
+            return vec![];
+        };
+        pins.iter()
+            .filter(there)
+            .map(|(_, (rect, around))| margin(view.full.sub(*rect), *around * view.unit))
+            .collect()
+    }
     fn seam_at(&self, t: Us, cv: &Canvas) -> Option<f32> {
         self.stages(TimeRange::new(t, t + 1), cv)
             .next()
             .and_then(|s| s.seam)
     }
+}
+
+/// Something stuck to the recording: when, and one of the places it takes.
+type Pin<'a> = (&'a [TimeRange], (Rect, Vec2));
+
+/// The places that an element takes, 0..1 of its space, each with what there is around it as a fraction of the unit in
+/// which it is measured.
+fn taken(kind: &OverlayKind) -> Vec<(Rect, Vec2)> {
+    let around = |p: Vec2, by: Vec2| (Rect::new(p.x, p.y, 0.0, 0.0), by);
+    let between = |points: &mut dyn Iterator<Item = Vec2>, by: f32| {
+        let one = points.map(|p| Rect::new(p.x, p.y, 0.0, 0.0));
+        one.reduce(xform::union).map(|r| (r, Vec2::new(by, by)))
+    };
+    match kind {
+        OverlayKind::Text { rect, .. }
+        | OverlayKind::Image { rect, .. }
+        | OverlayKind::Outline { rect, .. }
+        | OverlayKind::Spotlight { rect, .. }
+        | OverlayKind::Motion { rect, .. } => vec![(*rect, Vec2::ZERO)],
+        // The label, and what it points at.
+        OverlayKind::Callout { at, label_at, .. } => vec![
+            around(*label_at, Vec2::new(0.15, 0.04)),
+            around(*at, Vec2::new(0.03, 0.03)),
+        ],
+        OverlayKind::Arrow { from, to, width, .. } => {
+            Vec::from_iter(between(&mut [*from, *to].into_iter(), width * 2.0))
+        }
+        OverlayKind::Step { at, .. } => vec![around(*at, Vec2::new(0.04, 0.04))],
+        OverlayKind::Ink { strokes } => {
+            let mut points = strokes.iter().flat_map(|s| &s.points).map(|p| p.at());
+            Vec::from_iter(between(&mut points, 0.01))
+        }
+        // These are everywhere, are seen through, or are asked for where they are drawn.
+        OverlayKind::Board { .. }
+        | OverlayKind::Redact { .. }
+        | OverlayKind::ProgressBar { .. }
+        | OverlayKind::LowerThird { .. }
+        | OverlayKind::Highlight(_) => vec![],
+    }
+}
+fn margin(r: Rect, by: Vec2) -> Rect {
+    Rect::new(r.x - by.x, r.y - by.y, r.w + 2.0 * by.x, r.h + 2.0 * by.y)
 }
 
 /// [`Take::without_camera`] in the finished video.

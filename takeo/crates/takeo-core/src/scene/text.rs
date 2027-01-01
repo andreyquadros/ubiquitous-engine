@@ -89,6 +89,8 @@ pub struct Type {
     pub weight: u16,
     pub size: f32,
     pub line_height: f32,
+    /// See [`TextBlock::tabular`].
+    pub tabular: bool,
 }
 impl Type {
     pub fn new(font: FontFamily, weight: u16, size: f32) -> Self {
@@ -97,13 +99,33 @@ impl Type {
             weight,
             size,
             line_height: 1.25,
+            tabular: false,
         }
     }
     pub fn lh(self, line_height: f32) -> Self {
         Self { line_height, ..self }
     }
+    pub fn tabular(self) -> Self {
+        Self {
+            tabular: true,
+            ..self
+        }
+    }
+    fn advance(&self, c: char) -> f32 {
+        let as_a_digit = c.is_ascii_digit() || matches!(c, '+' | '−' | '=' | '×');
+        match (self.font, c) {
+            (FontFamily::Inter, _) if self.tabular && (as_a_digit || "-*<>~±".contains(c)) => 0.65,
+            (FontFamily::Inter, '(' | ')' | '[' | ']' | '{' | '}') if self.tabular => 0.4,
+            (FontFamily::Inter, '.' | ',' | ':' | ';') if self.tabular => 0.27,
+            (FontFamily::Sora, _) if self.tabular && (as_a_digit || "$£¥€".contains(c)) => 0.68,
+            _ => advance(c, self.font, self.weight),
+        }
+    }
+    fn ems(&self, s: &str) -> f32 {
+        s.chars().map(|c| self.advance(c)).sum::<f32>() * SAFETY
+    }
     pub fn width(&self, s: &str) -> f32 {
-        width(s, self.font, self.weight, self.size)
+        self.ems(s) * self.size
     }
 }
 
@@ -125,7 +147,7 @@ const MAX_WORDS: usize = 400;
 /// of the size is cut with an ellipsis. Lines are balanced, so a title never leaves one word alone.
 pub fn fit<'a>(text: &'a str, ty: Type, max_w: f32, max_h: f32, max_lines: usize) -> Fitted<'a> {
     let (max_w, max_h, max_lines) = (max_w.max(1.0), max_h.max(1.0), max_lines.max(1));
-    let space = advance(' ', ty.font, ty.weight) * SAFETY;
+    let space = ty.ems(" ");
     // (word, width in ems, starts a paragraph)
     let mut words: Vec<(&str, f32, bool)> = vec![];
     for para in text.split('\n') {
@@ -133,8 +155,7 @@ pub fn fit<'a>(text: &'a str, ty: Type, max_w: f32, max_h: f32, max_lines: usize
         let glued = |c: char| c.is_whitespace() && c != '\u{a0}' && c != '\u{202f}';
         for (i, w) in para.split(glued).filter(|w| !w.is_empty()).enumerate() {
             if words.len() < MAX_WORDS {
-                let ems = width(w, ty.font, ty.weight, 1.0);
-                words.push((w, ems, i == 0 && !words.is_empty()));
+                words.push((w, ty.ems(w), i == 0 && !words.is_empty()));
             }
         }
     }
@@ -197,7 +218,7 @@ pub fn fit<'a>(text: &'a str, ty: Type, max_w: f32, max_h: f32, max_lines: usize
         if let Some(last) = lines.last_mut() {
             let (mut n, mut line) = (0, 0.0);
             for w in last.iter() {
-                line += width(w, ty.font, ty.weight, 1.0) + space;
+                line += ty.ems(w) + space;
                 if line + 1.1 > max_w / size && n > 0 {
                     break;
                 }
@@ -206,6 +227,12 @@ pub fn fit<'a>(text: &'a str, ty: Type, max_w: f32, max_h: f32, max_lines: usize
             last.truncate(n);
             last.push("…");
         }
+        let across = |l: &Vec<&str>| {
+            l.iter().map(|w| ty.ems(w)).sum::<f32>() + space * l.len().saturating_sub(1) as f32
+        };
+        widest = lines.iter().map(across).fold(0.0, f32::max);
+        // After a word that takes all the room there is none for the ellipsis.
+        size = size.min(max_w / widest.max(0.01));
     }
     let ty = Type { size, ..ty };
     Fitted {
@@ -260,6 +287,7 @@ impl Fitted<'_> {
             font: self.ty.font,
             size: self.ty.size,
             line_height: self.ty.line_height,
+            tabular: self.ty.tabular,
             align,
             valign: VAlign::Middle,
             ..TextBlock::default()
@@ -315,6 +343,19 @@ mod tests {
         let t = "palavra ".repeat(200_000);
         let f = fit(&t, ty(50.0), 300.0, 120.0, 2);
         assert!(f.lines.len() <= 2 && f.lines.last().unwrap().last() == Some(&"…"));
+        // What is written is as wide as it says, for a box around it.
+        for (t, room) in [
+            (
+                "um dois três quatro cinco seis sete oito nove dez onze doze",
+                330.0,
+            ),
+            ("Inconstitucionalissimamente falando de tudo que há", 250.0),
+        ] {
+            let f = fit(t, ty(50.0), room, 60.0, 1);
+            let wide = f.ty.width(&f.lines[0].join(" "));
+            assert_eq!(f.lines[0].last(), Some(&"…"));
+            assert!((f.w - wide).abs() < 0.5 && wide <= room + 0.5, "{f:?} {wide}");
+        }
         assert!(fit("", ty(50.0), 300.0, 100.0, 2).is_empty());
         assert!(fit("a\n\n\nb", ty(50.0), 300.0, 1000.0, 9).lines.len() == 2);
         let _ = fit("x", ty(0.0), 0.0, f32::NAN, 0);

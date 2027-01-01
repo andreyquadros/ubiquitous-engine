@@ -4,12 +4,15 @@
 //! Order matters: words and pauses are cut first, then the timeline is measured, and only then the zooms and the
 //! camera are placed, because how long something stays on screen is what the viewer perceives.
 
+mod peaks;
 mod speech;
 mod talk;
 #[cfg(test)]
 mod tests;
 mod zoom;
 
+pub(crate) use peaks::reword;
+pub use peaks::{numbers_were_said, tell_secrets, tells_a_secret, NoRoom, Stage};
 pub(crate) use speech::ends_sentence;
 pub use speech::levels_from_pcm;
 pub use talk::{still_stretches, uncover};
@@ -50,6 +53,8 @@ pub struct AutoEditOptions {
     pub talk_after: Us,
     /// The recording takes the whole canvas while a slide show or a player covered the display.
     pub full_screen: bool,
+    /// The main points of what is said, as animated words, numbers and lists.
+    pub highlights: bool,
     pub music: bool,
 }
 impl Default for AutoEditOptions {
@@ -70,6 +75,7 @@ impl Default for AutoEditOptions {
             talk_full: true,
             talk_after: 8 * SEC,
             full_screen: true,
+            highlights: true,
             music: false,
         }
     }
@@ -115,6 +121,9 @@ pub struct AutoEditReport {
     /// Moments at which the camera takes the whole picture.
     #[serde(default)]
     pub camera: usize,
+    /// Main points that became an animation.
+    #[serde(default)]
+    pub highlights: usize,
     /// What was deliberately left undone and why, ready to show.
     #[serde(default)]
     pub warnings: Vec<String>,
@@ -169,6 +178,17 @@ fn edit(
         edit_clip(clip, plan, opts, &mut report);
     }
     put_cards(project, opts);
+    // Whoever switches them off wants none that nobody made by hand, and the AI is told not to look at them. The
+    // camera is not to be planned around them either.
+    if !opts.highlights {
+        let highlight = |o: &Overlay| matches!(o.kind, OverlayKind::Highlight(_));
+        project
+            .overlays
+            .retain(|o| o.origin == Origin::Manual || !highlight(o));
+    }
+    if !opts.zooms {
+        project.zooms.retain(|z| z.origin == Origin::Manual);
+    }
 
     let map = TimelineMap::new(project);
     keep_music(&mut project.music, before, map.duration);
@@ -179,13 +199,15 @@ fn edit(
     let full = full_spans(project, analyses, opts);
     let aside = steps_aside(project, &map, &runs, &plans, (&layouts, &zooms, &full), opts);
     layouts.extend(once_filmed(project, &map, aside));
+    let highlights = peaks::highlights(project, &map, &runs, (&plans, analyses), &layouts, opts);
+    report.highlights = highlights.len();
+    let drawn = [drawings(project, analyses), highlights].concat();
     let music = music_bed(project, &map, opts);
     report.edited = runs.iter().map(|r| r.out.len()).sum();
     report.zooms = zooms.len();
 
     replace_auto(&mut project.camera_spans, layouts, |s| (&mut s.id, s.origin));
     replace_auto(&mut project.full_spans, full, |s| (&mut s.id, s.origin));
-    let drawn = drawings(project, analyses);
     replace_auto(&mut project.overlays, drawn, |o| (&mut o.id, o.origin));
     replace_auto(&mut project.zooms, zooms, |z| (&mut z.id, z.origin));
     replace_auto(&mut project.music, music, |m| (&mut m.id, m.origin));
@@ -392,6 +414,8 @@ fn edit_clip(clip: &mut Clip, plan: &TakePlan, o: &AutoEditOptions, report: &mut
 // --------------------------------------------------------------------------------------------- cards
 
 const OPENING: &str = "auto-opening-";
+/// One that the AI wrote: it stays when the edit runs again without the AI.
+const AI_OPENING: &str = "auto-opening-ai-";
 const CLOSING: &str = "auto-closing-";
 /// From the opening card to the recording.
 const CARD_TRANSITION: Transition = Transition {
@@ -411,6 +435,24 @@ fn card_id(prefix: &str, c: &Clip) -> Id {
 fn is_card(c: Option<&Clip>) -> bool {
     c.is_some_and(|c| c.take_id().is_none())
 }
+fn signed_by_ai(c: &Clip) -> bool {
+    c.id == card_id(AI_OPENING, c)
+}
+/// Whether nobody changed this opening since the automatic edit or the AI wrote it.
+pub fn untouched_opening(c: &Clip) -> bool {
+    c.id == card_id(OPENING, c) || signed_by_ai(c)
+}
+/// Marks an opening as written by the AI.
+pub fn sign_opening(c: &mut Clip) {
+    c.id = card_id(AI_OPENING, c);
+}
+/// Whether the AI may write the opening: one that the person changed, or moved, is theirs.
+pub fn opening_is_free(p: &Project) -> bool {
+    match p.clips.first() {
+        Some(c) if c.take_id().is_none() => untouched_opening(c),
+        _ => !p.clips.iter().any(|c| c.id.starts_with(OPENING)),
+    }
+}
 
 fn put_cards(p: &mut Project, o: &AutoEditOptions) {
     if !p.clips.iter().any(|c| c.take_id().is_some()) {
@@ -419,7 +461,7 @@ fn put_cards(p: &mut Project, o: &AutoEditOptions) {
     let had_opening = p
         .clips
         .first()
-        .is_some_and(|c| c.id == card_id(OPENING, c))
+        .is_some_and(|c| c.id == card_id(OPENING, c) || !o.opening_card && signed_by_ai(c))
         .then(|| p.clips.remove(0))
         .is_some();
     if p.clips.last().is_some_and(|c| c.id == card_id(CLOSING, c)) {

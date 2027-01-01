@@ -847,6 +847,59 @@ fn lists_have_a_limit() {
 
 // ------------------------------------------------------------------------------------------------ text
 
+/// Only so much can be read, and an icon that does not exist is no reason to lose the words.
+#[test]
+fn a_highlight_keeps_what_fits() {
+    let mut p = project();
+    let put = |p: &mut Project, h: Highlight| {
+        let o = Overlay {
+            id: "h".into(),
+            kind: OverlayKind::Highlight(h),
+            ..text_overlay("")
+        };
+        ok(p, put_overlay(o));
+        let Some(OverlayKind::Highlight(h)) = p.overlays.iter().find(|o| o.id == "h").map(|o| &o.kind) else {
+            unreachable!()
+        };
+        h.clone()
+    };
+    let lines = |n: usize| vec!["linha"; n].join("\n");
+    let h = put(
+        &mut p,
+        Highlight {
+            kicker: "a\nb".into(),
+            text: lines(20),
+            detail: lines(20),
+            icon: "não existe".into(),
+            size: 90.0,
+            at: Some(Vec2::new(-3.0, 7.0)),
+            beats: vec![-1, i64::MAX, i64::MIN],
+            ..Highlight::default()
+        },
+    );
+    assert_eq!((h.kicker.as_str(), h.icon.as_str()), ("a b", ""));
+    assert_eq!((h.text, h.detail), (lines(8), lines(2)));
+    assert_eq!((h.size, h.at), (2.5, Some(Vec2::new(0.0, 1.0))));
+    assert_eq!(h.beats, [-1, MAX_TIME, -MAX_TIME]);
+    let long = "palavra ".repeat(200);
+    let h = put(
+        &mut p,
+        Highlight {
+            kicker: long.clone(),
+            text: long.clone(),
+            detail: long,
+            icon: "check".into(),
+            ..Highlight::default()
+        },
+    );
+    let n = |s: &str| s.chars().count();
+    assert!(
+        n(&h.kicker) <= 60 && n(&h.text) <= 300 && n(&h.detail) <= 160,
+        "{h:?}"
+    );
+    assert_eq!(h.icon, "check");
+}
+
 #[test]
 fn text_is_cleaned() {
     assert_eq!(clean_text("a\u{202E}b\u{200B}\u{7}c\u{2066}", 99, 9), "abc");
@@ -1482,7 +1535,7 @@ impl Rng {
         }
     }
     fn overlay(&mut self, p: &Project) -> Overlay {
-        let kind = match self.below(11) {
+        let kind = match self.below(12) {
             0 => OverlayKind::Text {
                 rect: self.rect(),
                 text: self.text(),
@@ -1535,6 +1588,25 @@ impl Rng {
                 top: false,
                 color: Some(self.color()),
             },
+            10 => OverlayKind::Highlight(Highlight {
+                look: self.pick(&[
+                    HighlightLook::Phrase,
+                    HighlightLook::Number,
+                    HighlightLook::List,
+                    HighlightLook::Compare,
+                ]),
+                kicker: self.text(),
+                text: self.text(),
+                detail: self.text(),
+                icon: self.pick(&["check", "", "../check"]).into(),
+                full: self.chance(2),
+                at: self.chance(2).then(|| self.vec2()),
+                size: self.f(),
+                color: Some(self.color()),
+                beats: (0..if self.chance(60) { 400 } else { self.below(9) })
+                    .map(|_| self.time())
+                    .collect(),
+            }),
             _ => OverlayKind::Motion {
                 rect: self.rect(),
                 scene: MotionScene {
@@ -1828,6 +1900,14 @@ fn assert_sane(p: &Project) {
             for l in &scene.layers {
                 assert!(l.position.len() <= 256 && l.position.is_sorted_by(|a, b| a.t <= b.t));
             }
+        }
+        if let OverlayKind::Highlight(h) = &o.kind {
+            assert!(h.icon.is_empty() || h.icon == "check", "{:?}", h.icon);
+            assert!((0.4..=2.5).contains(&h.size), "{}", h.size);
+            assert!(h
+                .at
+                .is_none_or(|v| (0.0..=1.0).contains(&v.x) && (0.0..=1.0).contains(&v.y)));
+            assert!(h.beats.len() <= 300 && h.beats.iter().all(|b| (-MAX_TIME..=MAX_TIME).contains(b)));
         }
     }
     for m in &p.music {

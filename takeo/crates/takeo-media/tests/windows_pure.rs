@@ -8,3 +8,5 @@ mod mp4;
 mod pcm;
 #[path = "../src/windows/pixels.rs"]
 mod pixels;
+#[path = "../src/windows/watch.rs"]
+mod watch;

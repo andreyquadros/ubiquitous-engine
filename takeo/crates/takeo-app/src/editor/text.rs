@@ -59,6 +59,7 @@ crate::messages! {
 
     // --- what can be on the video
     ElText: "Texto", "Text";
+    ElHighlight: "Destaque", "Highlight";
     ElLowerThird: "Nome e cargo", "Name and role";
     ElCallout: "Balão", "Callout";
     ElArrow: "Seta", "Arrow";
@@ -73,6 +74,7 @@ crate::messages! {
     ElMotion: "Animação", "Animation";
     ElZoom: "Zoom", "Zoom";
     NewText: "Seu texto", "Your text";
+    NewHighlight: "Uma frase para *não esquecer*", "One thing *to remember*";
     NewName: "Seu nome", "Your name";
     NewRole: "O que você faz", "What you do";
     NewCallout: "Olhe aqui", "Look here";
@@ -363,6 +365,22 @@ crate::messages! {
     MotionNeedsAi: "Descreva uma animação e ela é criada para o seu vídeo. Precisa da inteligência artificial ligada.", "Describe an animation and it is made for your video. Needs artificial intelligence turned on.";
     MotionNote: "Mova e redimensione na prévia.", "Move and resize it on the preview.";
     DrawingMotion: "Criando a animação", "Creating the animation";
+    HlPhrase: "Frase", "Sentence";
+    HlList: "Lista", "List";
+    HlCompare: "Comparação", "Comparison";
+    HlMarks: "As palavras entre *asteriscos* ganham a cor.", "Words between *asterisks* get the color.";
+    HlItems: "Itens, um por linha", "Items, one per line";
+    HlBefore: "Antes", "Before";
+    HlAfter: "Depois", "After";
+    HlDetail: "Linha de baixo", "Line below";
+    HlIcon: "Ícone", "Icon";
+    HlNoIcon: "Sem ícone", "No icon";
+    HlPlace: "Lugar", "Place";
+    HlFull: "Ocupar o vídeo inteiro", "Fill the whole picture";
+    HlFullHint: "A imagem fica desfocada atrás.", "The picture stays behind it, out of focus.";
+    HlPlaceFound: "Está onde cobre menos a imagem. Arraste na prévia para mudar.", "It is where it covers the picture the least. Drag it on the preview to change that.";
+    HlPlaceFind: "Voltar ao lugar automático", "Back to the automatic place";
+    HlMoves: "Animado", "Animated";
     Bold: "Negrito", "Bold";
     AlignLabel: "Alinhamento", "Alignment";
     AlignLeft: "Esquerda", "Left";
@@ -511,12 +529,12 @@ crate::messages! {
     AssistantOffRest: "Todo o resto do Takeo funciona sem ela.", "Everything else in Takeo works without it.";
 
     // --- automatic edit
-    AutoIntro: "O Takeo monta o vídeo por você: corta, aproxima, legenda e dá o acabamento.", "Takeo puts the video together for you: it cuts, zooms, captions and finishes it.";
+    AutoIntro: "O Takeo monta o vídeo por você: corta, aproxima, legenda, anima os pontos principais e dá o acabamento.", "Takeo puts the video together for you: it cuts, zooms, adds captions, animates the main points and gives it a finish.";
     OptRhythm: "Ritmo dos cortes", "Rhythm of the cuts";
     AutoNote: "Algum pedido especial?", "Any special request?";
     AutoNoteHint: "Ex.: mais dinâmico, para iniciantes", "E.g. more dynamic, for beginners";
     AutoBegin: "Editar o vídeo", "Edit the video";
-    AutoKeeps: "O que você fez à mão fica.", "What you did by hand stays.";
+    AutoKeeps: "Seus cortes e mudanças ficam; zooms e elementos apagados podem voltar.", "Your cuts and changes stay; deleted zooms and elements can come back.";
     AutoRunning: "Editando o vídeo", "Editing the video";
     AutoRunningHint: "Você pode cancelar: nada muda até terminar.", "You can cancel: nothing changes until it ends.";
     StageAnalyze: "Analisar som e movimentos", "Analyze sound and movements";
@@ -539,6 +557,8 @@ crate::messages! {
     DidFasts: "{n} esperas aceleradas", "{n} waits sped up";
     DidZoom: "1 zoom criado", "1 zoom created";
     DidZooms: "{n} zooms criados", "{n} zooms created";
+    DidHighlight: "1 destaque animado: confira o que ele diz", "1 animated highlight: check what it says";
+    DidHighlights: "{n} destaques animados: confira o que cada um diz", "{n} animated highlights: check what each one says";
     SeeResult: "Assistir", "Watch it";
 
     // --- export

@@ -30,3 +30,7 @@ wgpu.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[[test]]
+name = "voice"
+harness = false

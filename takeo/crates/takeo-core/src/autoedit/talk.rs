@@ -1,5 +1,6 @@
-//! The moments at which the person only talks: nobody touches anything, nothing happens on the screen by itself and
-//! nobody points at it with words. There is nothing to see then but who talks, so the camera takes the picture.
+//! The moments at which the person only talks: nobody touches anything, nothing happens on the screen by
+//! itself and nobody points at it with words. There is nothing to see then but who talks, so the camera takes
+//! the picture.
 //!
 //! They are measured on the TIMELINE, where a pause that was cut does not exist, and written in take time.
 
@@ -24,9 +25,9 @@ const RESTLESS: Us = 4 * SEC;
 /// Someone who says nothing for this long is not talking, when the pause was left in the video.
 const SILENT: Us = 5 * SEC;
 
-/// The moments of a run, in take time and in order. `placed` is what the person put on the screen and `before` since
-/// when the screen is back from the last moment, both on the timeline.
-/// A run that opens or closes the video deserves the camera for a short hello or goodbye too.
+/// The moments of a run, in take time and in order. `placed` is what the person put on the screen and `before`
+/// since when the screen is back from the last moment, both on the timeline. A run that opens or closes the
+/// video deserves the camera for a short hello or goodbye too.
 pub(super) fn moments(
     r: &Run,
     (take, t): (&Take, &TakePlan),
@@ -50,7 +51,8 @@ pub(super) fn moments(
     };
     let mut done = t.activity.done.clone();
     if closing || r.src.end >= take.duration {
-        // The hand that reaches for the stop button after the last word does not count, unless it still does something.
+        // The hand that reaches for the stop button after the last word does not count, unless it still does
+        // something.
         done.retain(|a| a.start < last.end || t.activity.is_used(*a));
     }
     // Before the microphone nobody knows whether they were talking.
@@ -154,9 +156,12 @@ fn said_at(t: &TakePlan, src: Us) -> Option<TimeRange> {
 /// What the telemetry says that is there to be seen although nobody touches anything: slides, the whiteboard, a
 /// drawing until it goes, and where a zoom was asked for.
 pub(super) fn shown(take: &Take, t: &Telemetry) -> Vec<TimeRange> {
-    let mut v = presentations(take, t);
+    [presentations(take, t), drawn(take, t)].concat()
+}
+/// The same without the slides.
+pub(super) fn drawn(take: &Take, t: &Telemetry) -> Vec<TimeRange> {
     let drawn = crate::ink::overlays(&take.id, take.duration, t);
-    v.extend(drawn.iter().map(|o| o.span.range()));
+    let mut v: Vec<_> = drawn.iter().map(|o| o.span.range()).collect();
     v.extend(t.marks.iter().map(|m| TimeRange::new(m - 400 * MS, m + 2 * SEC)));
     v
 }
@@ -182,8 +187,9 @@ pub fn still_stretches(take: &Take, a: &TakeAnalysis, o: &AutoEditOptions) -> Ve
     v
 }
 
-/// What goes before `new` for what it puts on the screen to be seen: where the camera has the whole picture, it gives it
-/// back for as long as that lasts. What is left of a moment of the camera stays, as automatic as it was.
+/// What goes before `new` for what it puts on the screen to be seen: where the camera has the whole picture,
+/// it gives it back for as long as that lasts. What is left of a moment of the camera stays, as automatic as
+/// it was.
 pub fn uncover(p: &Project, map: &TimelineMap, new: &EditOp) -> Vec<EditOp> {
     let new = match new {
         EditOp::PutZoom { zoom } => &zoom.span,
@@ -229,9 +235,10 @@ pub(super) fn sentences<'a>(words: &'a [&'a Spoken]) -> impl Iterator<Item = &'a
     words.chunk_by(|a, b| !a.ends && b.at.start - a.at.end < PAUSE)
 }
 
-/// What people say when there is something to look at, by language: expressions between "/", in which `a|b` is one
-/// word or the other. Only whole expressions: "aqui" and "here" are said all the time without pointing at anything,
-/// "olha só" is how a sentence begins, "neste vídeo" how a lesson does and "aqui embaixo" how it ends.
+/// What people say when there is something to look at, by language: expressions between "/", in which `a|b` is
+/// one word or the other. Only whole expressions: "aqui" and "here" are said all the time without pointing at
+/// anything, "olha só" is how a sentence begins, "neste vídeo" how a lesson does and "aqui embaixo" how it
+/// ends.
 const POINTING: [&str; 3] = [
     // Portuguese
     "vocês|você|gente|como|já podem|pode|conseguem|consegue ver|observar|notar|enxergar / \
@@ -259,26 +266,16 @@ const POINTING: [&str; 3] = [
      nesses|nestes|esses|estes gráficos|slides|botões|mapas|desenhos|textos|ícones / \
      nessas|nestas|essas|estas tabelas|imagens|figuras|fotos|linhas|colunas|equações",
     // English
-    "you can|could see|notice / \
-     as you see / \
-     as we can see / \
-     is|are right here / \
-     look at|here|how / \
-     take|have a look / \
-     notice that|how|the|this / \
-     the|my|this|your|on screen / \
-     here you|we have|see / \
-     this|that|these chart|charts|graph|table|slide|picture|image|figure|diagram|button|page|window|map|menu|code|\
-     line|row|column|list|equation|file / \
-     top|bottom|upper|lower left|right",
+    "you can|could see|notice / as you see / as we can see / is|are right here / look at|here|how / take|\
+     have a look / notice that|how|the|this / the|my|this|your|on screen / here you|we have|see / this|that|\
+     these chart|charts|graph|table|slide|picture|image|figure|diagram|button|page|window|map|menu|code|\
+     line|row|column|list|equation|file / top|bottom|upper|lower left|right",
     // Spanish
-    "pueden|puedes|podemos|podéis ver|observar|notar / \
-     como ven|ves|vemos|veis / \
-     la|mi|esta|tu pantalla / \
-     miren|mirad|mira|mire|fíjense|fíjate|fijaos|observen este|esta|esto|aquí|cómo|la|el|en / \
-     aquí tenemos|vemos|está|están / \
-     este|ese gráfico|botón|menú|mapa|diagrama|dibujo|esquema|código|texto|icono / \
-     esta|esa tabla|gráfica|imagen|figura|diapositiva|hoja|página|ventana|foto|fórmula|línea|columna|lista|ecuación",
+    "pueden|puedes|podemos|podéis ver|observar|notar / como ven|ves|vemos|veis / la|mi|esta|tu pantalla / \
+     miren|mirad|mira|mire|fíjense|fíjate|fijaos|observen este|esta|esto|aquí|cómo|la|el|en / aquí tenemos|\
+     vemos|está|están / este|ese gráfico|botón|menú|mapa|diagrama|dibujo|esquema|código|texto|icono / esta|\
+     esa tabla|gráfica|imagen|figura|diapositiva|hoja|página|ventana|foto|fórmula|línea|columna|lista|\
+     ecuación",
 ];
 
 /// When the person points at the screen with words: that sentence, and a while to look.

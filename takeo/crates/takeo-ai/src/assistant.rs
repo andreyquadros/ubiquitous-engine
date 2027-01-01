@@ -4,6 +4,7 @@
 //! automatic edit or the director again must not take it away.
 
 use crate::client::{Ask, Client, Effort, Stop, Tool, ToolResult, Turn};
+use crate::director::highlight::LONGEST_TEXT;
 use crate::director::{card_time, landscapes, reading_time, top_text, Apply};
 use crate::json::{self, clean, clean_lines, r1, text, token, tokens};
 use crate::snapshot::{replace_words, words_of, Snapshot};
@@ -11,8 +12,9 @@ use crate::{AiError, AssistantReply, ChatMessage, Result};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
-use takeo_core::autoedit::uncover;
+use takeo_core::autoedit::{tells_a_secret, uncover};
 use takeo_core::geom::{Color, Rect, Vec2};
+use takeo_core::icons;
 use takeo_core::model::*;
 use takeo_core::ops::EditOp;
 use takeo_core::time::{secs, to_secs, TimeRange, Us, MS, SEC};
@@ -149,6 +151,36 @@ fn tools() -> Vec<Tool> {
             ),
         ),
         tool(
+            "add_highlight",
+            "A motion graphic made of what is said at a main point of the video: a few words animated one by one, a \
+             number that counts up, a list that builds up, or two things side by side. Only numbers that were said or \
+             that the author gives, and nothing private (passwords, codes, the number of a document, a card or a \
+             phone). One at a time.",
+            schema(
+                &["start_s", "look", "text"],
+                &[
+                    start(),
+                    end(),
+                    ("look", one_of(&["phrase", "number", "list", "compare"], "")),
+                    (
+                        "text",
+                        string(
+                            "phrase: 9 words or fewer, the one that matters between *asterisks*. number: only the \
+                             number with its unit or currency. list: 2 to 6 short items, one per line. compare: two \
+                             lines, first what was or what it is not, which is struck out, and then what is.",
+                        ),
+                    ),
+                    ("kicker", string("Small line above, 4 words or fewer.")),
+                    ("detail", string("Small line below, 9 words or fewer.")),
+                    ("icon", one_of(&icons::names().collect::<Vec<_>>(), "What it is about.")),
+                    (
+                        "whole_picture",
+                        boolean("It takes the whole picture instead of a panel beside what is shown."),
+                    ),
+                ],
+            ),
+        ),
+        tool(
             "mark_area",
             "Outlines, highlights or hides a rectangle of the recording. Use blur for passwords and private data.",
             schema(
@@ -218,8 +250,12 @@ fn tools() -> Vec<Tool> {
                     ("id", string("Id from list_elements.")),
                     start(),
                     end(),
-                    ("text", string("New text or title.")),
-                    ("subtitle", string("")),
+                    (
+                        "text",
+                        string("New text or title. Of a highlight, all its lines, as in add_highlight."),
+                    ),
+                    ("subtitle", string("The second line: of a highlight, its detail.")),
+                    ("kicker", string("Only of a highlight: the small line above.")),
                     ("scale", number("Of a zoom.")),
                 ],
             ),
@@ -602,6 +638,7 @@ impl<'a> Desk<'a> {
     fn elements(&self) -> Value {
         let p = &self.doc;
         let mut out = vec![];
+        let mut written = HashMap::new();
         let mut add = |id: &str, kind: &str, r: Option<TimeRange>, text: String| {
             let mut v = json!({"id": id, "type": kind});
             match r {
@@ -616,10 +653,8 @@ impl<'a> Desk<'a> {
             }
             out.push(v);
         };
-        let whole = |span: &Span| {
-            let r = self.map.resolve(span);
-            Some(TimeRange::new(r.first()?.start, r.last()?.end))
-        };
+        let all = |r: Vec<TimeRange>| Some(TimeRange::new(r.first()?.start, r.last()?.end));
+        let whole = |span: &Span| all(self.map.resolve(span));
         for (i, c) in p.clips.iter().enumerate() {
             if let ClipSource::Card { card } = &c.source {
                 add(
@@ -650,8 +685,12 @@ impl<'a> Desk<'a> {
                 OverlayKind::Motion { .. } => ("motion_graphic", String::new()),
                 OverlayKind::Ink { .. } => ("drawing", String::new()),
                 OverlayKind::Board { .. } => ("whiteboard", String::new()),
+                OverlayKind::Highlight(h) => {
+                    written.insert(o.id.as_str(), h);
+                    ("highlight", String::new())
+                }
             };
-            add(&o.id, kind, whole(&o.span), text);
+            add(&o.id, kind, all(self.map.shown(o)), text);
         }
         for c in &p.chapters {
             let at = match &c.at.anchor {
@@ -681,6 +720,17 @@ impl<'a> Desk<'a> {
         }
         for f in &p.full_spans {
             add(&f.id, "full_screen", whole(&f.span), String::new());
+        }
+        // Whole and in its parts, which are the fields that change it.
+        for v in &mut out {
+            if let Some(h) = v["id"].as_str().and_then(|id| written.get(id)) {
+                v["look"] = json!(h.look);
+                for (name, text) in [("kicker", &h.kicker), ("text", &h.text), ("subtitle", &h.detail)] {
+                    if !text.is_empty() {
+                        v[name] = text.as_str().into();
+                    }
+                }
+            }
         }
         out.into()
     }
@@ -884,6 +934,7 @@ impl<'a> Desk<'a> {
                 self.commit_new(&span.id.clone(), EditOp::PutFullSpan { span })
             }
             "add_text" => self.add_text(v),
+            "add_highlight" => self.add_highlight(v),
             "mark_area" => {
                 let r = self.range(v)?;
                 let rect = area(v).ok_or("x, y, width and height must describe an area inside 0 to 1")?;
@@ -1135,6 +1186,56 @@ impl<'a> Desk<'a> {
         self.put_overlay(span, space, kind)
     }
 
+    fn add_highlight(&mut self, v: &Value) -> Done {
+        let look = parse(v, "look").ok_or("look is phrase, number, list or compare")?;
+        let what = Highlight {
+            look,
+            kicker: clean(text(v, "kicker"), 60),
+            text: highlight_text(look, text(v, "text"))?,
+            detail: clean(text(v, "detail"), 100),
+            icon: Some(text(v, "icon"))
+                .filter(|i| icons::strokes(i).is_some())
+                .unwrap_or_default()
+                .into(),
+            full: flag(v, "whole_picture").unwrap_or(false),
+            ..Highlight::default()
+        };
+        tells_no_secret(&what)?;
+        let start = seconds(v, "start_s").ok_or("start_s is missing")?;
+        if start >= self.then.1.duration {
+            return Err(format!("the video ends at {} s", r1(self.then.1.duration)).into());
+        }
+        let words = [&what.kicker, &what.text, &what.detail]
+            .map(|t| tokens(t).len())
+            .iter()
+            .sum();
+        let length = match seconds(v, "end_s") {
+            Some(e) if e > start => (e - start).max(1500 * MS),
+            _ => reading_time(words),
+        };
+        let span = self.point(self.now(start), length);
+        self.no_other_highlight(&span, "")?;
+        self.put_overlay(span, Space::Canvas, OverlayKind::Highlight(what))
+    }
+    /// Two at once take the attention from each other.
+    fn no_other_highlight(&self, span: &Span, but: &str) -> Result<(), String> {
+        let new = self.map.resolve(span);
+        for o in &self.doc.overlays {
+            if o.id == but || !matches!(o.kind, OverlayKind::Highlight(_)) {
+                continue;
+            }
+            let there = self.map.shown(o);
+            if let Some(r) = there.iter().find(|r| new.iter().any(|n| n.overlaps(r))) {
+                let (a, b) = (r1(r.start), r1(r.end));
+                return Err(format!(
+                    "the highlight {} is on the screen from {a} to {b} s: choose another time, or change or remove it",
+                    o.id
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn add_card(&mut self, v: &Value) -> Done {
         let title = clean(text(v, "title"), 90);
         if title.is_empty() {
@@ -1246,10 +1347,14 @@ impl<'a> Desk<'a> {
         } else if let Some(o) = self.doc.overlays.iter().find(|o| o.id == id) {
             let mut overlay = o.clone();
             if let Some(r) = moved(&o.span)? {
-                overlay.span = match o.span.anchor {
+                let span = match o.span.anchor {
                     Anchor::Take { .. } => self.map.anchor(r),
                     _ => self.point(r.start, r.len()),
                 };
+                if matches!(o.kind, OverlayKind::Highlight(_)) {
+                    self.no_other_highlight(&span, &o.id)?;
+                }
+                overlay.take_to(span);
             }
             match &mut overlay.kind {
                 OverlayKind::Text { text, .. } | OverlayKind::Callout { text, .. } => {
@@ -1260,6 +1365,21 @@ impl<'a> Desk<'a> {
                 } => {
                     *title = new_text.unwrap_or_else(|| title.clone());
                     *s = subtitle.unwrap_or_else(|| s.clone());
+                }
+                OverlayKind::Highlight(h) => {
+                    let was = h.clone();
+                    let new = text(v, "text");
+                    if !new.trim().is_empty() && new != h.text {
+                        h.text = highlight_text(h.look, new)?;
+                    }
+                    h.detail = subtitle.unwrap_or_else(|| h.detail.clone());
+                    if let Some(k) = v.get("kicker").and_then(Value::as_str) {
+                        h.kicker = clean(k, 60);
+                    }
+                    // What the author wrote by hand can still be moved.
+                    if *h != was {
+                        tells_no_secret(h)?;
+                    }
                 }
                 _ if new_text.is_some() => return Err("that element has no text".into()),
                 _ => {}
@@ -1466,6 +1586,42 @@ fn seconds(v: &Value, key: &str) -> Option<Us> {
 }
 fn flag(v: &Value, key: &str) -> Option<bool> {
     v.get(key)?.as_bool()
+}
+/// What a highlight says, in as many lines as its look has.
+fn highlight_text(look: HighlightLook, s: &str) -> Result<String, String> {
+    let lines: Vec<String> = match look {
+        HighlightLook::Phrase | HighlightLook::Number => vec![clean(s, 160)],
+        _ => s.split('\n').map(|l| clean(l, LONGEST_TEXT)).collect(),
+    };
+    let lines: Vec<String> = lines.into_iter().filter(|l| !tokens(l).is_empty()).collect();
+    let all = lines.join("\n");
+    Err(match look {
+        _ if all.is_empty() => "the text is empty".into(),
+        HighlightLook::Number if !all.contains(|c: char| c.is_ascii_digit()) => {
+            "a number is written in figures".into()
+        }
+        HighlightLook::Compare if lines.len() != 2 => {
+            "a comparison has two lines: what was, and what is".into()
+        }
+        HighlightLook::List if !(2..=8).contains(&lines.len()) => {
+            "a list has 2 to 8 items, one per line".into()
+        }
+        _ if all.chars().count() > LONGEST_TEXT => {
+            format!("too long to be read at a glance: {LONGEST_TEXT} characters at most in all the lines")
+        }
+        _ => return Ok(all),
+    })
+}
+/// The model may take the words from the recording, and there a password can be said aloud.
+fn tells_no_secret(h: &Highlight) -> Result<(), String> {
+    if tells_a_secret(&format!("{}\n{}\n{}", h.kicker, h.text, h.detail)) {
+        return Err(
+            "it would show a password, a code or the number of a document, a card or a phone; the author can write \
+             that by hand in the editor"
+                .into(),
+        );
+    }
+    Ok(())
 }
 fn parse<T: serde::de::DeserializeOwned>(v: &Value, key: &str) -> Option<T> {
     serde_json::from_value(v.get(key)?.clone()).ok()

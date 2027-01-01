@@ -706,6 +706,12 @@ fn round_off(p: &Painter, r: Rect) {
 }
 
 /// Whether single-key shortcuts may act: nobody is typing.
+/// The hand took something outside of the field that was being written: the keys, and what is undone, go with it.
+pub fn leave_field(ui: &Ui) {
+    if !keys_free(ui) {
+        ui.memory_mut(|m| m.stop_text_input());
+    }
+}
 pub fn keys_free(ui: &Ui) -> bool {
     !ui.ctx().text_edit_focused()
 }

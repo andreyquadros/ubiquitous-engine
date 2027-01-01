@@ -3,6 +3,7 @@
 use super::draw::*;
 use super::ease;
 use super::graphics;
+use super::highlight;
 use super::ink;
 use super::screen::redact;
 use super::text::{fit, Fitted, Type};
@@ -122,7 +123,7 @@ fn on_canvas(o: &Overlay) -> bool {
     o.space == Space::Canvas
         || matches!(
             o.kind,
-            OverlayKind::LowerThird { .. } | OverlayKind::ProgressBar { .. }
+            OverlayKind::LowerThird { .. } | OverlayKind::ProgressBar { .. } | OverlayKind::Highlight(_)
         )
 }
 
@@ -181,7 +182,9 @@ pub fn screen_overlays(ctx: &SceneContext, t: Us, place: &Place, out: &mut Vec<D
         }
     }
 }
-pub fn canvas_overlays(ctx: &SceneContext, t: Us, cv: &Canvas, out: &mut Vec<Draw>) {
+/// Returns the panels of the highlights.
+pub fn canvas_overlays(ctx: &SceneContext, t: Us, cv: &Canvas, out: &mut Vec<Draw>) -> Vec<Panel> {
+    let mut panels = vec![];
     let place = Place::canvas(cv);
     for (o, ranges) in &ctx.redactions {
         if o.space == Space::Canvas && ranges.iter().any(|r| r.contains(t)) {
@@ -191,8 +194,13 @@ pub fn canvas_overlays(ctx: &SceneContext, t: Us, cv: &Canvas, out: &mut Vec<Dra
         }
     }
     for (o, r) in active(ctx, t).filter(|(o, _)| on_canvas(o)) {
-        overlay(ctx, o, r, t, &place, out);
+        if let OverlayKind::Highlight(h) = &o.kind {
+            panels.extend(highlight::draw(ctx, o, h, r, t, cv, out));
+        } else {
+            overlay(ctx, o, r, t, &place, out);
+        }
     }
+    panels
 }
 
 fn overlay(ctx: &SceneContext, o: &Overlay, r: TimeRange, t: Us, place: &Place, out: &mut Vec<Draw>) {
@@ -347,6 +355,8 @@ fn overlay(ctx: &SceneContext, o: &Overlay, r: TimeRange, t: Us, place: &Place, 
             out.append(&mut v);
             return;
         }
+        // Always over the canvas, with an entry of its own and the time of each word.
+        OverlayKind::Highlight(_) => return,
         OverlayKind::Motion { rect, scene } => {
             let rect = place.area.sub(*rect);
             pivot = rect.center();

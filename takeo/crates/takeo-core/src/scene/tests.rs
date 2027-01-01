@@ -8,6 +8,8 @@ use crate::model::*;
 use crate::time::{secs, SEC};
 use std::time::Instant;
 
+mod highlight;
+
 const SIZES: [(Aspect, u32, u32); 4] = [
     (Aspect::Wide, 1920, 1080),
     (Aspect::Vertical, 1080, 1920),
@@ -1711,6 +1713,7 @@ fn key_badges_count_repetitions_and_stay_clear_of_captions() {
         &ctx,
         TimeRange::new(secs(29.7), secs(29.8)),
         &Size::new(1920, 1080),
+        4,
     ) {
         assert!(intersect(r, cap).is_none());
     }
@@ -1761,6 +1764,16 @@ fn every_overlay_appears_moves_with_its_space_and_leaves() {
                 top: true,
                 color: None,
             },
+            OverlayKind::Highlight(Highlight {
+                text: "Salve antes de fechar".into(),
+                ..Highlight::default()
+            }),
+            OverlayKind::Highlight(Highlight {
+                look: HighlightLook::Number,
+                text: "38%".into(),
+                full: true,
+                ..Highlight::default()
+            }),
             OverlayKind::Motion {
                 rect,
                 scene: demo::project()

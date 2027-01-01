@@ -105,6 +105,7 @@ pub fn camera_moments(
         closing_card: false,
         full_screen: false,
         music: false,
+        highlights: false,
         ..options.clone()
     };
     autoedit::auto_edit(&mut p, &analyses, &only);

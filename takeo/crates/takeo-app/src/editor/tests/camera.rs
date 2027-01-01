@@ -844,12 +844,6 @@ fn moment(id: &str, from: Us, to: Us, layout: CameraLayout, origin: Origin) -> C
         origin,
     }
 }
-impl Rig {
-    fn places(&mut self) -> geometry::Places {
-        let now = self.h.state_mut().e.preview.poll().frame.unwrap();
-        geometry::Places::of(&now, self.p().takes.first())
-    }
-}
 
 /// Whoever decides not to appear must not find their face over the whole picture in the finished video.
 #[test]

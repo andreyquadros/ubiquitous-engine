@@ -590,6 +590,7 @@ impl Timeline {
             }
         }
         if hand.is_some() {
+            kit::leave_field(ui);
             self.drag = hand;
         }
 

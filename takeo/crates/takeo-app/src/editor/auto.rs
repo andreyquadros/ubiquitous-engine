@@ -268,6 +268,7 @@ fn choices(ui: &mut Ui, o: &mut AutoEditOptions, camera: bool) {
         kit::switch(ui, t(K::Full), &mut o.full_screen);
         kit::switch(ui, t(K::Layouts), &mut o.camera_layouts);
         kit::switch(ui, t(K::Captions), &mut o.captions);
+        kit::switch(ui, t(K::Highlights), &mut o.highlights);
         kit::switch(ui, t(K::Opening), &mut o.opening_card);
     });
     if o.cut_silences {
@@ -374,6 +375,7 @@ fn summary(ui: &mut Ui, r: &AutoEditReport, said: &str, warnings: &[String]) {
         (r.sped_up, K::DidFast, K::DidFasts, ic::GAUGE),
         (r.zooms, K::DidZoom, K::DidZooms, ic::MAGNIFYING_GLASS_PLUS),
         (r.camera, K::DidCamera, K::DidCameras, ic::USER_RECTANGLE),
+        (r.highlights, K::DidHighlight, K::DidHighlights, ic::MEGAPHONE),
     ];
     for (n, one, many, icon) in facts.into_iter().filter(|f| f.0 > 0) {
         ui.horizontal(|ui| {

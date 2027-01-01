@@ -144,7 +144,7 @@ fn overlay_name(k: &OverlayKind) -> String {
         OverlayKind::Callout { text, .. } => format!("Chamada{}", quote(text)),
         OverlayKind::Arrow { .. } => "Seta".into(),
         OverlayKind::Outline { .. } => "Contorno".into(),
-        OverlayKind::Spotlight { .. } => "Destaque".into(),
+        OverlayKind::Spotlight { .. } => "Holofote".into(),
         OverlayKind::Redact { .. } => "Ocultar área".into(),
         OverlayKind::Image { .. } => "Imagem".into(),
         OverlayKind::Step { number, .. } => format!("Passo {number}"),
@@ -152,6 +152,7 @@ fn overlay_name(k: &OverlayKind) -> String {
         OverlayKind::Motion { .. } => "Animação".into(),
         OverlayKind::Ink { .. } => "Desenho".into(),
         OverlayKind::Board { .. } => "Quadro branco".into(),
+        OverlayKind::Highlight(h) => format!("Destaque animado{}", quote(&h.text.replace('*', ""))),
     }
 }
 fn layout_name(l: &CameraLayout) -> &'static str {

@@ -25,7 +25,25 @@ struct Raw {
     anchor: usize,
     p: f32,
     tokens: u32,
+    /// That every piece of it with letters is right.
+    whole: f32,
     segment: usize,
+}
+
+/// What was heard, and how sure the model is of each word on average, its marks too.
+#[derive(Default)]
+pub(crate) struct Heard {
+    pub words: Vec<Word>,
+    pub sure: Vec<f32>,
+}
+impl Heard {
+    pub fn extend(&mut self, more: Self) {
+        self.words.extend(more.words);
+        self.sure.extend(more.sure);
+    }
+    pub fn sure(&self) -> f32 {
+        self.sure.iter().sum::<f32>() / self.sure.len().max(1) as f32
+    }
 }
 
 fn samples(t: i64) -> usize {
@@ -35,7 +53,7 @@ fn us(samples: usize) -> Us {
     (samples as i64).saturating_mul(1_000_000) / RATE as i64
 }
 
-pub(crate) fn words(tokens: &[Token], chunk: &Chunk, lang: &str) -> Vec<Word> {
+pub(crate) fn words(tokens: &[Token], chunk: &Chunk, lang: &str) -> Heard {
     // Without spaces a whole sentence would be one word.
     let spaceless = matches!(lang, "zh" | "ja" | "yue" | "th" | "lo" | "my" | "km");
     let mut raw: Vec<Raw> = vec![];
@@ -55,6 +73,7 @@ pub(crate) fn words(tokens: &[Token], chunk: &Chunk, lang: &str) -> Vec<Word> {
                 anchor: end,
                 p: 0.0,
                 tokens: 0,
+                whole: 1.0,
                 segment: t.segment,
             });
         }
@@ -65,6 +84,11 @@ pub(crate) fn words(tokens: &[Token], chunk: &Chunk, lang: &str) -> Vec<Word> {
             w.end = end;
             w.p += t.p;
             w.tokens += 1;
+            // A comma that could be a full stop does not make the word another one. The half of a character does.
+            let text = String::from_utf8_lossy(t.bytes);
+            if text.contains(|c: char| c.is_alphanumeric() || c == '\u{fffd}') {
+                w.whole *= t.p;
+            }
         }
     }
 
@@ -92,16 +116,20 @@ pub(crate) fn words(tokens: &[Token], chunk: &Chunk, lang: &str) -> Vec<Word> {
     spread(&mut times);
 
     let closed = chunk.speech.last().is_some_and(|s| s.closes);
-    (0..out.len())
-        .map(|i| {
-            let (w, text) = &out[i];
-            Word {
-                confidence: (w.p / w.tokens.max(1) as f32).clamp(0.0, 1.0),
-                ends_segment: out.get(i + 1).map_or(closed, |(n, _)| n.segment != w.segment),
-                ..Word::new(text, us(times[i].0), us(times[i].1))
-            }
-        })
-        .collect()
+    let word = |i: usize| {
+        let (w, text) = &out[i];
+        Word {
+            // "Acacha" is two pieces that go well one after the other and one that does not: on average it would be
+            // as sure as a word that was heard well.
+            confidence: w.whole.clamp(0.0, 1.0),
+            ends_segment: out.get(i + 1).map_or(closed, |(n, _)| n.segment != w.segment),
+            ..Word::new(text, us(times[i].0), us(times[i].1))
+        }
+    };
+    Heard {
+        words: (0..out.len()).map(word).collect(),
+        sure: out.iter().map(|(w, _)| w.p / w.tokens.max(1) as f32).collect(),
+    }
 }
 
 /// Stretches of speech, a second or longer, where no word was written.
@@ -197,6 +225,11 @@ mod tests {
         assert_eq!(c.len(), 1);
         c.remove(0)
     }
+    fn heard(tokens: &[Token], chunk: &Chunk, lang: &str) -> Vec<Word> {
+        let h = words(tokens, chunk, lang);
+        assert_eq!(h.words.len(), h.sure.len());
+        h.words
+    }
     fn tok(text: &str, dtw: i64) -> Token<'_> {
         raw(text.as_bytes(), dtw, 0)
     }
@@ -217,7 +250,7 @@ mod tests {
     #[test]
     fn a_word_starts_where_the_previous_token_ended() {
         let c = one(&[(10 * S, 13 * S)]);
-        let w = words(
+        let w = heard(
             &[
                 tok(" Vamos", 60),
                 tok(" abrir", 110),
@@ -243,10 +276,38 @@ mod tests {
     }
 
     #[test]
+    fn a_word_is_as_sure_as_all_its_pieces() {
+        let c = one(&[(0, 5 * S)]);
+        let sure = |text: &'static str, p: f32| Token { p, ..tok(text, 100) };
+        let half = |b: &'static [u8], p: f32| Token { p, ..raw(b, 100, 0) };
+        let h = words(
+            &[
+                sure(" ac", 0.9),
+                sure("acha", 0.5),
+                sure(",", 0.2),
+                sure(" medida", 0.8),
+                sure(".", 0.4),
+                half(b" ", 1.0),
+                half(&"ã".as_bytes()[..1], 0.5),
+                half(&"ã".as_bytes()[1..], 0.5),
+            ],
+            &c,
+            "pt",
+        );
+        assert_eq!(texts(&h.words), ["acacha,", "medida.", "ã"]);
+        let all: Vec<_> = h.words.iter().map(|w| (w.confidence * 100.0).round()).collect();
+        assert_eq!(all, [45.0, 80.0, 25.0]);
+        // Of all that was written.
+        let all: Vec<_> = h.sure.iter().map(|p| (p * 100.0).round()).collect();
+        assert_eq!(all, [53.0, 60.0, 67.0]);
+        assert!((h.sure() - 0.6).abs() < 0.01, "{}", h.sure());
+    }
+
+    #[test]
     fn times_skip_the_silence_that_was_taken_out() {
         // 1 s of speech, ten of silence, 1 s of speech. In the chunk the second starts at 1.6 s.
         let c = one(&[(0, S), (11 * S, 12 * S)]);
-        let w = words(
+        let w = heard(
             &[
                 tok(" um", 50),
                 tok(" dois", 98),
@@ -264,7 +325,7 @@ mod tests {
     fn characters_divided_between_tokens_are_joined() {
         let c = one(&[(0, 5 * S)]);
         let a = "ação".as_bytes();
-        let w = words(
+        let w = heard(
             &[
                 raw(b" ", 10, 0),
                 raw(&a[..2], 20, 0),
@@ -277,21 +338,21 @@ mod tests {
         assert_eq!(texts(&w), ["ação", "já"]);
         // The second half opens a segment, or the language has no spaces: still the same character.
         let k = "日本".as_bytes();
-        let w = words(
+        let w = heard(
             &[raw(&k[..2], 10, 0), raw(&k[2..3], 20, 1), raw(&k[3..], 40, 1)],
             &c,
             "ja",
         );
         assert_eq!(texts(&w), ["日", "本"]);
         // Bytes that never become text do not travel.
-        let w = words(&[raw(&k[..2], 10, 0)], &c, "ja");
+        let w = heard(&[raw(&k[..2], 10, 0)], &c, "ja");
         assert!(w.is_empty(), "{w:?}");
     }
 
     #[test]
     fn what_is_not_said_is_left_out() {
         let c = one(&[(0, 5 * S)]);
-        let w = words(
+        let w = heard(
             &[
                 tok(" [Música]", 10),
                 tok(" -", 20),
@@ -313,7 +374,7 @@ mod tests {
             (7 * S, 7 * S + S / 2),
             (8 * S, 10 * S),
         ]);
-        let w = words(&[tok(" um", 100), tok(" dois", 200), tok(" três", 890)], &c, "pt");
+        let w = heard(&[tok(" um", 100), tok(" dois", 200), tok(" três", 890)], &c, "pt");
         // The half second in the middle is not worth another pass.
         assert_eq!(unheard(&c.speech, &w), [c.speech[1]], "{w:?}");
         assert_eq!(unheard(&c.speech, &[]).len(), 3);
@@ -331,7 +392,7 @@ mod tests {
             [200, 200, 200, 210, 420, 420],
         ] {
             let toks: Vec<_> = t.iter().map(|t| tok(" a", *t)).collect();
-            let w = words(&toks, &c, "pt");
+            let w = heard(&toks, &c, "pt");
             assert_eq!(w.len(), 6);
             for p in w.windows(2) {
                 assert!(p[0].end <= p[1].start, "{t:?} {w:?}");

@@ -232,10 +232,7 @@ fn spread(s: &Segment) -> Vec<Word> {
         .map(|w| {
             let from = done;
             done += w.chars().count();
-            Word {
-                confidence: 0.5,
-                ..Word::new(&clean(w, 80), at(from), at(done))
-            }
+            Word::new(&clean(w, 80), at(from), at(done))
         })
         .collect()
 }

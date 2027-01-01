@@ -239,15 +239,22 @@ fn apply_by(p: &mut Project, op: &EditOp, by: Origin) -> Result<(), OpError> {
         } => {
             let card = cleaned(card, |x| c.card(x))?;
             p.clips = track::insert_card(p, *index, card, *duration)?;
+            if by == Origin::Ai && *index == 0 {
+                crate::autoedit::sign_opening(&mut p.clips[0]);
+            }
         }
         EditOp::UpdateCard { id, card } => {
             let i = track::index_of(p, id)?;
             let new = cleaned(card, |x| c.card(x))?;
+            let untouched = crate::autoedit::untouched_opening(&p.clips[i]);
             match &mut p.clips[i].source {
                 ClipSource::Card { card } => *card = new,
                 ClipSource::Take { .. } => {
                     return Err(OpError::Invalid("este clipe não é um cartão".into()));
                 }
+            }
+            if by == Origin::Ai && untouched {
+                crate::autoedit::sign_opening(&mut p.clips[i]);
             }
         }
         EditOp::PutZoom { zoom } => put(p, &mut c, zoom, by)?,
@@ -279,7 +286,10 @@ fn apply_by(p: &mut Project, op: &EditOp, by: Origin) -> Result<(), OpError> {
                 .as_mut()
                 .and_then(|t| t.words.get_mut(*index))
                 .ok_or_else(|| OpError::NotFound("palavra da transcrição".into()))?;
-            w.text = word;
+            let old = std::mem::replace(&mut w.text, word);
+            // Who corrects it knows what was said.
+            w.confidence = 1.0;
+            crate::autoedit::reword(p, take, *index, &old);
         }
         EditOp::SetTranscript { take, transcript } => {
             let d = c.take_duration(take)?;

@@ -124,6 +124,8 @@ pub struct DirectorOptions {
     pub chapters: bool,
     pub tighten: bool,
     pub overlays: bool,
+    /// Motion graphics at the main points.
+    pub highlights: bool,
     pub zooms: bool,
     /// Free text: "deixe mais dinâmico, público iniciante".
     pub instructions: String,
@@ -135,6 +137,7 @@ impl Default for DirectorOptions {
             chapters: true,
             tighten: true,
             overlays: true,
+            highlights: true,
             zooms: true,
             instructions: String::new(),
         }
@@ -231,7 +234,8 @@ impl Ai {
     /// `takeo_core::ops::apply_ai` unless a test says otherwise.
     ///
     /// Running it again replaces the zooms, texts and chapters it had made (`Origin::Ai`), rewrites the opening
-    /// card and does not repeat its cuts, nor cut again what the person brought back.
+    /// card unless the person changed it, and does not repeat its cuts, nor cut again what the person brought
+    /// back.
     pub fn direct_with(
         &self,
         p: &Project,

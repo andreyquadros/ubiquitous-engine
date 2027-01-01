@@ -171,6 +171,19 @@ fn hesitations_go_and_words_that_look_like_them_stay() {
     assert_eq!(left(&cut("pt", words, 3.0)), "O menu, abre tipo isso.");
     let p = cut("pt", vec![w("Hum?", 0.5, 0.9), w("Sim.", 1.0, 1.4)], 1.6);
     assert_eq!(left(&p), "Hum? Sim.");
+    // and after a colon it is what was going to be told
+    let secret = |colon: &str| {
+        let mut words = talk(&[(colon, 0.2)]);
+        words.extend([
+            w("bueno,", 1.6, 2.0),
+            w("bonito", 2.6, 3.0),
+            w("y", 3.05, 3.15),
+            w("barato.", 3.2, 3.7),
+        ]);
+        left(&cut("es", words, 4.0))
+    };
+    assert_eq!(secret("El secreto es:"), "El secreto es: bueno, bonito y barato.");
+    assert_eq!(secret("Es rápido,"), "Es rápido, bonito y barato.");
 }
 #[test]
 fn restarts_go_and_rhetoric_stays() {
@@ -212,9 +225,13 @@ fn restarts_go_and_rhetoric_stays() {
         "Vamos lá, vamos lá, gente",
         "Eu te amo, eu te amo, viu",
         "Eu te amo. Eu te amo muito.",
+        // what was denied is not a first attempt
+        "Não é um plano ruim, é um plano ruim pra você",
     ] {
         assert_eq!(go("pt", &[(keep, 0.1)]), (keep.into(), 0));
     }
+    let keep = "It's not a bad plan here, a bad plan here is another thing";
+    assert_eq!(go("en", &[(keep, 0.1)]), (keep.into(), 0));
 }
 #[test]
 fn a_filler_said_during_a_click_stays() {
@@ -904,6 +921,19 @@ fn running_twice_changes_nothing() {
     assert_eq!(p.clips.len(), 1);
     assert!(p.clips[0].cuts.is_empty() && p.clips[0].speeds.is_empty() && p.clips[0].transition.is_none());
     assert_eq!(p.clips[0].range, fresh.clips[0].range);
+    // Those of the AI too, and never what somebody made.
+    p.zooms = [Origin::Ai, Origin::Manual]
+        .map(|origin| Zoom {
+            span: Span::take("t", secs(7.0), secs(10.0)),
+            origin,
+            ..Default::default()
+        })
+        .to_vec();
+    auto_edit(&mut p, &a, &off);
+    assert_eq!(
+        p.zooms.iter().map(|z| z.origin).collect::<Vec<_>>(),
+        [Origin::Manual]
+    );
 }
 #[test]
 fn what_the_person_decided_stays() {
@@ -1000,6 +1030,58 @@ fn cards_say_only_what_was_written() {
     p.name = Project::default().name;
     auto_edit(&mut p, &a, &o);
     assert_eq!(p.clips.len(), 1);
+}
+#[test]
+fn the_opening_of_the_ai_stays_until_it_is_switched_off() {
+    use crate::ops::{apply, apply_ai};
+    let on = AutoEditOptions::default();
+    let off = AutoEditOptions {
+        opening_card: false,
+        ..Default::default()
+    };
+    let write = |p: &Project, title: &str| EditOp::UpdateCard {
+        id: p.clips[0].id.clone(),
+        card: Card {
+            title: title.into(),
+            ..Default::default()
+        },
+    };
+    let title = |p: &Project| match &p.clips[0].source {
+        ClipSource::Card { card } => card.title.clone(),
+        ClipSource::Take { .. } => String::new(),
+    };
+    let (mut p, a) = rich();
+    auto_edit(&mut p, &a, &on);
+    let op = write(&p, "Da IA");
+    apply_ai(&mut p, &op).unwrap();
+    // the AI may have no connection now: what it wrote is better than the name of the project
+    auto_edit(&mut p, &a, &on);
+    assert_eq!((title(&p).as_str(), opening_is_free(&p)), ("Da IA", true));
+    let mut without = p.clone();
+    auto_edit(&mut without, &a, &off);
+    assert_eq!((title(&without).as_str(), without.clips.len()), ("", 1));
+    assert_eq!(without.clips[0].transition, None);
+    // one that it put in a video without opening
+    let card = Card {
+        title: "Outra".into(),
+        ..Default::default()
+    };
+    let op = EditOp::InsertCard {
+        index: 0,
+        card,
+        duration: 3 * SEC,
+    };
+    apply_ai(&mut without, &op).unwrap();
+    assert!(opening_is_free(&without));
+    auto_edit(&mut without, &a, &off);
+    assert_eq!(without.clips.len(), 1);
+    // changed by the person it is theirs
+    let op = write(&p, "Minha");
+    apply(&mut p, &op).unwrap();
+    for o in [&on, &off] {
+        auto_edit(&mut p, &a, o);
+        assert_eq!((title(&p).as_str(), opening_is_free(&p)), ("Minha", false));
+    }
 }
 
 // --------------------------------------------------------------------------------------------- camera
@@ -2370,6 +2452,29 @@ fn what_has_to_be_seen_is_not_hidden() {
             "{what}: {v:?}"
         );
     }
+    // A zoom of the AI goes away when they are switched off, and nothing is left of the room it had.
+    let (mut p, t) = lesson();
+    p.zooms = vec![Zoom {
+        span: span(),
+        origin: Origin::Ai,
+        ..Default::default()
+    }];
+    let telemetry = Some(t);
+    let a = TakeAnalysis {
+        telemetry,
+        ..Default::default()
+    };
+    let (a, off) = (
+        HashMap::from([("t".to_string(), a)]),
+        AutoEditOptions {
+            zooms: false,
+            ..talking()
+        },
+    );
+    auto_edit(&mut p, &a, &off);
+    let once = p.clone();
+    auto_edit(&mut p, &a, &off);
+    assert!(p.zooms.is_empty() && full(&once) == full(&p), "{:?}", full(&once));
     // Neither the beep of a message nor a title over the picture, and what is blurred is not there to be seen.
     let nothing: [(&str, Edit); 3] = [
         ("a beep", &|p, _, a| {

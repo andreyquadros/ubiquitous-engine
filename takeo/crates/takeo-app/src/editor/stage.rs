@@ -254,7 +254,7 @@ impl Stage {
             .p()
             .overlays
             .iter()
-            .filter(|o| map.resolve(&o.span).iter().any(|r| r.contains(d.playhead)))
+            .filter(|o| map.shown(o).iter().any(|r| r.contains(d.playhead)))
             .cloned()
             .collect();
         // Where the person takes the whole picture there is nothing to move, and a click is a click on the picture.
@@ -274,7 +274,7 @@ impl Stage {
                 .find(|o| d.sel == Sel::Overlay(o.id.clone()))
                 .and_then(|o| Some((o, space_of(o)?)))
             {
-                if let Some((g, c)) = grip_at(&geo::shape(&o.kind), space, p) {
+                if let Some((g, c)) = grip_at(&places.shape(o), space, p) {
                     under = Some((Target::Overlay(o.id.clone()), g, c));
                 }
             }
@@ -285,7 +285,7 @@ impl Stage {
             }
             if under.is_none() && d.tab == Tab::Camera {
                 if let Some(c) = camera {
-                    for (ex, ey) in [(-1i8, -1i8), (1, -1), (1, 1), (-1, 1)] {
+                    for (ex, ey) in geo::CORNERS {
                         if edge(c, ex, ey).distance(p) < REACH {
                             under = Some((Target::Camera, Grip::Edge(ex, ey), resize_icon(ex, ey)));
                         }
@@ -297,7 +297,7 @@ impl Stage {
                     .iter()
                     .rev()
                     .filter(|o| !matches!(o.kind, OverlayKind::Board { .. }))
-                    .find(|o| space_of(o).is_some_and(|s| hit(&geo::shape(&o.kind), s, p)))
+                    .find(|o| space_of(o).is_some_and(|s| hit(&places.shape(o), s, p)))
                     .map(|o| (Target::Overlay(o.id.clone()), Grip::Body, CursorIcon::Grab));
             }
             if under.is_none() && camera.is_some_and(|c| c.contains(p)) {
@@ -311,7 +311,7 @@ impl Stage {
                 Target::Overlay(id) if d.sel != Sel::Overlay(id.clone()) => on_screen
                     .iter()
                     .find(|o| o.id == *id)
-                    .and_then(|o| Some(bounds(&geo::shape(&o.kind), space_of(o)?))),
+                    .and_then(|o| Some(bounds(&places.shape(o), space_of(o)?))),
                 Target::Camera if d.tab != Tab::Camera => {
                     resp.clone().on_hover_text_at_pointer(t(K::DressCamera));
                     camera
@@ -325,6 +325,9 @@ impl Stage {
             }
         }
 
+        if resp.drag_started() {
+            kit::leave_field(ui);
+        }
         if resp.clicked() || resp.drag_started() {
             match &under {
                 Some((Target::Overlay(id), ..)) => {
@@ -371,14 +374,14 @@ impl Stage {
             if let Some(o) = d.p().overlays.iter().find(|o| o.id == *id) {
                 if on_screen.iter().any(|s| s.id == *id) {
                     if let Some(s) = space_of(o) {
-                        outline(&painter, &geo::shape(&o.kind), s);
+                        outline(&painter, &places.shape(o), s);
                     }
                 }
             }
         }
         if d.tab == Tab::Camera && matches!(d.sel, Sel::None | Sel::Camera(_)) {
             if let Some(c) = camera.filter(|c| c.width() < view.rect.width() * 0.95) {
-                box_with_grips(&painter, c, &[(-1, -1), (1, -1), (1, 1), (-1, 1)]);
+                box_with_grips(&painter, c, &geo::CORNERS);
             }
         }
         if let Some((_, f)) = self.focus(d, places, view) {
@@ -425,7 +428,7 @@ impl Stage {
             Target::Overlay(id) => {
                 let o = on_screen.iter().find(|o| o.id == *id)?;
                 let space = view.rect(places.space(geo::space_of(o))?);
-                (space, geo::shape(&o.kind), (0.0, 0.0))
+                (space, places.shape(o), (0.0, 0.0))
             }
             Target::Focus(_) => {
                 let f = self.focus(d, places, view)?.1;
@@ -476,9 +479,9 @@ impl Stage {
                     _ => CursorIcon::Grabbing,
                 });
                 let mut new = geo::moved(&hand.shape, hand.grip, delta);
-                if let (Shape::Box(r), Grip::Body, false) = (&new, hand.grip, free) {
+                if let (Some((r, _)), Grip::Body, false) = (new.sides(), hand.grip, free) {
                     let tol = geom::Vec2::new(7.0 / hand.space.width(), 7.0 / hand.space.height());
-                    let (by, gx, gy) = geo::snap(*r, tol);
+                    let (by, gx, gy) = geo::snap(r, tol);
                     delta = delta + by;
                     new = geo::moved(&hand.shape, hand.grip, delta);
                     self.guides = (
@@ -566,7 +569,7 @@ impl Stage {
         };
         let space = view.rect(space);
         let by = geom::Vec2::new(v.x * 4.0 / space.width(), v.y * 4.0 / space.height());
-        let s = geo::moved(&geo::shape(&o.kind), Grip::Body, by);
+        let s = geo::moved(&places.shape(&o), Grip::Body, by);
         geo::set_shape(&mut o.kind, &s);
         d.doc
             .edit(&[EditOp::PutOverlay { overlay: Box::new(o) }], Some("nudge"));
@@ -756,14 +759,13 @@ fn resize_icon(x: i8, y: i8) -> CursorIcon {
     }
 }
 fn grip_at(s: &Shape, space: Rect, p: Pos2) -> Option<(Grip, CursorIcon)> {
+    if let Some((r, grips)) = s.sides() {
+        let b = inside(space, r).expand(3.0);
+        let near = |g: &&(i8, i8)| edge(b, g.0, g.1).distance(p) < REACH;
+        let found = grips.iter().find(near);
+        return found.map(|(x, y)| (Grip::Edge(*x, *y), resize_icon(*x, *y)));
+    }
     match s {
-        Shape::Box(r) => {
-            let b = inside(space, *r).expand(3.0);
-            geo::GRIPS
-                .into_iter()
-                .find(|(x, y)| edge(b, *x, *y).distance(p) < REACH)
-                .map(|(x, y)| (Grip::Edge(x, y), resize_icon(x, y)))
-        }
         Shape::Pair(a, b) => {
             if at(space, *b).distance(p) < 12.0 {
                 Some((Grip::Second, CursorIcon::Grab))
@@ -778,7 +780,7 @@ fn grip_at(s: &Shape, space: Rect, p: Pos2) -> Option<(Grip, CursorIcon)> {
 }
 fn hit(s: &Shape, space: Rect, p: Pos2) -> bool {
     match s {
-        Shape::Box(r) => inside(space, *r).expand(3.0).contains(p),
+        Shape::Box(rect) | Shape::Panel { rect, .. } => inside(space, *rect).expand(3.0).contains(p),
         Shape::Pair(a, b) => {
             let (a, b) = (at(space, *a), at(space, *b));
             let d = b - a;
@@ -791,7 +793,7 @@ fn hit(s: &Shape, space: Rect, p: Pos2) -> bool {
 }
 fn bounds(s: &Shape, space: Rect) -> Rect {
     match s {
-        Shape::Box(r) => inside(space, *r),
+        Shape::Box(rect) | Shape::Panel { rect, .. } => inside(space, *rect),
         Shape::Pair(a, b) => Rect::from_two_pos(at(space, *a), at(space, *b)),
         Shape::Point(q) => Rect::from_center_size(at(space, *q), Vec2::splat(44.0)),
         Shape::Fixed => Rect::NOTHING,
@@ -814,14 +816,13 @@ fn box_with_grips(p: &egui::Painter, r: Rect, grips: &[(i8, i8)]) {
     }
 }
 fn outline(p: &egui::Painter, s: &Shape, space: Rect) {
+    if let Some((r, grips)) = s.sides() {
+        let b = inside(space, r);
+        // Without room between them, the middle ones only get in the way.
+        let small = b.width() < 60.0 || b.height() < 60.0;
+        box_with_grips(p, b, if small { &geo::CORNERS } else { grips });
+    }
     match s {
-        Shape::Box(r) => {
-            let b = inside(space, *r);
-            // Without room between them, the middle ones only get in the way.
-            let small = b.width() < 60.0 || b.height() < 60.0;
-            let corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
-            box_with_grips(p, b, if small { &corners } else { &geo::GRIPS });
-        }
         Shape::Pair(a, b) => {
             let (a, b) = (at(space, *a), at(space, *b));
             p.line_segment([a, b], Stroke::new(1.0, Tokens::FOCUS));
@@ -831,6 +832,6 @@ fn outline(p: &egui::Painter, s: &Shape, space: Rect) {
         Shape::Point(q) => {
             p.circle_stroke(at(space, *q), 24.0, Stroke::new(1.5, Tokens::FOCUS));
         }
-        Shape::Fixed => {}
+        Shape::Box(_) | Shape::Panel { .. } | Shape::Fixed => {}
     }
 }

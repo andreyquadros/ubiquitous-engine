@@ -194,6 +194,17 @@ fn overlay(o: &mut Overlay) {
         }
         OverlayKind::Step { at, .. } => vec2(at, 5.0, 0.5),
         OverlayKind::ProgressBar { color, .. } => color_opt(color),
+        OverlayKind::Highlight(h) => {
+            text(&mut h.kicker);
+            text(&mut h.text);
+            text(&mut h.detail);
+            if let Some(at) = &mut h.at {
+                vec2(at, 5.0, 0.5);
+            }
+            num(&mut h.size, 0.1, 10.0, 1.0);
+            color_opt(&mut h.color);
+            h.beats.iter_mut().for_each(time);
+        }
         OverlayKind::Motion { rect: r, scene } => {
             rect(r, boxed);
             for l in &mut scene.layers {

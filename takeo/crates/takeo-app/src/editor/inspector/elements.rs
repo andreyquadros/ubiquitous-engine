@@ -1,6 +1,6 @@
 //! Texts, marks and everything else that goes over the picture.
 
-use super::{choose, palette, ENTRANCES};
+use super::{choose, highlight, palette, ENTRANCES};
 use crate::editor::add;
 use crate::editor::desk::{Ask, Desk};
 use crate::editor::doc::{length, number};
@@ -63,7 +63,7 @@ pub fn show(ui: &mut Ui, d: &mut Desk, ai: bool) {
     ui.data_mut(|m| m.insert_temp(id, text));
 }
 
-fn color(ui: &mut Ui, v: &mut Option<Color>, brand: Color, presets: &[Color]) {
+pub(super) fn color(ui: &mut Ui, v: &mut Option<Color>, brand: Color, presets: &[Color]) {
     let mut c = v.unwrap_or(brand);
     if kit::color_row(ui, t(K::Color), &mut c, presets) {
         *v = (c != brand).then_some(c);
@@ -278,11 +278,15 @@ pub fn one(ui: &mut Ui, d: &mut Desk, id: &Id) {
             }
         }
         OverlayKind::Motion { .. } => kit::note(ui, t(K::MotionNote)),
+        OverlayKind::Highlight(h) => highlight::show(ui, h, id, brand, &presets),
     }
 
     let entrance = !matches!(
         o.kind,
-        OverlayKind::Ink { .. } | OverlayKind::Redact { .. } | OverlayKind::ProgressBar { .. }
+        OverlayKind::Ink { .. }
+            | OverlayKind::Redact { .. }
+            | OverlayKind::ProgressBar { .. }
+            | OverlayKind::Highlight(_)
     );
     if entrance {
         kit::title(ui, t(K::Entrance));
@@ -305,6 +309,15 @@ pub fn one(ui: &mut Ui, d: &mut Desk, id: &Id) {
     }
     if !matches!(o.kind, OverlayKind::Redact { .. }) {
         kit::title(ui, t(K::OnVideo));
+        // Its movement is its own, with the time of each word: there is only having it or not.
+        let mut moves = o.enter.kind != AnimationKind::None;
+        let own = matches!(o.kind, OverlayKind::Highlight(_));
+        if own && kit::switch(ui, t(K::HlMoves), &mut moves).changed() {
+            (o.enter.kind, o.exit.kind) = match moves {
+                true => (AnimationKind::Rise, AnimationKind::Fade),
+                false => (AnimationKind::None, AnimationKind::None),
+            };
+        }
         Slide {
             label: t(K::Opacity),
             range: (0.05, 1.0),
@@ -315,14 +328,16 @@ pub fn one(ui: &mut Ui, d: &mut Desk, id: &Id) {
         .show(ui, &mut o.opacity);
     }
     // Moving between spaces would make it jump: only what has no place of its own may.
-    let len: Us = d.doc.map().resolve(&o.span).iter().map(|r| r.len()).sum();
+    let len: Us = d.doc.map().shown(&o).iter().map(|r| r.len()).sum();
     kit::note(ui, &tf(K::Lasts, &[("n", &length(len))]));
     if len > 0 && len < SEC / 2 {
         kit::note(ui, &tf(K::TooShort, &[("n", &number(0.5, 1))]));
     }
     if o != was {
+        // What is written in one field is one step to undo, and what is written in the next one is another.
+        let key = format!("panel {:?}", ui.memory(|m| m.focused()));
         d.doc
-            .edit(&[EditOp::PutOverlay { overlay: Box::new(o) }], Some("panel"));
+            .edit(&[EditOp::PutOverlay { overlay: Box::new(o) }], Some(&key));
     }
     if ask.is_some() {
         d.ask = ask;

@@ -1,7 +1,7 @@
 //! Voice detector and Whisper. Runs only inside the worker process.
 
 use crate::plan::{chunks, stretches, Chunk, Stretch, FRAME, RATE};
-use crate::words::{unheard, words, Token};
+use crate::words::{unheard, words, Heard, Token};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -60,7 +60,7 @@ pub(crate) fn run(job: &Job, progress: &mut dyn FnMut(f32)) -> Result<Transcript
     };
     let mut out: Vec<Word> = vec![];
     for (i, c) in plan.iter().enumerate() {
-        out.extend(ear.listen(c, prompt(lang))?);
+        out.extend(ear.listen(c, prompt(lang))?.words);
         progress(VAD + (1.0 - VAD) * (i + 1) as f32 / plan.len() as f32);
     }
     Ok(Transcript {
@@ -141,7 +141,7 @@ struct Ear<'a> {
     threads: usize,
 }
 impl Ear<'_> {
-    fn hear(&mut self, c: &Chunk, prompt: Option<&str>) -> Result<Vec<Word>> {
+    fn hear(&mut self, c: &Chunk, prompt: Option<&str>) -> Result<Heard> {
         let heard = c.audio(|r, buf| self.audio.read(r, buf))?;
         self.state
             .full(params(self.lang, prompt, self.threads), &heard)
@@ -152,26 +152,25 @@ impl Ear<'_> {
     /// Whisper jumps over sentences now and then, and always when the same one is said again, which is just what
     /// the search for retakes needs to see. Heard by themselves the phrases come out right. The first answer goes:
     /// its words may have been given the time of a sentence that was jumped over.
-    fn listen(&mut self, c: &Chunk, prompt: Option<&str>) -> Result<Vec<Word>> {
-        let words = self.hear(c, prompt)?;
-        let missing = unheard(&c.speech, &words);
+    fn listen(&mut self, c: &Chunk, prompt: Option<&str>) -> Result<Heard> {
+        let heard = self.hear(c, prompt)?;
+        let missing = unheard(&c.speech, &heard.words);
         if missing.is_empty() {
-            return Ok(words);
+            return Ok(heard);
         }
         let together = |a: &Stretch, b: &Stretch| !a.closes || !(missing.contains(a) || missing.contains(b));
         let parts: Vec<_> = c.speech.chunk_by(together).collect();
         if parts.len() == 1 {
-            return Ok(words);
+            return Ok(heard);
         }
-        let mut out = vec![];
+        let mut out = Heard::default();
         for part in parts {
             // Each part has fewer phrases than the whole, so this ends.
             for c in chunks(part, self.audio.len) {
-                let words = self.listen(&c, None)?;
+                let heard = self.listen(&c, None)?;
                 // A cough also gets an answer, but not a confident one.
-                let sure = words.iter().map(|w| w.confidence).sum::<f32>() / words.len().max(1) as f32;
-                if sure >= 0.5 || !part.iter().any(|s| missing.contains(s)) {
-                    out.extend(words);
+                if heard.sure() >= 0.5 || !part.iter().any(|s| missing.contains(s)) {
+                    out.extend(heard);
                 }
             }
         }
@@ -289,7 +288,7 @@ fn params(lang: &'static str, prompt: Option<&str>, threads: usize) -> FullParam
     p
 }
 
-fn collect(state: &WhisperState, ctx: &WhisperContext, c: &Chunk, lang: &str) -> Result<Vec<Word>> {
+fn collect(state: &WhisperState, ctx: &WhisperContext, c: &Chunk, lang: &str) -> Result<Heard> {
     // From here on the vocabulary has marks of time and of control.
     let special = ctx.token_eot();
     let mut raw = vec![];

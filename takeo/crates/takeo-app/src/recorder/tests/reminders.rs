@@ -1045,6 +1045,9 @@ fn while_drawing_the_notice_is_in_the_drawing_and_is_pressed_there() {
     h.run_steps(3);
     click(&mut h, "Microfone do MacBook");
     tells(&mut h, Some(PLAYING));
+    // The notice changes at once, and the recording takes the microphone when it can.
+    let mic = Said::Added(Extra::Mic("mac".into()));
+    until(&mut h, "added", |d| d.fake.said.lock().contains(&mic));
     assert_eq!(added(&h), [Extra::Mic("mac".into())]);
     click(&mut h, "Deixar assim");
     tells(&mut h, None);

@@ -27,18 +27,65 @@ ou para [Windows](https://github.com/andreyquadros/ubiquitous-engine/releases/do
   projeto: dá para apagar, mudar a cor ou mover depois.
 - **Edita sozinho**, sem internet e sem chave: cortes de pausas, hesitações e recomeços, zoom nos cliques, zoom que
   segue o mouse, tela cheia durante apresentações, cartão de abertura.
+- **Anima os pontos principais** do que você diz: números que contam até o valor, listas que se montam, antes e depois
+  lado a lado e frases curtas que entram palavra por palavra, junto com a sua voz.
 - **Mostra você quando você só fala**: depois de alguns segundos sem mexer no mouse nem no teclado, a câmera ocupa o
   vídeo inteiro, com o rosto no centro, e a tela volta antes da próxima ação. Slides, quadro branco, uma página que
   acabou de abrir, um vídeo tocando e frases como “reparem nesse gráfico” deixam a tela à vista.
 - **Legenda** com reconhecimento de voz no próprio computador, em cinco estilos.
 - **Webcam do seu jeito**: oito estilos prontos, ou o formato (redondo, quadrado, retangular), os cantos, o contorno de
   uma ou duas cores e a sombra que você escolher.
-- **Animações**: textos, tarjas, chamadas, setas, destaques, áreas ocultas, cartões, transições e gráficos em movimento.
+- **Animações**: textos, tarjas, chamadas, setas, holofotes, áreas ocultas, cartões, transições e gráficos em movimento.
 - **Fundos** para a gravação: paisagens que já vêm no programa, cores ou uma imagem sua.
 - **IA com a sua chave** (Anthropic, OpenAI, Gemini, Groq ou servidor compatível): melhora os cortes, cria títulos,
   capítulos e animações, traduz as legendas e edita por conversa.
 - **Exporta** até 4K e 60 quadros por segundo com os codificadores de hardware do sistema, em 16:9, 9:16, 1:1 e 4:5,
   ou em GIF.
+
+## Destaques animados
+
+A edição automática lê a transcrição e escolhe os pontos principais: um resultado, uma mudança de valor, "não é isto, é
+aquilo", os passos de alguma coisa, o que você anuncia como importante ou diz com mais força. Cada um vira uma animação
+de poucas palavras, no lugar em que esconde menos a imagem. Quando nada acontece na tela, ela pode ocupar o vídeo
+inteiro.
+
+- **No editor**, cada destaque é um elemento comum: mude o tipo, o texto, o ícone e a cor, arraste, aumente ou apague.
+  Para pôr um à mão, use Adicionar > Destaque. Um destaque que você apagou volta se você clicar em "Edição automática" de
+  novo.
+- **Para ficar sem eles**, desligue "Destaques animados" na janela da edição automática ou em Configurações, ou use
+  `--no-highlights` na linha de comando.
+- **Precisam da sua voz em texto** (em Configurações, abra "Legendas e voz", escolha "Neste computador" e baixe um
+  modelo) e de uma fala em português, inglês ou espanhol. Com a sua chave, a IA escolhe os pontos em qualquer idioma e
+  resume cada um com as próprias palavras. O Takeo confere se os números que ela escreve com algarismos foram ditos; os
+  que ela escreve por extenso, como "um terço" ou "milhões", confira você.
+- **O que não foi bem ouvido costuma ficar de fora.** Quando a voz vira texto neste computador, o Takeo sabe quanta
+  certeza tem de cada palavra e não faz destaque com uma palavra de que duvida. Ele não confere isso nos destaques que a
+  IA escolhe nem na voz transcrita na internet: neles, uma palavra mal ouvida pode aparecer. Se aparecerem poucos
+  destaques, corrija as palavras erradas da transcrição e clique em "Edição automática" de novo, ou ponha um à mão.
+- **Se você corta ou corrige a fala**, o destaque feito com ela acompanha: sai do vídeo quando a frase sai, volta quando
+  ela volta, e costuma mudar quando você corrige na transcrição uma palavra que está escrita nele. Depois de corrigir, ou
+  de cortar só uma parte da frase, confira o que ele diz. Um destaque que você pôs à mão fica no vídeo, e um que você já
+  mudou não muda sozinho: corrija ou apague no editor.
+- **Senhas e documentos**: quando você diz uma senha, um código ou o número de um documento, de um cartão ou de um
+  telefone, em português, inglês ou espanhol, o Takeo procura não fazer destaque disso. Ele pode deixar passar algum, e o
+  áudio e as legendas continuam com o que foi dito: confira os três antes de publicar.
+- **Quanto acerta**, sem IA. A última medida usou 12 narrações que uma IA escreveu para este teste; não são gravações de
+  pessoas, e nelas todas as palavras chegaram certas ao Takeo. Foram 73 destaques:
+  - **O lugar:** 95% estavam em pontos que a mesma IA tinha marcado como os que um editor escolheria, 5% não faziam
+    diferença e nenhum estava em um lugar errado. Nas quatro medidas anteriores, 9 de 294 estavam.
+  - **O texto:** para dois leitores, também de IA, cerca de 6 em cada 10 estavam prontos, 3 em cada 10 diziam pouco e 1 em
+    cada 9 dizia algo errado. Os textos errados que eles acharam foram corrigidos depois da medida; em outros vídeos vão
+    aparecer outros.
+  - **As palavras trocadas:** em outro teste, o menor modelo de voz do Takeo ouviu 7 horas de pessoas lendo frases soltas
+    em português, inglês e espanhol, do acervo público [FLEURS](https://huggingface.co/datasets/google/fleurs)
+    (CC BY 4.0). Dessas gravações saíram 24 destaques, e 4 mostravam uma palavra ou um número que ninguém disse. Sem
+    conferir a certeza de cada palavra, sairiam 67, e 32 teriam esse erro. Com 16 narrações lidas por vozes sintéticas,
+    foram 4 de 31. Parte das regras foi ajustada com as gravações desses dois testes. Falta medir com uma pessoa
+    explicando algo do começo ao fim.
+
+  Leia cada destaque antes de publicar. As narrações das cinco medidas estão em
+  `crates/takeo-core/src/autoedit/peaks/narrations.json`, e um teste falha se uma mudança baixar de 80% os acertos de
+  lugar.
 
 ## Privacidade
 

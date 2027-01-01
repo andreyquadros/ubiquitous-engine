@@ -60,7 +60,7 @@ crate::messages! {
     Pause: "Pausa mínima", "Shortest pause to cut";
     PauseS: "{n} s", "{n} s";
     Fillers: "Cortar vícios de fala", "Cut filler words";
-    FillersHelp: "“É…”, “hum…”. Precisa das legendas ligadas para ouvir as palavras.", "“Um…”, “uh…”. Needs captions on, to hear the words.";
+    FillersHelp: "“É…”, “hum…”. Precisa da sua voz em texto: ligue em Legendas e voz.", "“Um…”, “uh…”. Needs your speech turned into text, under Captions and voice.";
     Retakes: "Cortar repetições", "Cut retakes";
     RetakesHelp: "Quando você erra e começa a frase de novo, fica só a última.", "When you slip and start the sentence again, only the last one stays.";
     Idle: "Acelerar esperas", "Speed up waiting";
@@ -83,6 +83,8 @@ crate::messages! {
     Finish: "Acabamento", "Finish";
     Captions: "Legendas", "Captions";
     CaptionsHelp: "Feitas a partir da sua voz.", "Made from your voice.";
+    Highlights: "Destaques animados", "Animated highlights";
+    HighlightsHelp: "Animações nos pontos principais: frases, números, listas e comparações que entram junto com a sua voz. Precisa da sua voz em texto: ligue em Legendas e voz. Em português, inglês e espanhol; com a sua chave de IA, em qualquer idioma.", "Motion graphics at the main points: sentences, numbers, lists and comparisons that come in with your voice. Needs your speech turned into text, under Captions and voice. In Portuguese, English and Spanish; with your AI key, in any language.";
     Opening: "Abertura com o título", "Opening with the title";
     Closing: "Encerramento com a sua marca", "Closing with your brand";
     Music: "Música de fundo", "Background music";
@@ -111,7 +113,7 @@ crate::messages! {
     HereHelp: "A sua voz não sai do computador. Funciona sem internet depois de baixar um modelo.", "Your voice never leaves the computer. It works offline after you download a model.";
     CloudHelp: "O som da sua voz é enviado para {name} a cada vídeo.", "The sound of your voice is sent to {name} for every video.";
     CloudNeeds: "Só OpenAI e Groq fazem isso. Escolha um deles em Inteligência artificial e salve a sua chave.", "Only OpenAI and Groq do this. Pick one under Artificial intelligence and save your key.";
-    OffHelp: "Sem legendas e sem corte por palavras.", "No captions and no cutting by words.";
+    OffHelp: "Sem legendas, sem destaques animados e sem corte por palavras.", "No captions, no animated highlights and no cutting by words.";
     Models: "Modelos", "Models";
     Recommended: "Recomendado", "Recommended";
     Download: "Baixar", "Download";
@@ -124,7 +126,7 @@ crate::messages! {
     Speech: "Idioma da sua voz", "Language you speak";
     Detect: "Detectar sozinho", "Detect it";
 
-    AiIntro: "Com uma chave sua, o Takeo escreve títulos, capítulos e textos, e você pode pedir mudanças conversando. Sem ela, todo o resto funciona.", "With a key of your own, Takeo writes titles, chapters and texts, and you can ask for changes by chatting. Without it, everything else works.";
+    AiIntro: "Com uma chave sua, o Takeo escreve títulos, capítulos e textos, e você pode pedir mudanças conversando. Sem ela, todo o resto funciona; os destaques animados, só em português, inglês e espanhol.", "With a key of your own, Takeo writes titles, chapters and texts, and you can ask for changes by chatting. Without it, everything else works; animated highlights only in Portuguese, English and Spanish.";
     UseAi: "Usar inteligência artificial", "Use artificial intelligence";
     Provider: "Serviço", "Service";
     Other: "Outro, compatível com OpenAI", "Other, OpenAI compatible";
@@ -885,6 +887,7 @@ fn auto(ui: &mut Ui, shell: &mut Shell) {
     ui.add_space(26.0);
     heading(ui, t(K::Finish));
     toggle(ui, &mut a.captions, K::Captions, Some(K::CaptionsHelp));
+    toggle(ui, &mut a.highlights, K::Highlights, Some(K::HighlightsHelp));
     toggle(ui, &mut a.opening_card, K::Opening, None);
     toggle(ui, &mut a.closing_card, K::Closing, None);
     toggle(ui, &mut a.music, K::Music, Some(K::MusicHelp));

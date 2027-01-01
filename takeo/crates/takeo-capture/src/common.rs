@@ -1171,6 +1171,8 @@ struct Saver {
 }
 impl Saver {
     const EVERY: Duration = Duration::from_secs(10);
+    /// What a crash can take away, however slow the disk was the last time.
+    const AT_MOST: Duration = Duration::from_secs(60);
     /// How late a device began is worth its whole track, and it is a line.
     const STARTS: Duration = Duration::from_secs(1);
     fn start(cfg: &RecordConfig, shared: &Shared, every: Duration) -> Self {
@@ -1199,8 +1201,7 @@ impl Saver {
                     if let Some(t) = shared.telemetry.so_far() {
                         let _ = write_telemetry(&dir, &prefix, &t).map_err(warn);
                     }
-                    // It grows with the recording: after some hours it is written less often.
-                    (wait, last) = (every.max(from.elapsed() * 100), Instant::now());
+                    (wait, last) = (Self::next(every, from.elapsed()), Instant::now());
                 }
             })
             .inspect_err(|e| tracing::error!("telemetry thread: {e}"))
@@ -1209,6 +1210,11 @@ impl Saver {
             stop: Some(stop),
             thread,
         }
+    }
+    /// How long to wait after a copy that took `took`. It grows with the recording: after some hours it is
+    /// written less often.
+    fn next(every: Duration, took: Duration) -> Duration {
+        every.max(took * 100).min(Self::AT_MOST)
     }
 }
 impl Drop for Saver {
@@ -2146,6 +2152,12 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_disk_does_not_put_off_the_next_copy_for_minutes() {
+        let next = |took: u64| Saver::next(Saver::EVERY, Duration::from_millis(took)).as_secs();
+        assert_eq!([5, 300, 5_000].map(next), [10, 30, 60]);
+    }
+
+    #[test]
     fn what_a_crash_leaves_behind_has_the_pointer_and_the_drawing() {
         let t = tempfile::tempdir().unwrap();
         let mut s = session(t.path(), false);
@@ -2153,10 +2165,8 @@ mod tests {
         let until = |what: &str, ok: &dyn Fn(Telemetry) -> bool| {
             let from = Instant::now();
             while !on_disk(t.path()).is_some_and(ok) {
-                assert!(
-                    from.elapsed() < Duration::from_secs(20),
-                    "never on the disk: {what}"
-                );
+                // It is there at once, unless a busy disk made the copy before this one slow.
+                assert!(from.elapsed() < Saver::AT_MOST * 2, "never on the disk: {what}");
                 std::thread::sleep(Duration::from_millis(5));
             }
         };

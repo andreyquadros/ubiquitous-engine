@@ -298,6 +298,13 @@ mod tests {
             (s.lang, s.record.fps, s.record.countdown),
             (Some(Lang::En), 30, 3)
         );
+        // What this version learned to do is on for whoever had chosen the rest before it.
+        let s: Settings =
+            serde_json::from_str(r#"{"lang":"en","auto":{"zooms":false,"captions":true}}"#).unwrap();
+        assert!(s.auto.highlights && !s.auto.zooms);
+        let s: Settings =
+            serde_json::from_str(r#"{"lang":"en","record":{"fps":30},"unknown":1,"shortcuts":{"pen":""}}"#)
+                .unwrap();
         assert_eq!(s.shortcuts.pen, "");
         assert_eq!(s.shortcuts.record, "ctrl+alt+KeyR");
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
