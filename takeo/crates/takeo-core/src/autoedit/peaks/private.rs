@@ -301,17 +301,20 @@ impl<'a> Said<'a> {
             let unit = usize::from(self.is(n.at.end, "dollars|bucks|percent"));
             (unit > 0 || n.of == Of::Amount) && self.is(n.at.end + unit, "off")
         };
-        let offered = self.any(OFFERED) || self.numbers.iter().any(less);
+        let offered = || self.any(OFFERED) || self.numbers.iter().any(less);
         let bought = || self.pieces().into_iter().any(bought) || self.is_for_the_shop();
-        !self.any(PASSWORD) && (offered || bought())
+        !self.any(PASSWORD) && (offered() || bought())
     }
     /// "Use the code SAVE20, at checkout": what is said apart from the code is only of it when it looks like the
     /// code of a shop and nothing is there that it could open.
     fn is_for_the_shop(&self) -> bool {
-        let mut codes = (0..self.len()).filter(|i| self.is_a_word(*i)).peekable();
-        let coupon = codes.peek().is_some() && codes.all(|i| is_a_coupon(self.key(i)));
-        let opens = [DEVICES, LOCKS, PLACES].iter().any(|l| self.any(l));
-        coupon && !opens && self.any(CODES) && (self.bought || self.is_where_one_pays(0..self.len()))
+        let coupon = || {
+            let mut codes = (0..self.len()).filter(|i| self.is_a_word(*i)).peekable();
+            codes.peek().is_some() && codes.all(|i| is_a_coupon(self.key(i)))
+        };
+        let opens = || [DEVICES, LOCKS, PLACES].iter().any(|l| self.any(l));
+        let bought = self.any(CODES) && (self.bought || self.is_where_one_pays(0..self.len()));
+        bought && !opens() && coupon()
     }
     /// "No carrinho", "at checkout", "na sua primeira compra", but not "take off your shoes", "checkout is at
     /// noon" nor "la compra llega mañana".

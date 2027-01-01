@@ -124,8 +124,7 @@ impl Said<'_> {
             }
             _ if is(key, KEYS) => doors() || whose() || asked() || named(),
             _ if is(key, "gate|garage|garagem|garaje|reja|webhook|serial") => true,
-            _ if self.is_offered() => false,
-            _ => is(key, CODES) && (doors() || asked()),
+            _ => is(key, CODES) && (doors() || asked()) && !self.is_offered(),
         }
     }
     /// Any of them, and not one that somebody has: "uma senha", "senhas", "every password".

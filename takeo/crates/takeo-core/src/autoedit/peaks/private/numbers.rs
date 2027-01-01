@@ -35,8 +35,8 @@ pub(super) fn is_mixed(key: &str) -> bool {
     let digit = |c: char| c.is_ascii_digit();
     let (stem, unit) = (key.trim_end_matches(digit), key.trim_start_matches(digit));
     if unit.len() == key.len() {
-        let named = [MODELS, NUMBERED, TECH].iter().any(|l| is(stem, l)) || is(key, BOTH);
-        return !named && key.contains(digit) && key.contains(char::is_alphabetic);
+        let named = || [MODELS, NUMBERED, TECH].iter().any(|l| is(stem, l)) || is(key, BOTH);
+        return key.contains(digit) && key.contains(char::is_alphabetic) && !named();
     }
     let units = [UNITS, GLUED].iter().any(|l| is(unit, l));
     unit.contains(char::is_alphabetic) && !units && !is(key, BOTH)
