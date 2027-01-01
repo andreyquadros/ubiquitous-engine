@@ -7,6 +7,7 @@ pub mod mp4;
 pub mod pcm;
 pub mod pixels;
 pub mod sys;
+pub mod watch;
 pub mod writer;
 
 use crate::*;

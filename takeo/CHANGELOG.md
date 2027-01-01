@@ -18,6 +18,7 @@ primeiro em português e depois em inglês.
 - Um destaque, um zoom ou um desenho que você apagou volta se você clicar em “Edição automática” de novo.
 - Quando você diz uma senha, um código ou o número de um documento, de um cartão ou de um telefone, em português, inglês ou espanhol, o Takeo procura não fazer destaque disso. Ele pode deixar passar algum: confira os destaques, o áudio e as legendas antes de publicar.
 - Se você desliga zooms, abertura ou destaques na edição automática, a IA também não os põe. Ela ainda pode cortar e acelerar trechos, criar capítulos e pôr textos, balões e nomes sobre o vídeo. Quando você muda as palavras da abertura, ela não escreve por cima.
+- No Windows, quando o codificador de vídeo do sistema para de responder no fim de uma exportação, o Takeo avisa em vez de esperar para sempre. Exporte de novo.
 - Um projeto salvo nesta versão não abre em uma versão mais antiga do Takeo.
 
 ### English
@@ -32,6 +33,7 @@ primeiro em português e depois em inglês.
 - A highlight, a zoom or a drawing that you deleted comes back if you click “Automatic edit” again.
 - When you say a password, a code or the number of a document, a card or a phone, in Portuguese, English or Spanish, Takeo tries not to make a highlight of it. It can miss one: check the highlights, the sound and the captions before you publish.
 - If you turn off zooms, opening or highlights in the automatic edit, the AI does not add them either. It can still cut and speed up parts, create chapters, and put texts, callouts and names over the video. When you change the words of the opening, it does not write over them.
+- On Windows, when the system’s video encoder stops answering at the end of an export, Takeo tells you instead of waiting forever. Export again.
 - A project saved in this version does not open in an older version of Takeo.
 
 ## 24 de dezembro de 2026
