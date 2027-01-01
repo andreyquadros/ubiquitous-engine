@@ -7,6 +7,7 @@ import { Features } from './sections/Features';
 import { Screens } from './sections/Screens';
 import { Pricing } from './sections/Pricing';
 import { Downloads } from './sections/Downloads';
+import { NoFap } from './sections/NoFap';
 import { Faq } from './sections/Faq';
 import { Footer } from './sections/Footer';
 import { OgCard } from './sections/OgCard';
@@ -54,6 +55,7 @@ export default function App() {
             <Screens />
             <Pricing />
             <Downloads />
+            <NoFap />
             <Faq />
           </main>
           <Footer />
