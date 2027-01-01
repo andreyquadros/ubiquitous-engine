@@ -663,7 +663,8 @@ fn tells_what(s: &Sentence, at: usize, lang: &Lang) -> bool {
         || passive)
 }
 
-/// "Tem uma coisa que a gente só foi entender aqui": that says that something comes, and not what.
+/// "Tem uma coisa que a gente só foi entender aqui": that says that something comes, and not what. And "o
+/// cliente, dois, paciência com o resultado" is the middle of a count.
 pub fn teases(h: &Highlight, lang: &Lang) -> bool {
     const SOMETHING: &str = "tem|há|existe|teve só? uma|1|um coisa|coisinha|detalhe|ponto que / theres|\
                              there is|was? one|1|a|another thing / theres|there is|was? something i|you|we|\
@@ -674,7 +675,22 @@ pub fn teases(h: &Highlight, lang: &Lang) -> bool {
         SOMETHING,
         &k[k.iter().take_while(|w| lang.is(w, lang.leads)).count()..],
     );
-    h.look == HighlightLook::Phrase && h.kicker.is_empty() && !h.text.contains(',') && begins.is_some()
+    let something = h.kicker.is_empty() && !h.text.contains(',') && begins.is_some();
+    // But "two, three thousand people came" is one of the two, and "um, dois, três" is no such thing.
+    let first = |c: &str| c.split_whitespace().next().map(key_of).unwrap_or_default();
+    let is = |w: &str| lang.counts(w) || w.starts_with(|c: char| c.is_ascii_digit());
+    let parts: Vec<&str> = h.text.split(',').map(str::trim).collect();
+    let lone = |i: usize| lang.counts(&key_of(parts[i]));
+    let one = |i: usize| lang.is(&key_of(parts[i]), "um|uma|one|uno|una|1");
+    let guess = |i: usize| parts.get(i + 1).is_some_and(|n| is(&first(n))) && !(i > 0 && one(i - 1));
+    // But "a regra é: dois, nunca três, por casa" says how many.
+    let number = |c: &&str| c.split_whitespace().any(|w| is(&key_of(w)));
+    let said = |i: usize| !h.kicker.is_empty() && (i == 0 || parts.get(i + 1).is_some_and(number));
+    let counts = (0..parts.len()).any(|i| lone(i) && !guess(i) && !said(i));
+    // "Três o prazo é curto", "three you record", but not "três a cinco dias", nor "dois a cada três".
+    const THE: &str = "o|os|as|um|uma|você|eu|the|you|we|i|el|la|los|las|un|una|tú|yo|nosotros";
+    let which = matches!(k[..], [n, the, _, ..] if lang.counts(n) && lang.is(the, THE)) && !lone(0);
+    h.look == HighlightLook::Phrase && (something || counts || which)
 }
 /// "Não é adubo, é corretivo", "não custa 3 e 42, custa 5,65"
 pub fn contrast(s: &Sentence, next: Option<&Sentence>, lang: &Lang, out: &mut Vec<Draft>) {
@@ -1096,8 +1112,8 @@ fn stands(s: &Sentence, lang: &Lang) -> Option<(Range<usize>, f32)> {
             return None;
         }
     }
-    // "45, a Camila tá falando aqui que foi 45"
-    if w[all.start].is_number() && w[all.start].stop.is_some() {
+    // "45, a Camila tá falando aqui que foi 45", "três, grava, quatro, publica"
+    if is_number(w[all.start], lang) && w[all.start].stop.is_some() {
         return None;
     }
     // "Se for lembrar só de uma coisa, lembra disso": of what?

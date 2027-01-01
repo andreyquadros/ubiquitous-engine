@@ -178,8 +178,9 @@ pub fn counts_off(said: &[Tok], lang: &Lang) -> bool {
         return false;
     };
     let last = value(last).filter(|_| before.stop.is_some() && last.stop.is_none());
+    // Something was said between them: not "um, dois, três | minutos".
     let before = || {
-        (0..said.len() - 1)
+        (0..said.len() - 2)
             .rev()
             .take(LONG)
             .filter(alone)
@@ -351,11 +352,12 @@ impl Silence<'_> {
                            saves|holds|covers|devuelve|ofrece|ahorra|cobran|vendo|cobro|gasto|economizo|\
                            ahorro";
         const ONLY: &str = "só|apenas|quase|até|only|just|almost|nearly|solo|sólo|casi|hasta";
-        /// Not after any other: "I gave up | 50 pounds".
+        /// Not after any other: "I gave up | 50 pounds", "hurry up | 50% off".
         const WENT: &str =
-            "went|go|goes|going|gone|came|comes|moved|is|are|was|were|its|shot|jumped|climbed|dropped|fell|\
-             crept";
-        const BROUGHT: &str = "brings|bring|drove|drives|drive|pushed|push";
+            "went|go|goes|going|gone|came|comes|come|been|moved|is|are|was|were|its|shot|jumped|climbed|\
+             dropped|fell|crept";
+        const BROUGHT: &str = "brings|bring|drove|drives|drive|pushed|push|speeds|speed|sped";
+        const GOT: &str = "got|get|gets|getting";
         let lang = self.lang;
         let said = |t: &&Tok| !lang.is(&t.key, lang.about) && !lang.is(&t.key, ONLY);
         let mut said = self.clause.iter().rev().filter(said).peekable();
@@ -374,10 +376,14 @@ impl Silence<'_> {
         if by && lang.is(before.filter(|_| way).unwrap_or(k), COMES) {
             return true;
         }
-        // "That brought the price down | 50 dollars"
-        let brought = |t: &Tok| lang.is(&t.key, BROUGHT) || lang.is(&t.key, lang.changes);
+        // "That brought the price down | 50 dollars", "we got our bill down | 40", but not "I got up | 40
+        // minutes late"
         let first = &self.clause[..self.clause.len() - 1];
-        if way && !before.is_some_and(|k| lang.is(k, WENT)) && !first.iter().any(brought) {
+        let brought = |t: &Tok| lang.is(&t.key, BROUGHT) || lang.is(&t.key, lang.changes);
+        let got = first
+            .split_last()
+            .is_some_and(|f| f.1.iter().any(|t| lang.is(&t.key, GOT)));
+        if way && !before.is_some_and(|k| lang.is(k, WENT)) && !got && !first.iter().any(brought) {
             return false;
         }
         let changes = [lang.rises, lang.falls].iter().any(|l| lang.is(k, l));
@@ -822,6 +828,24 @@ impl Silence<'_> {
             "primeiros|primeiras|últimos|últimas|próximos|próximas|outros|outras|first|last|next|other|past|\
              early|late|primeros|primeras|próximos|otros|otras|mais|menos|más|more|less|fewer|over|under|até|\
              hasta|média|total|average|exactly|promedio";
+        /// "Em compras acima de R$ 1.000", "on carts worth 100 dollars", but not "no centro acima de R$ 2.000".
+        const BOUGHT: &str =
+            "compras|compra|pedidos|pedido|carrinhos|carrinho|valores|valor|vendas|notas|contas|faturas|\
+             planos|contratos|contrato|projetos|depósitos|transferências|investimentos|assinaturas|serviços|\
+             produtos|orders|order|purchases|purchase|carts|cart|bills|bill|invoices|sales|plans|totals|\
+             baskets|contracts|projects|deposits|transfers|investments|subscriptions|services|products|items|\
+             carritos|carrito|facturas|ventas|planes|proyectos|transferencias|inversiones|suscripciones|\
+             servicios|productos";
+        const LIMIT: &str =
+            "acima|abaixo|partir|above|below|beyond|exceeding|totaling|worth|valor|minimum|maximum|mínimo|\
+             máximo";
+        /// Right after the first word these say when: "em exatos 3 meses", but not "at the door literally 40
+        /// dollars" nor "in full 200 dollars".
+        const RIGHT: &str =
+            "apenas|escasos|escasas|exatos|exatas|exatamente|exactos|exactas|exactamente|míseros|míseras|\
+             incríveis|increíbles|longos|largos|barely|literally|precisely|merely|record|single|following|\
+             short|long|whole|full|poucos|poucas|pocos|pocas|few|several|uns|umas|unos|unas";
+        const A: &str = "a|an|just|only|um|uma|uns|umas|un|una|unos|unas|só|solo|sólo";
         const ONLY: &str = "só|somente|apenas|only|solo|sólo";
         let lang = self.lang;
         let i = self.first.iter().position(|t| self.number(t));
@@ -829,16 +853,28 @@ impl Silence<'_> {
             return false;
         };
         let (much, before) = (&self.first[i], &self.first[i.saturating_sub(1)]);
+        let weak = |t: &Tok| lang.is_weak(&t.key);
         let other = [FIRST, lang.numbered, lang.about]
             .iter()
             .any(|l| lang.is(&before.key, l));
-        let place = i > 1 && !lang.is_weak(&before.key) && !other;
+        let bought = self.first[1..i.max(1)].iter().find(|t| !weak(t));
+        let bought = bought.is_some_and(|t| lang.is(&t.key, BOUGHT));
+        let limit = bought && self.first[..i].iter().any(|t| lang.is(&t.key, LIMIT));
+        let money = much.text.contains(['$', '€', '£'])
+            || self.first.get(i + 1).is_some_and(|t| lang.is(&t.key, lang.money));
+        let when = i > 1 && !money && lang.is(&before.key, RIGHT);
+        let when = when && self.first[1..i - 1].iter().all(|t| lang.is(&t.key, A));
+        let place = i > 1 && !weak(before) && !other && !limit && !when;
         let of = self.first.get(i + 1).filter(|_| much.stop.is_none());
         let exact = much
             .text
             .trim_end_matches(['.', ','])
             .contains(['.', ',', '%', '$', '€']);
-        place && (exact || of.is_some_and(|t| !lang.is_weak(&t.key))) || i == 1 && self.is(2, ONLY)
+        // "Em 60 só em full hd", "em 2023 só 20 mil reais", but "em 2023 só com indicação" is when.
+        let year = much.text.len() == 4 && ["19", "20"].iter().any(|c| much.text.starts_with(c));
+        let again = || self.first.iter().skip(3).take(2).any(|t| self.number(t));
+        let only = i == 1 && self.is(2, ONLY) && (!year || again());
+        place && (exact || of.is_some_and(|t| !weak(t))) || only
     }
     /// "O curso custa 90 reais | se você pagar à vista". But "se você tiver dúvida, me escreve" says all of
     /// it, and "se prepara" is no condition.

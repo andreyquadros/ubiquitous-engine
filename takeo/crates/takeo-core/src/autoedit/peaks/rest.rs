@@ -30,10 +30,12 @@ pub fn says_where(k: &[&str], lang: &Lang) -> bool {
              over|with|to / only in|on|at|for|until|with|by|today"
         }
     };
+    // "At checkout and save 20 dollars": up to there it is where.
+    let and = k.iter().position(|w| lang.is(w, lang.and)).unwrap_or(k.len());
     takes(places, k).is_some()
         && !with(k, lang)
         && !by_itself(k, lang)
-        && !(lang.is(k[0], PLACES) && tells(k, lang))
+        && !(lang.is(k[0], PLACES) && tells(&k[..and], lang))
         && !k[1..].iter().any(|k| does(k, lang))
 }
 /// Whether the words `k` point at what is on the screen: "isso aqui", "this right here".
@@ -124,9 +126,20 @@ pub fn narrows(k: &[&str], lang: &Lang) -> bool {
     if k.is_empty() || only + k.len() > MOST || only > 0 && (lang.is(k[0], SO) || number(k[0], lang)) {
         return false;
     }
-    // "Só eu sabia", "only he believed", but not "solo uno por cliente"
-    let who = takes(lang.subjects, k).is_some() && !lang.is(k[0], "uno") || lang.is(k[0], WHO);
-    if only > 0 && k.len() > 1 && who {
+    // "Só eu sabia", "só eu no Brasil ensino isso", "só vocês da live sabem", but not "solo uno por cliente",
+    // "só ele que sabia" nor "só vocês da live".
+    const WHICH: &str = "que|quem|quienes|who|that";
+    const HERE: &str =
+        "guys|aqui|aquí|acá|aí|ahí|allí|here|there|de|da|do|das|dos|del|na|no|nas|nos|en|em|in|on|at|from|\
+         with|com|con|los|las|mesmos|mismos|e|y|and";
+    let who = takes(lang.subjects, k).filter(|_| !lang.is(k[0], "uno"));
+    let who = who.or(lang.is(k[0], WHO).then_some(1));
+    const DO: &str = "sabem|têm|vão|podem|conhecem|viram|recebem|ganham|entendem|saben|tienen|van|pueden|\
+                      conocen|reciben|ganan|entienden|know|have|can|get|will|see|understand";
+    let says_it = |w: &&str| does(w, lang) || lang.is(w, DO);
+    let you = lang.is(k[0], "vocês|ustedes|vosotros|you") && !k[1..].iter().any(says_it);
+    let says = |w: &&&str| !(lang.is(w, WHICH) || you && lang.is(w, HERE));
+    if only > 0 && who.and_then(|n| k.get(n)).filter(says).is_some() {
         return false;
     }
     if takes(WAY, k) == Some(k.len()) {
@@ -180,6 +193,42 @@ pub fn narrows(k: &[&str], lang: &Lang) -> bool {
 const WHO: &str =
     "ele|ela|eles|elas|isso|ninguém|it|its|he|she|they|theyre|theres|there|youre|im|ive|ill|él|ella|ellos|\
      ellas|eso|nadie";
+/// Whether who does something at the word `i` of `k` only says which ones: "in cities we serve", "on items you
+/// return", "on whatever you buy", "on days it rains". In "in January we stopped", "on Mondays we close", "in
+/// other stores you pay" and "for repairs we charge by the hour" somebody tells something else.
+fn which_ones(k: &[&str], i: usize, lang: &Lang) -> bool {
+    const ANY: &str = "what|whatever|anything|everything|money|stuff";
+    const EVERY: &str = "every|any|each";
+    /// What ends in the same way, but is a time, a place, or the beginning of what comes.
+    const OTHER: &str =
+        "mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends|days|weeks|months|\
+         years|hours|minutes|seconds|times|holidays|mornings|afternoons|evenings|nights|decades|cases|words|\
+         ways|terms|this|us|christmas|business|class|always|perhaps|texas|kansas|arkansas|massachusetts|\
+         illinois|paris|dallas|vegas|angeles|orleans|indianapolis|minneapolis|memphis|states|netherlands|\
+         philippines|wales|bahamas|athens|brussels";
+    const SOME: &str = "other|others|most|some|many|few|several|all";
+    /// "In any country you live in", "on items you buy online"
+    const MORE: &str =
+        "in|from|with|to|at|on|for|already|actually|now|today|online|here|there|currently|still";
+    /// "The app is free | for businesses we charge"
+    const PAYS: &str = "pay|pays|charge|charges|cost|costs|get|gets|save|saves|win|lose";
+    if lang.code != "en" || i < 2 || !lang.is(k[i], "i|you|we|he|she|it|they") {
+        return false;
+    }
+    let ends = match &k[i + 1..] {
+        [_] => true,
+        [a, b] => lang.is(a, MORE) || lang.is(b, MORE),
+        _ => false,
+    };
+    let of = k[i - 1];
+    // "In states we cover", but not "in the States we…"
+    let days = i == 2 && lang.is(of, "days|states");
+    let every = lang.is(k[1], EVERY) && !lang.is(of, "day|week|month|year|time|case|way");
+    let many = of.chars().count() > 3 && of.ends_with('s') && !of.ends_with("ss") && !lang.is(of, OTHER);
+    let pays = ends && !lang.is(of, ANY) && lang.is(k[i + 1], PAYS);
+    let which = days || every || many || lang.is(of, ANY);
+    ends && which && !pays && !k[1..i].iter().any(|w| lang.is(w, SOME))
+}
 /// Whether somebody does something in the words `k`, before a "que" or a "when": "no carrinho deu 20", "in
 /// January they dropped".
 pub fn tells(k: &[&str], lang: &Lang) -> bool {
@@ -204,6 +253,7 @@ pub fn tells(k: &[&str], lang: &Lang) -> bool {
         .skip(1)
         .position(|w| lang.is(w, WHICH) || lang.code == "pt" && *w == "se")
         .map_or(k.len(), |n| n + 1);
+    let end = (2..end).find(|i| which_ones(k, *i, lang)).unwrap_or(end);
     let verb = |i: usize| {
         let w = k[i];
         // "Para eles" is for whom, and "na Bahia ele tem taxa" is another sentence.

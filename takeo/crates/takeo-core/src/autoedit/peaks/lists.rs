@@ -5,7 +5,7 @@ use super::lexicon::{takes, Lang};
 use super::rest::narrows;
 use super::words::{
     acts, depends, excerpt, has_content, keys, letters, means, one_sentence, say, splits, turns,
-    without_joints, without_leads, Sentence, Tok,
+    without_joints, without_leads, Sentence, Stop, Tok,
 };
 use super::{once, phrase, Draft};
 use crate::model::{Highlight, HighlightLook};
@@ -251,6 +251,13 @@ fn counted(s: &Sentence, lang: &Lang) -> Option<(Range<usize>, usize)> {
             continue;
         };
         let after = i + taken;
+        // "Um, liga o forno, dois, | separa os ingredientes": that is only which one it is. But not "os passos
+        // são três, super simples: …".
+        let c = s.clause(i).start;
+        let alone = c == i || c + 1 == i && lang.is(k[c], lang.and);
+        if alone && s.words[after - 1].stop == Stop::Comma && !s.words[after - 1].colon {
+            continue;
+        }
         // "Três coisas", "três grandes coisas"
         let noun = k[after..s.clause(after).end]
             .iter()
@@ -1149,6 +1156,7 @@ fn ordered(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Opti
     let k = s.keys();
     // Where each one begins, where what it says does, and whether that is what it "is".
     let mut starts: Vec<(usize, usize, bool)> = vec![];
+    let mut counted = 0;
     let mut at = r.start;
     while at < r.end {
         let clause = at..s.clause(at).end.min(r.end);
@@ -1168,7 +1176,17 @@ fn ordered(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Opti
             // "Na última conversa com o gestor", "uma, não deixa pra última hora, e duas, …"
             let ends = n.is_some_and(|n| i > 0 && i + 1 == n);
             let last = ends && lang.is(k[from], "último|última|last");
-            let count = COUNTS.get(i).is_some_and(|c| lang.is(k[from], c)) && s.words[from].stop.is_some();
+            let count = COUNTS.get(i).is_some_and(|c| lang.is(k[from], c));
+            // "One, light, two, sound, three image": is it the third, or are there three of them? But not
+            // "first, …, second, add two eggs and three cups of milk", nor "three is ideal, and three, image".
+            let more = i > 1 && counted == i && n.is_none_or(|n| i < n);
+            let more = more && (start == clause.start || lang.is(k[from - 1], "number|número"));
+            let next = k.get(from + 1);
+            let many = || next.is_some_and(|w| w.ends_with('s') || lang.is(w, IS) || lang.is(w, "o|ou|or"));
+            if count && more && s.words[from].stop.is_none() && !many() {
+                return None;
+            }
+            let count = count && s.words[from].stop.is_some();
             // "First open the report, second choose the period, and finally check the numbers"
             let closing =
                 turn(s, &k, from..clause.end, lang.next, lang).filter(|n| ends && from + n < clause.end);
@@ -1179,6 +1197,7 @@ fn ordered(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Opti
                     return None;
                 }
                 let at = after_name(s, from + 1, lang);
+                counted += usize::from(count);
                 starts.push((start, at, lang.is(k[at - 1], BE)));
             }
         }
@@ -1191,7 +1210,14 @@ fn ordered(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Opti
     if starts.len() > 1 && floor.is_some() && starts.iter().all(|x| named(x) == floor) {
         return None;
     }
-    let ends = starts.iter().skip(1).map(|x| x.0).chain([r.end]);
+    // "…, três, a cor, é isso"
+    let mut end = starts
+        .last()
+        .map_or(r.end, |x| s.clause(x.1.min(k.len() - 1)).end);
+    while end < r.end && !s.closes(&(end..s.clause(end).end)) {
+        end = s.clause(end).end;
+    }
+    let ends = starts.iter().skip(1).map(|x| x.0).chain([end.min(r.end)]);
     let part = |(x, end): (&(usize, usize, bool), usize)| {
         let mut r = x.1..end.max(x.1 + 1).min(k.len());
         let first = s.clause(r.start).end;
@@ -1629,8 +1655,9 @@ fn in_turn(s: &Sentence, r: Range<usize>, lang: &Lang) -> Option<(usize, Vec<Ran
     distinct(s, &parts, lang).then_some((first, parts))
 }
 /// Where something else begins to be said in the part `r` of a list: "paga depois sem | eu pagaria agora",
-/// "light | light is my favorite". Its end, when nothing is. `names`: the others are only names.
-fn said_of_it(s: &Sentence, r: &Range<usize>, names: bool, lang: &Lang) -> usize {
+/// "light | light is my favorite". Its end, when nothing is. `names`: the others are only names; `alike`: in
+/// one of them somebody does something too.
+fn said_of_it(s: &Sentence, r: &Range<usize>, names: bool, alike: bool, lang: &Lang) -> usize {
     const VERBS: &str = "is|are|é|são|fica|ficam|es|son|queda|quedan";
     let (w, k) = (&s.words[..], s.keys());
     let silent = |i: usize| i > 0 && w[i - 1].part != w[i].part;
@@ -1642,8 +1669,13 @@ fn said_of_it(s: &Sentence, r: &Range<usize>, names: bool, lang: &Lang) -> usize
         who && silent(*i) && !lang.is(k[i - 1], WHAT)
     };
     let first = without_joints(w, r.clone(), lang).start;
-    // "…, you pay on time, and | you leave the room clean", "e aí | você confere" have nothing before them.
-    let said = without_leads(w, first..r.end, lang).start;
+    // "…, you pay on time, and | you leave the room clean" has nothing before it, but "…, and | I never had a
+    // problem" is said of the others.
+    let said = if alike {
+        without_leads(w, first..r.end, lang).start
+    } else {
+        r.start
+    };
     if let Some(at) = (said + 1..r.end).find(who) {
         return at;
     }
@@ -1766,8 +1798,22 @@ fn items(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Option
     let names = v[..v.len() - 1]
         .iter()
         .all(|i| without_joints(w, i.clone(), lang).len() <= 2);
-    for i in v.iter_mut().filter(|_| n.is_some()) {
-        i.end = said_of_it(s, i, names, lang);
+    let begins = |i: &Range<usize>| {
+        let r = without_leads(w, without_joints(w, i.clone(), lang), lang);
+        let who = takes(lang.subjects, &k[r.clone()]).unwrap_or(0);
+        &k[r.start..r.start + who]
+    };
+    let who: Vec<&[&str]> = v.iter().map(begins).collect();
+    for (at, i) in v.iter_mut().enumerate().filter(|_| n.is_some()) {
+        // "You pay online, and | we deliver it" are two of them, but not "you pay on time, and | I never had a
+        // problem" nor "I always forget the third one".
+        let nth = |w: &str| lang.ordinals.iter().any(|o| lang.is(w, o));
+        let never = k[i.clone()]
+            .iter()
+            .any(|w| lang.is(w, "never|nunca|jamais|jamás") || nth(w));
+        let does = |j: usize| who[j] == who[at] || !who[j].is_empty() && !never;
+        let alike = !who[at].is_empty() && (0..who.len()).any(|j| j != at && does(j));
+        i.end = said_of_it(s, i, names, alike, lang);
     }
     // "Não é o preço, não é o prazo, é o atendimento"
     let denied = v
@@ -1938,6 +1984,24 @@ fn items(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Option
                 lang.ordinals.iter().any(|o| lang.is(&t.key, o)) || lang.is(&t.key, IS) || link(&t.key)
             })
     };
+    // "One, | a camera, two, | a mic", "1 abrir a conta, 2, escolher o plano", but not "38, 40 e único", "3, 6 e
+    // 12 meses" nor "1, 2 e família"
+    let value = |i: &Range<usize>| {
+        const NUMBER: &str = "number|número";
+        const ONE: &str = "um|uma|one|un|uno|una";
+        let at = i.start + usize::from(i.len() == 2 && lang.is(k[i.start], NUMBER));
+        let one = lang.is(k[at], ONE).then_some((1.0, 1));
+        let (n, taken) = number(s, at, lang).or(one)?;
+        Some((n, at + taken == i.end))
+    };
+    let alone = |i: &Range<usize>| value(i).is_some_and(|n| n.1);
+    let which = |at: usize| {
+        let nth = value(&v[at]).is_some_and(|(n, alone)| alone && (1.0..=v.len() as f64).contains(&n));
+        nth && !(at > 0 && alone(&v[at - 1])) && !v.get(at + 1).is_some_and(|i| value(i).is_some())
+    };
+    if (0..v.len()).any(which) {
+        return None;
+    }
     let many = v.len() == n.unwrap_or(v.len().clamp(3, 8));
     // "1, abrir a conta": that is only which one it is.
     let any = |i: &Range<usize>| w[i.clone()].iter().any(|t| t.is_number());
@@ -2327,6 +2391,18 @@ fn parts(s: &Sentence, r: Range<usize>, n: Option<usize>, lang: &Lang) -> Vec<(R
         // "…, e a mais importante a garantia"
         let top = takes(TOP, &k[name.clone()]).map(|n| name.start + n);
         if let Some(i) = top.filter(|i| i + 1 < c.end && lang.is(k[*i], THE)) {
+            // "Azul, verde e branco, e a mais importante a branca": there were three already, and that only says
+            // which of them.
+            let inner = |r: &Range<usize>| (r.start + 1..r.end).filter(|i| joins(*i)).count();
+            let already: usize = v.iter().map(|(r, _)| 1 + inner(r)).sum();
+            let alike = |a: &str, b: &str| {
+                let same = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count();
+                same > 2 && same + 1 >= a.chars().count().min(b.chars().count())
+            };
+            let said = |j: usize| (v[0].0.start..c.start).any(|o| alike(k[o], k[j]));
+            if n == Some(already) && (i + 1..c.end).any(|j| !lang.is_weak(k[j]) && said(j)) {
+                continue;
+            }
             open |= joins(c.start);
             c.start = i;
         }

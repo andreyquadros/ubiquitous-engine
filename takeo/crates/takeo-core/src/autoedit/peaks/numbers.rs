@@ -218,7 +218,10 @@ pub fn numbers(
             }
             // "Se der umas 4 horas de sol por dia, 4 horas, já dá pra plantar"
             let first = |p: &Quantity| p.kind == q.kind || p.words.start < q.words.start;
-            let of = all.iter().filter(|p| same(q, p) && first(p));
+            // But not "são três motivos: um, preço, dois, prazo, três clientes já voltaram".
+            let of = all
+                .iter()
+                .filter(|p| same(q, p) && first(p) && !loose(s, p, &all, lang));
             let of = of.map(|p| rest_of_clause(s, p.words.end, 9, lang));
             // "Dá 23 por dia, 23 questões"
             let rate = |r: &Range<usize>| takes(RATE, &k[r.clone()]).is_some();
@@ -785,7 +788,22 @@ fn loose(s: &Sentence, q: &Quantity, all: &[Quantity], lang: &Lang) -> bool {
     };
     let until = at > 0 && lang.is(k[at - 1], "até|hasta|to");
     let again = until && all.iter().any(|p| p.words.start > 0 && again(p));
-    each || asked || guess || was || but || of || later || again
+    // "One, light, two, sound, three image", "one, export the video, two cut the mistakes": that is which one of
+    // them comes. But "um, preço, dois, prazo, três clientes já voltaram" counts them.
+    const ONE: &str = "um|uma|one|uno|una|1";
+    const MANY: &str = "people|men|women|children|feet|teeth|mice|fish|sheep|deer|staff|crew";
+    let thing = k[q.words.end - 1];
+    let one = q.kind == Kind::Bare || q.kind == Kind::Thing && !thing.ends_with('s') && !lang.is(thing, MANY);
+    let told = |i: usize| {
+        let own = s.clause(i).len() == 1;
+        let read = |p: &Quantity| p.words == (i..i + 1) && p.value + 1.0 == q.value;
+        let said = lang
+            .in_words(&s.words[i..i + 1])
+            .is_some_and(|v| v.0 + 1.0 == q.value);
+        own && (all.iter().any(read) || said || q.value == 2.0 && lang.is(k[i], ONE))
+    };
+    let counts = one && clause.start == at && (0..at).any(told);
+    each || asked || guess || was || but || of || later || again || counts
 }
 /// The clause after the words before `end`, when they are only true with it: "…, se bater a meta", "…, mas só
 /// no motor".
@@ -1780,7 +1798,12 @@ fn change(s: &Sentence, all: &[Quantity], lang: &Lang) -> Option<Option<Draft>> 
             continue;
         };
         // "Antes demorava 2 horas, agora demora 40", "hoje demora 40, antes demorava 2 horas"
-        if !(if now_and_then { b.lends(&a) } else { a.lends(&b) }) {
+        let rated = takes(RATE, &k[a.words.end..]).is_some();
+        if !(if now_and_then {
+            (rated || a.lent(&b)) && b.lends(&a)
+        } else {
+            a.lends(&b)
+        }) {
             return Some(None);
         }
         let (a, b) = (&a, &b);

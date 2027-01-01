@@ -2909,7 +2909,7 @@ en: There were 5, and now there are 40.
 
 # For each one, and to do something: "de" and "para" are not always from and to.
 en: The return is 36 dollars for every dollar you put in.
-- nothing
+= The return is | $36 | for every dollar you put in
 pt: O retorno é de 36 reais pra cada real investido.
 ! O retorno é de | R$ 36 | pra cada real investido
 pt: O concreto precisa de 28 dias pra chegar na resistência total.
@@ -5394,11 +5394,11 @@ en: So just to go over it again, restart it once a week, turn off the programs t
 
 # The price of the next thing is not the cents of this one, and what a silence cuts is not shown by half.
 pt: O lanche custa 18 reais e 12 a entrega.
-= O lanche custa | R$ 18 |
+- nothing
 pt: O corte custa 15 reais e 10 a barba.
 - nothing
 es: La cena cuesta 15 euros y 12 el vino.
-! La cena cuesta | 15 euros |
+- nothing
 pt: O aluguel custa mil e hum hum hum duzentos reais.
 = O aluguel custa | R$ 1.200 |
 pt: O carro custou 45 mil e hum hum hum 900 reais.
@@ -5551,3 +5551,443 @@ pt: A regra é simples: 12/05/1990 é a senha.
 - nothing
 pt: O segredo é salvar a senha no 1Password e não no navegador.
 = O segredo | Salvar a senha no 1Password e não no *navegador* |
+
+# "Two, three thousand" is not three of them, and the cents of a price are of what comes after them.
+pt: Custa uns 2 3 mil reais.
+!  | Custa uns 2 3 mil *reais* |
+pt: Você gasta uns dois, três mil reais por mês com anúncio.
+!  | Você gasta uns dois, três mil reais por mês com *anúncio* |
+en: It costs two, three thousand dollars a month.
+- nothing
+es: Un buen móvil cuesta cuatro, cinco mil pesos.
+!  | Un buen móvil cuesta cuatro, cinco mil *pesos* |
+pt: Vieram umas 10, 15 mil pessoas.
+!  | Vieram umas 10, 15 mil *pessoas* |
+pt: Antes o treino começava às sete e 45, agora começa às oito e 15.
+- nothing
+es: Antes la tienda cerraba a las ocho y 40, ahora cierra a las nueve y 30.
+- nothing
+en: Conversion is usually between one and two percent of visitors.
+!  | *Conversion* is usually between one and two percent of visitors |
+en: The house costs between one and two million dollars.
+- nothing
+en: Between one and two thousand people come every day.
+!  | Between one and two thousand people *come* every day |
+en: The fee is one to three percent.
+- nothing
+en: The fee is from one to three percent.
+- nothing
+en: The fee is one or two percent.
+- nothing
+en: This is the big one and 90% get it wrong.
+=  | 90% | get it wrong
+es: La tasa está entre uno y dos por ciento.
+- nothing
+pt: A taxa fica entre 1 e 2 por cento.
+- nothing
+pt: Agora o vídeo tem 1 hora, antes tinha 40.
+- nothing
+en: Now the drive takes 1 hour, before it took 25.
+- nothing
+en: Now the drive takes 1 hour, before it took 8.
+= The drive takes | 8 / 1 | hour
+es: Ahora tarda 2 horas, antes tardaba 40.
+!  | Tarda 2 horas, antes tardaba *40* |
+pt: Hoje leva 1 dia, antes levava 15.
+=  | 15 / 1 | dia
+pt: Hoje a entrega leva 2 dias, antes levava 15.
+=  | 15 / 2 | dias
+pt: Agora leva 5 minutos, antes levava 40.
+=  | 40 / 5 | minutos
+pt: Antes demorava 2 horas, agora demora 40.
+!  | Antes demorava 2 horas, agora demora *40* |
+pt: A água custa 3 reais e 29 a garrafa.
+= A água custa | R$ 3,29 | a garrafa
+pt: O leite tá 5 reais e 49 a caixinha.
+! O leite tá | R$ 5,49 | a caixinha
+es: La cerveza cuesta 2 euros y 49 la botella.
+= La cerveza cuesta | 2,49 euros | la botella
+pt: A picanha tá 69 reais e 90 o quilo.
+= A picanha tá | R$ 69,90 | o quilo
+pt: O café custa 7 reais e 99 a xícara.
+= O café custa | R$ 7,99 | a xícara
+pt: O vinho custa 25 reais e 90 a garrafa.
+- nothing
+pt: Hoje está saindo por 25 reais e 90 o quilo.
+= Hoje está saindo por | R$ 25,90 | o quilo
+pt: A passagem custa 4 reais e 48 a viagem.
+- nothing
+es: Sale por 25 euros y 90 el paquete.
+!  | Sale por 25 euros y 90 el *paquete* |
+
+# After a silence comes where and when it is so, and also which ones. A verb that takes "up" goes up all the same.
+pt: Você ganha 20% de desconto hum hum hum em compras acima de R$ 1.000.
+= Você ganha | 20% | de desconto em compras acima de R$ 1.000
+en: You get 20% off um uh um uh on orders above $50.
+=  | 20% | off on orders above $50
+en: You get 20% off um uh um uh on orders exceeding $75.
+=  | 20% | off on orders exceeding $75
+en: You get 20% off um uh um uh on carts worth 100 dollars.
+=  | 20% | off on carts worth 100 dollars
+es: Subimos las ventas un 30% eh em eh em en apenas 6 meses.
+= Subimos las ventas un | 30% | en apenas 6 meses
+pt: As vendas subiram 40% hum hum hum em exatos 3 meses.
+= As vendas subiram | 40% | em exatos 3 meses
+en: Our revenue grew 60% um uh um uh in barely 6 months.
+= Our revenue grew | 60% | in barely 6 months
+pt: Faturei 50 mil reais hum hum hum em 2023 só com indicação.
+= Faturei | R$ 50 mil | em 2023 só com indicação
+pt: A gasolina custa R$ 5,90 hum hum hum no centro R$ 6,20.
+= No centro | R$ 6,20 |
+en: Gas is $3.50 here um uh um uh in the city $4.20.
+= In the city | $4.20 |
+en: Shipping is free um uh um uh in cities we serve.
+=  | Shipping is free in cities we *serve* |
+en: Shipping is free um uh um uh in states we cover.
+=  | Shipping is free in states we *cover* |
+en: The warranty is 2 years um uh um uh on parts we install.
+! The warranty is | 2 years | on parts we install
+en: You earn 10 percent um uh um uh on sales you close.
+= You earn | 10% | on sales you close
+en: Coffee is free um uh um uh on days it rains.
+=  | Coffee is free on days it *rains* |
+en: You earn 10 percent um uh um uh on whatever you sell.
+= You earn | 10% | on whatever you sell
+en: You get 50 percent off um uh um uh on every plan you choose.
+=  | 50% | off on every plan you choose
+en: You save 20 dollars um uh um uh in any country you live in.
+= You save | $20 | in any country you live in
+en: Shipping is free um uh um uh on Mondays we close.
+=  | Shipping is *free* |
+en: Shipping is free um uh um uh in Texas we charge 50 dollars.
+=  | Shipping is *free* |
+en: Shipping is free um uh um uh in big cities we charge 50 dollars.
+=  | Shipping is *free* |
+pt: O desconto é de 40% hum hum hum só vocês que estão na live.
+= O desconto é de | 40% | só vocês que estão na live
+pt: O frete é grátis hum hum hum só vocês que compraram hoje.
+=  | O frete é grátis só vocês que compraram *hoje* |
+es: Tienes un 40% de descuento eh em eh em solo ustedes que están en vivo.
+= Tienes un | 40% | de descuento solo ustedes que están en vivo
+en: It costs 20 dollars um uh um uh only you guys in this room.
+= It costs | $20 | only you guys in this room
+en: Sales have been up um uh um uh 30 percent.
+= Sales have been up | 30% |
+en: The price has come down um uh um uh 40 percent.
+= The price has come down | 40% |
+en: This speeds your site up um uh um uh 40 percent.
+= This speeds your site up | 40% |
+en: We got our bill down um uh um uh 40 dollars.
+= We got our bill down | $40 |
+en: I woke up um uh um uh 40 minutes late.
+!  | 40 minutes | late
+en: He showed up um uh um uh 20 minutes late.
+=  | 20 minutes | late
+
+# A count goes over the silences too, and half of one is not all of it.
+pt: Um, liga o forno, dois hum hum hum separa os ingredientes, três hum hum hum mistura tudo.
+=  | Liga o forno / Separa os ingredientes / Mistura tudo |
+pt: Um, abre a planilha, dois hum hum hum confere os erros, três hum hum hum manda pro chefe.
+=  | Abre a planilha / Confere os erros / Manda pro chefe |
+es: Uno, escucha al cliente, dos eh em eh em anota los problemas, tres eh em eh em haz la propuesta.
+=  | Escucha al cliente / Anota los problemas / Haz la propuesta |
+en: One, record the video, two um uh um uh cut the mistakes, three um uh um uh add captions.
+=  | Record the video / Cut the mistakes / Add captions |
+pt: Um, liga o forno, dois, separa os ingredientes, três, mistura tudo.
+=  | Liga o forno / Separa os ingredientes / Mistura tudo |
+pt: São três regras: dorme bem, come direito, e hum hum hum a gente vai ver a terceira depois.
+!  | 3 regras |
+pt: São três erros: gravar no escuro, falar baixo, e hum hum hum eu cometi todos eles.
+!  | 3 erros |
+en: There are three rules: you pay on time, you leave the room clean, and um uh um uh I never had a problem.
+!  | I never had a *problem* |
+es: Tenemos tres planes: el básico, el medio, y eh em eh em nosotros vamos a lanzar uno más.
+! Tenemos | 3 planes |
+pt: São três coisas: preço, prazo e qualidade, e a mais importante a confiança.
+= Três coisas | Preço / Prazo e qualidade / A confiança |
+es: Son tres cosas: planear, grabar y editar, y lo más importante la planeación.
+= Tres cosas | Planear / Grabar / Editar |
+pt: São três cores: azul, verde e branco, e a mais importante a branca.
+= Três cores | Azul / Verde / Branco |
+en: There are three things: the price, the size and color, and the most important the warranty.
+= Three things | Price / Size and color / Warranty |
+pt: São três coisas: preço e prazo, entrega, e a mais importante a garantia.
+= Três coisas | Preço e prazo / Entrega / A garantia |
+en: You need four things: one, delivery, two, deadline. Three, price, four, quality.
+! You need | 4 things |
+es: Hay cuatro pasos: uno eh em eh em abre la aplicación, dos eh em eh em elige la plantilla. Tres eh em eh em graba, cuatro eh em eh em publica.
+- nothing
+en: One, export the video, two cut the mistakes.
+- nothing
+pt: Um, cuidado com o cliente, dois, paciência com o resultado.
+- nothing
+pt: Conta comigo, um, dois, três hum hum hum minutos já bastam.
+- nothing
+en: You train, one, two um uh um uh times a week.
+!  | You train, one, two times a *week* |
+pt: Um, preço, dois, prazo, três cor.
+- nothing
+en: One, light, two, sound, three, image, four script.
+- nothing
+en: One, price, two, deadline, three, quality, that is all.
+=  | Price / Deadline / Quality |
+pt: Um, preço, dois, prazo, três, cor, só isso.
+=  | Preço / Prazo / Cor |
+en: Three tips: number one, care for the customer, number two, steady posting, number three, patience, that is all.
+= Three tips | Care for the customer / Steady posting / Patience |
+pt: Três ideias que mudaram meu trabalho: 1 frete grátis, 2, o preço é justo.
+- nothing
+pt: Temos três tamanhos: 38, 40 e único.
+= Três tamanhos | 38 / 40 / Único |
+pt: Três o prazo é curto.
+- nothing
+es: Cuatro el envío es gratis.
+- nothing
+en: Three you record.
+- nothing
+en: Two, three thousand people came to the event.
+!  | Two, three thousand people came to the *event* |
+pt: Três a cinco dias é o prazo da entrega.
+!  | Três a cinco dias é o prazo da *entrega* |
+
+# Another price is no cents of the first one, and what is said after a silence may be of something else.
+pt: A matrícula custa 100 reais e 90 a hora.
+! A matrícula custa | R$ 100 |
+es: La matrícula cuesta 50 euros y 90 al mes.
+= La matrícula cuesta | 50 euros |
+pt: Meia hora custa 50 reais e 90 a hora.
+! Meia hora custa | R$ 50 |
+pt: A caixa pequena custa 30 reais e 90 a caixa grande.
+! A caixa pequena custa | R$ 30 |
+pt: A taça custa 15 reais e 69 a garrafa.
+- nothing
+es: La copa de vino cuesta 4 euros y 29 la botella.
+- nothing
+en: Shipping is free um uh um uh at other stores you pay extra.
+=  | Shipping is *free* |
+en: The consultation is free um uh um uh for repairs we charge by the hour.
+=  | The consultation is *free* |
+en: It costs 20 dollars um uh um uh in other stores you pay double.
+= It costs | $20 |
+en: The interest is 3 percent, in other banks you pay more.
+= The interest is | 3% |
+en: This costs 20 dollars, in any other store it would cost double.
+= This costs | $20 |
+en: I saved 500 dollars um uh um uh with the money I bought a camera.
+= I saved | $500 |
+pt: O azeite custa 39 reais e 90 o litro.
+= O azeite custa | R$ 39,90 | o litro
+pt: A cerveja custa 4 reais e 59 a latinha.
+= A cerveja custa | R$ 4,59 | a latinha
+en: The app is free um uh um uh for businesses we charge.
+=  | The app is *free* |
+en: The museum is free um uh um uh on special exhibits they charge.
+=  | The museum is *free* |
+en: Returns are free um uh um uh on items you return.
+=  | Returns are free on items you *return* |
+
+# How much it is somewhere else is said of there, and how long it took of it.
+pt: A gente faturou 50 mil reais hum hum hum em 2023 só 20 mil reais.
+= Em 2023 só | R$ 20 mil |
+en: We made 50 thousand dollars um uh um uh in 2023 only 20 thousand dollars.
+= In 2023 only | $20,000 |
+pt: O celular custa R$ 2.000 hum hum hum na Amazon menos de R$ 1.500.
+= Na Amazon menos de | R$ 1.500 |
+pt: A gasolina custa R$ 5,90 hum hum hum no centro por R$ 6,20.
+= No centro por | R$ 6,20 |
+en: The ticket is 20 dollars um uh um uh at the door literally 40 dollars.
+! At the door literally | $40 |
+en: The gym costs 50 dollars um uh um uh in my town barely 20 dollars.
+= In my town barely | $20 |
+pt: O aluguel custa R$ 1.200 hum hum hum no centro acima de R$ 2.000.
+= No centro acima de | R$ 2.000 |
+pt: O quarto custa 200 reais hum hum hum no andar acima 300 reais.
+= No andar acima | R$ 300 |
+pt: O corte custa 40 reais hum hum hum no salão do lado no mínimo 80 reais.
+= No salão do lado no mínimo | R$ 80 |
+en: The rent is 900 dollars um uh um uh on the floor below 700 dollars.
+= On the floor below | $700 |
+en: The course is 90 dollars um uh um uh in full 200 dollars.
+= In full | $200 |
+pt: O desconto é de 10% hum hum hum em contratos acima de R$ 10.000.
+= O desconto é de | 10% | em contratos acima de R$ 10.000
+pt: Faturei 90 mil reais hum hum hum em 2023 só com indicação.
+= Faturei | R$ 90 mil | em 2023 só com indicação
+
+# A number that is the name of something is no part of the next one, but "a few thousand and ninety" is one.
+en: Set this one to 50 percent.
+= Set this one to | 50% |
+en: We grew from one to 40 employees.
+! We grew from one to | 40 employees |
+en: Set the opacity of the first one to 50 percent.
+= Set the opacity of the first one to | 50% |
+en: Level three and 90 percent of players stop there.
+=  | 90% | of players stop there
+pt: Passo três e 90% das pessoas erram aqui.
+=  | 90% | das pessoas erram aqui
+pt: A live começa às oito e 50% de vocês vão perder.
+!  | 50% | de vocês vão perder
+en: It costs a couple hundred and fifty dollars.
+- nothing
+en: The repair was a few thousand and ninety dollars.
+- nothing
+pt: A gente gasta cem cento e cinquenta reais.
+- nothing
+pt: Custa vinte e 5 mil e quinhentos reais.
+!  | Custa vinte e 5 mil e quinhentos *reais* |
+
+# What it was before may be a smaller unit only when the number is a round one.
+pt: Hoje eu trabalho 2 horas por dia, antes trabalhava 14.
+=  | 14 / 2 | horas por dia
+pt: Hoje o financiamento é de 5 anos, antes era de 30.
+=  | 30 / 5 | anos
+en: Now the flight takes 2 hours, it used to take 15.
+= The flight takes | 15 / 2 | hours
+en: Now the warranty is 1 year, it used to be 10.
+= The warranty | 10 / 1 | year
+es: Ahora trabajo 2 horas al día, antes trabajaba 14.
+= Trabajo | 14 / 2 | horas al día
+en: Now it takes 1 hour, it used to take 10.
+- nothing
+
+# "Only I", "two million use" and "hurry up" tell something by themselves.
+pt: O curso custa 90 reais. Só eu no Brasil ensino isso.
+= O curso custa | R$ 90 |
+pt: Eu cobro 90 reais. Só eu no bairro faço isso.
+= Eu cobro | R$ 90 |
+pt: A casa gasta 3 mil reais por mês. Só ele em casa trabalha.
+= A casa gasta | R$ 3 mil | por mês
+en: The rent is 2 thousand dollars. Only she at home works.
+= The rent is | $2,000 |
+es: El curso cuesta 90 euros. Solo yo en España enseño esto.
+= El curso cuesta | 90 euros |
+pt: O curso custa 90 reais. Só vocês da live sabem disso.
+= O curso custa | R$ 90 |
+en: Two million use this app every day.
+=  | 2 million use | this app every day
+en: Fifty thousand watch the show every week.
+=  | 50,000 watch | the show every week
+en: Forty thousand visit the site every month.
+=  | 40,000 visit | the site every month
+en: At least twenty leave the page every minute.
+= At least | 20 leave | the page every minute
+en: Hurry up um uh um uh 50 percent off today only.
+=  | 50% | off today only
+en: Swipe up um uh um uh 20 percent off today.
+=  | 20% | off today
+en: Stock up um uh um uh 40 percent off everything today.
+=  | 40% | off everything today
+en: So what's up um uh um uh 50 percent off today.
+=  | 50% | off today
+
+# Three of something are not the third of them, and what joins two of them stays when there are three without it.
+es: Son tres motivos: uno, el precio, dos, el plazo, tres clientes ya volvieron.
+!  | 3 clientes | ya volvieron
+es: Son tres razones: uno, el precio, dos, el servicio, tres empresas grandes ya confían en nosotros.
+!  | 3 empresas | grandes ya confían en nosotros
+pt: São três motivos: um, preço, dois, prazo, três pessoas já aprovaram.
+!  | 3 pessoas | já aprovaram
+en: There are three reasons: one, the price, two, the speed, three clients already came back.
+!  | 3 clients | already came back
+pt: São três coisas: preço, prazo e conforto, e a mais importante a confiança.
+= Três coisas | Preço / Prazo e conforto / A confiança |
+en: There are three values: focus, discipline and respect, and the most important the responsibility.
+= Three values | Focus / Discipline and respect / The responsibility |
+es: Son tres valores: enfoque, disciplina y respeto, y lo más importante la responsabilidad.
+= Tres valores | Enfoque / Disciplina y respeto / La responsabilidad |
+en: There are three things: trust, respect and communication, and the most important the commitment.
+= Three things | Trust / Respect and communication / The commitment |
+en: There are three things: design, price and content, and the most important the context.
+= Three things | Design / Price and content / The context |
+pt: São três coisas: comunidade, produto e preço, e a mais importante a comunicação.
+= Três coisas | Comunidade / Produto e preço / A comunicação |
+en: There are three steps: one, open the app, two, pick a photo, three share it with your friends.
+!  | 3 steps |
+pt: Resumindo: número um: qualidade, número dois, atendimento e número três entrega, nessa ordem.
+- nothing
+
+# A count that is only how many is part of what is said, and so is one between two of them.
+en: The rule is simple: two, never three, colors per slide.
+= The rule | Two, never three, colors per *slide* |
+pt: O segredo é três, nunca mais de quatro por dia.
+= O segredo | Três, nunca mais de *quatro* por dia |
+pt: A regra é uma: dois, nunca três, por casa.
+= A regra | Uma, dois, nunca três, por *casa* |
+en: The trick is five, not ten, minutes a day.
+= The secret | Five, not ten, *minutes* a day |
+pt: O segredo é dois, no máximo três por dia.
+= O segredo | Dois, no *máximo* três por dia |
+pt: O segredo é fazer de novo, três, quatro, cinco vezes por dia.
+= O segredo | Fazer de novo, três, quatro, cinco *vezes* por dia |
+pt: O segredo é dois, um de manhã e um de noite.
+= O segredo | Dois, um de manhã e um de *noite* |
+pt: O segredo é três, um pra cada cliente.
+= O segredo | Três, um pra cada *cliente* |
+en: First, mix the flour, second, add two eggs and three cups of milk, third, bake it for an hour.
+=  | Mix the flour / Add two eggs and three cups of milk / Bake it for an hour |
+pt: São duas regras: primeiro, responder rápido, segundo, entregar no prazo, três dias no máximo.
+= Duas regras | Responder rápido / Entregar no prazo |
+es: Primero, el precio, y esto es importante, segundo, el plazo, tres veces si hace falta, tercero, la garantía.
+=  | El precio / El plazo / La garantía |
+en: First, the price, second, the deadline, three weeks, and third, the warranty.
+=  | The price / The deadline / The warranty |
+pt: O primeiro passo é abrir a caixa. O segundo é separar dois parafusos e três porcas. O terceiro é montar tudo.
+=  | Abrir a caixa / Separar dois parafusos e três porcas / Montar tudo |
+en: There are two steps: first, download the app, second, create an account, three minutes and you're done.
+= Two steps | Download the app / Create an account |
+pt: São três coisas: número um, a gente visita, número dois, a gente mede, três é o ideal, e número três, a gente instala.
+= Três coisas | Visita / Mede / Instala |
+
+# Numbers may be what is listed, and one of them may be done by somebody else. But not what is said of them.
+pt: Temos três planos: 3, 6 e 12 meses.
+= Três planos | 3 / 6 / 12 meses |
+en: There are four sizes: 2, 4, 6, and 8.
+= Four sizes | 2 / 4 / 6 / 8 |
+en: The array has three positions: 0, 1, and 2.
+= The array has three positions | 0 / 1 / 2 |
+es: Hay tres plazos: 3, 6 y 12 meses.
+= Tres plazos | 3 / 6 / 12 meses |
+en: We have three plans: one, three, and twelve months.
+= Three plans | One / Three / Twelve months |
+pt: Temos três horários: oito, dez e meio-dia.
+= Três horários | Oito / Dez / Meio-dia |
+en: There are three steps: you pick the product, you pay online, and um uh um uh we deliver it to your door.
+= Three steps | You pick the product / You pay online / We deliver it to your door |
+pt: São três passos: você manda a foto, você aprova a arte, e hum hum hum a gente imprime.
+= Três passos | Você manda a foto / Você aprova a arte / A gente imprime |
+en: There are three steps: I record, you edit, and um uh um uh we publish it together.
+= Three steps | I record / You edit / We publish it together |
+en: There are two parts: you refer a friend, and um uh um uh we pay you.
+= Two parts | You refer a friend / We pay you |
+en: There are three steps: you pick a plan, you add your team, and um uh um uh we set everything up for you.
+= Three steps | You pick a plan / You add your team / We set everything up for you |
+pt: São duas partes: você indica, e hum hum hum a gente paga.
+= Duas partes | Você indica / A gente paga |
+en: there are three tips: you film by day, you use a tripod, and um uh um uh I always forget the third one.
+- nothing
+
+# What is said of how many they are is no end of the list, and the one that matters may be the third.
+pt: Os passos são três, super simples: abrir o aplicativo, escolher a foto e publicar.
+= Os passos são três, super simples | Abrir o aplicativo / Escolher a foto / Publicar |
+en: There are three, like, basic rules: show up early, pay on time, and leave it clean.
+= Three, basic rules | Show up early / Pay on time / Leave it clean |
+en: There are three, uh, things: price, time, and quality.
+= Three, things | Price / Time / Quality |
+es: Tengo tres, eh, reglas: llegar temprano, pagar a tiempo y dejar todo limpio.
+= Tengo tres, reglas | Llegar temprano / Pagar a tiempo / Dejar todo limpio |
+pt: São três, hum, regras: chegar cedo, pagar em dia e deixar tudo limpo.
+= Três, regras | Chegar cedo / Pagar em dia / Deixar tudo limpo |
+es: Los pasos son tres, súper sencillos: abrir la aplicación, elegir la foto y publicar.
+= Los pasos son tres, súper sencillos | Abrir la aplicación / Elegir la foto / Publicar |
+en: You need three things: a laptop, pen and paper, and the most important the coffee.
+= You need three things | A laptop / Pen and paper / The coffee |
+pt: Preciso de três coisas: café, papel e caneta, e o mais importante o silêncio.
+= Preciso de três coisas | Café / Papel e caneta / O silêncio |
+es: Necesitas tres cosas: una laptop, papel y lápiz, y lo más importante el tiempo.
+= Necesitas tres cosas | Una laptop / Papel y lápiz / El tiempo |
+es: Son tres cosas: sueño, cuerpo y mente, y lo más importante el agua.
+= Tres cosas | Sueño / Cuerpo y mente / El agua |
+en: There are three things: the price, terms and conditions, and the most important the warranty.
+= Three things | The price / Terms and conditions / The warranty |
+pt: São três pilares: vendas, pesquisa e desenvolvimento, e o mais importante as pessoas.
+= Três pilares | Vendas / Pesquisa e desenvolvimento / As pessoas |

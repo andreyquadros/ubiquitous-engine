@@ -458,7 +458,8 @@ impl<'a> Sentence<'a> {
     pub fn closes(&self, c: &Range<usize>) -> bool {
         const CLOSES: &str =
             "e? acabou / e? é? só? isso aí? / mais nada / e? já? tá|está? pronto|pronta|prontinho|feito / \
-             e? tá no ar / and? thats literally? it|all / and? youre|were|its? all? done|set|live|ready / \
+             e? tá no ar / and? thats literally? it|all / and? that is literally? it|all / \
+             and? youre|were|its? all? done|set|live|ready / \
              and? youre good to go / y? ya está|estuvo|quedó / se acabó / y? eso es todo / nada más / y? \
              listo|ya";
         takes(CLOSES, &self.keys()[c.clone()]) == Some(c.len())
